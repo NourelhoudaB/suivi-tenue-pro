@@ -1,14 +1,15 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../lib/auth';
+import { useNotifications } from '../lib/hooks';
 import { count, useMyTaches } from '../lib/queries';
 import { supabase } from '../lib/supabase';
 import { ROLE_LABELS, STAGES, STAGE_LABELS, STATUT_CLASSES, STATUT_LABELS } from '../lib/constants';
 import type { Etape, Statut } from '../lib/types';
 import {
-  IconBox, IconCalc, IconChart, IconCheck, IconChevron,
-  IconLayers, IconQr, IconStock, IconTruck, IconUpload, IconUsers,
+  IconBell, IconCalc, IconCalendar, IconChart, IconCheck, IconChevron,
+  IconLayers, IconQr, IconReport, IconSettings, IconStock, IconTruck, IconUpload, IconUsers,
 } from '../components/Icons';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -66,24 +67,15 @@ function useToShipCount() {
   });
 }
 
-function useStageCounts() {
-  return useQuery({
-    queryKey: ['ordres', 'counts'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('ordres_production').select('stage,status');
-      if (error) throw error;
-      return data as { stage: Etape; status: Statut }[];
-    },
-  });
-}
-
 export default function Home() {
   const { profile } = useAuth();
   const toShip = useToShipCount();
-  const stages = useStageCounts();
+  const { data: notifs } = useNotifications();
+  const [showMore, setShowMore] = useState(false);
   if (!profile) return null;
   const r = profile.role;
   const worker = (STAGES as string[]).includes(r);
+  const unreadNotifs = notifs?.filter((n) => !n.lu).length ?? 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -92,22 +84,42 @@ export default function Home() {
         <p className="text-xs text-gray-500">Suivi de commande et de production · Tenue Pro</p>
       </div>
 
-      {worker && (
+      {r === 'traceur' && (
         <>
           <Link
-            to={`/etape/${r}`}
+            to="/etape/traceur"
             className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
           >
             <div>
-              <div className="font-serif text-lg font-bold">Ouvrir mon poste · {STAGE_LABELS[r as Etape]}</div>
-              <div className="text-xs text-white/85">Voir et traiter les ordres assignés</div>
+              <div className="font-serif text-lg font-bold">Fiche Traceur</div>
+              <div className="text-xs text-white/85">N°T/Ref, laizes, tissus, quantités et tracés</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Liste rapide et comptes rendus" />
+        </>
+      )}
+
+      {worker && (
+        <>
+          <Link
+            to="/ma-journee"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Ma journée · {STAGE_LABELS[r as Etape]}</div>
+              <div className="text-xs text-white/85">Checklist du jour, photos et comptes rendus</div>
             </div>
             <IconChevron width={22} height={22} />
           </Link>
 
-          <Section title="Mes tâches">
+          <Section title="Mon poste & mes tâches">
+            <RowLink to={`/etape/${r}`} icon={<IconLayers />} title={`Ouvrir mon poste · ${STAGE_LABELS[r as Etape]}`} sub="Voir et traiter les ordres de production assignés" />
             <Counters />
             <RowLink to="/taches" icon={<IconCheck />} title="Liste de mes tâches" sub="Historique et ordres en cours" />
+            {r === 'etiquetage' && (
+              <RowLink to="/reclamations" icon={<IconReport />} title="Réclamations sous-traitant" sub="Signaler les pièces manquantes et suivre les retours" />
+            )}
             {r === 'semi_fini' && (
               <RowLink to="/scan" icon={<IconQr />} title="Scanner un ticket QR" sub="Mettre à jour le sous-statut d'un bundle" />
             )}
@@ -117,63 +129,81 @@ export default function Home() {
 
       {(r === 'admin' || r === 'responsable') && (
         <>
-          <Section title="1 · Chaîne de production">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {STAGES.map((s, idx) => {
-                const actifs = stages.data?.filter((o) => o.stage === s && o.status !== 'termine').length ?? 0;
-                const bloques = stages.data?.filter((o) => o.stage === s && o.status === 'bloque').length ?? 0;
-                return (
-                  <Link
-                    key={s} to={`/etape/${s}`}
-                    className={`flex flex-col justify-between rounded border p-3 transition-colors hover:border-brand ${bloques ? 'border-brand bg-red-50/40' : 'border-gray-200 bg-surface'}`}
-                  >
-                    <span className="text-[11px] font-semibold text-gray-500">{idx + 1}. {STAGE_LABELS[s]}</span>
-                    <div className="mt-2 flex items-baseline justify-between">
-                      <span className="text-2xl font-bold text-ink">{actifs}</span>
-                      <span className="text-[11px] text-gray-500">{bloques ? `${bloques} bloqué` : 'en cours'}</span>
-                    </div>
-                  </Link>
-                );
-              })}
+          {/* Les 3 actions principales du manager */}
+          <Link
+            to="/plan-du-jour"
+            className="flex min-h-[68px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div className="flex items-center gap-3">
+              <IconCalendar width={24} height={24} />
+              <div>
+                <div className="font-serif text-lg font-bold">Donner les ordres</div>
+                <div className="text-xs text-white/85">Plan du jour · assigner les tâches à l'équipe</div>
+              </div>
             </div>
-            <RowLink to="/ordres" icon={<IconLayers />} title="Suivi des ordres" sub="Assigner, prioriser et consulter l'historique" />
-            <RowLink to="/tableau" icon={<IconChart />} title="Tableau de bord" sub="Goulot, retards et débit en direct" />
+            <IconChevron width={22} height={22} />
+          </Link>
+
+          <Section title="Suivi & retours">
+            <RowLink
+              to="/bilan"
+              icon={<IconReport />}
+              title="Comptes rendus"
+              sub="Bilan du jour, réalisations, photos, PDF & WhatsApp"
+            />
+            <RowLink
+              to="/reclamations"
+              icon={<IconReport />}
+              title="Réclamations sous-traitant"
+              sub="Pièces manquantes, vérification restes et suivi"
+            />
+            <RowLink
+              to="/alertes"
+              icon={<IconBell />}
+              title="Alertes"
+              sub="Blocages, retards et signalements de l'équipe"
+              badge={unreadNotifs}
+            />
           </Section>
 
-          <Section title="2 · Commercial & Expédition">
-            <RowLink to="/commandes" icon={<IconBox />} title="Commandes" sub="Liste, filtres et suivi par ligne" />
-            <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes non expédiées en direct" badge={toShip.data} />
-            <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Ajouter des commandes depuis le sheet commercial" />
-          </Section>
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowMore((v) => !v)}
+              className="flex min-h-[44px] w-full items-center justify-between rounded border border-gray-200 bg-surface px-4 text-xs font-semibold text-gray-600"
+            >
+              <span>{showMore ? '▾ Masquer les autres outils' : '▸ Autres outils (règles, atelier, équipe…)'}</span>
+            </button>
 
-          <Section title="3 · Matières & Stock">
-            <RowLink to="/besoin" icon={<IconCalc />} title="Calcul besoin matière" sub="Besoins par commande vs stock disponible" />
-            <RowLink to="/matieres" icon={<IconStock />} title="Stock & consommations" sub="Niveaux de stock et consommations par modèle" />
-          </Section>
-
-          {r === 'admin' && (
-            <Section title="Administration">
-              <RowLink to="/equipe" icon={<IconUsers />} title="Équipe & accès" sub="Activer les comptes et attribuer les rôles" />
-            </Section>
-          )}
+            {showMore && (
+              <div className="mt-2 flex flex-col gap-2">
+                <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
+                <RowLink to="/ordres" icon={<IconLayers />} title="Ordres de production" sub="Suivi par étape et file de coupe" />
+                <RowLink to="/tableau" icon={<IconChart />} title="Tableau de bord" sub="Vue globale atelier" />
+                <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes en attente" badge={toShip.data} />
+                <RowLink to="/besoin" icon={<IconCalc />} title="Besoin & Matières" sub="Stock et consommations" />
+                {r === 'admin' && (
+                  <RowLink to="/equipe" icon={<IconUsers />} title="Équipe & accès" sub="Comptes et rôles" />
+                )}
+              </div>
+            )}
+          </div>
         </>
       )}
 
       {r === 'commercial' && (
         <>
-          <Section title="Commandes">
-            <RowLink to="/commandes" icon={<IconBox />} title="Suivi des commandes" sub="Rechercher, filtrer et cocher les expéditions" />
-            <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Importer le sheet commercial" />
-          </Section>
           <Section title="Expédition & Besoins">
             <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes restantes en temps réel" badge={toShip.data} />
             <RowLink to="/besoin" icon={<IconCalc />} title="Calcul besoin matière" sub="Consulter les besoins d'une commande" />
+            <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Importer le sheet commercial" />
           </Section>
         </>
       )}
 
       {r === 'magasin_expedition' && (
         <Section title="Magasin & Expédition">
+          <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Tâches du jour et transferts semi-fini" />
           <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes non expédiées en direct" badge={toShip.data} />
           <RowLink to="/matieres" icon={<IconStock />} title="Stock matières" sub="Mettre à jour les quantités disponibles" />
           <RowLink to="/besoin" icon={<IconCalc />} title="Calcul besoin matière" sub="Vérifier les pénuries par commande" />

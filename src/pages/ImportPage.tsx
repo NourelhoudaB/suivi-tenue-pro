@@ -97,7 +97,7 @@ export default function ImportPage() {
       </Card>
 
       {missing.length > 0 && <p role="alert" className="rounded border-2 border-brand p-3 text-sm text-brand">Colonnes manquantes : {missing.join(', ')}</p>}
-      {report && <p className="rounded bg-green-100 p-3 text-green-800">{report} <Link to="/commandes" className="font-semibold underline">Voir les commandes</Link></p>}
+      {report && <p className="rounded bg-green-100 p-3 text-green-800">{report} <Link to="/a-expedier" className="font-semibold underline">Voir À expédier</Link></p>}
 
       {rows.length > 0 && (
         <>

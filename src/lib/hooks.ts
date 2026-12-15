@@ -13,6 +13,16 @@ const MAP: Record<string, string[]> = {
   bundles: ['bundles', 'ordres'],
   notifications: ['notifications'],
   stock_matieres: ['stock', 'besoin'],
+  taches_jour: ['taches_jour', 'rapports_journaliers'],
+  tache_details: ['taches_jour'],
+  task_images: ['taches_jour'],
+  comptes_rendus: ['taches_jour', 'rapports_journaliers'],
+  rapports_journaliers: ['rapports_journaliers'],
+  reclamations: ['reclamations'],
+  reclamation_lignes: ['reclamations'],
+  restes_stock: ['restes_stock'],
+  sous_traitants: ['sous_traitants'],
+  user_roles: ['user_roles'],
 };
 
 /** Realtime : toute modification invalide les requêtes concernées (listes et tableau de bord vivants). */
@@ -62,7 +72,7 @@ export function useNotifications() {
   });
 }
 
-/** Génère (une fois par session) les alertes d'expédition en retard. */
+/** Génère (une fois par session) les alertes d'expédition en retard et du Plan du jour. */
 export function useLateAlerts() {
   const qc = useQueryClient();
   const { profile } = useAuth();
@@ -72,6 +82,10 @@ export function useLateAlerts() {
     if (sessionStorage.getItem('stp_late_alerts')) return;
     sessionStorage.setItem('stp_late_alerts', '1');
     supabase.rpc('generer_alertes_retard').then(() => qc.invalidateQueries({ queryKey: ['notifications'] }));
+    if (profile.role === 'admin' || profile.role === 'responsable') {
+      supabase.rpc('generer_alertes_plan_jour').then(() => qc.invalidateQueries({ queryKey: ['notifications'] }));
+      supabase.rpc('generer_alertes_reclamations').then(() => qc.invalidateQueries({ queryKey: ['notifications'] }));
+    }
   }, [profile, qc]);
 }
 

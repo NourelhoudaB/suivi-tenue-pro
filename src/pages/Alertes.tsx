@@ -1,15 +1,30 @@
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../lib/auth';
 import { useNotifications } from '../lib/hooks';
+import { todayDateStr, useTachesJour } from '../lib/planJour';
+import { useReclamations } from '../lib/reclamations';
+import { ROLE_LABELS, STATUT_JOUR_LABELS } from '../lib/constants';
 import { Btn, Empty, PageTitle, Spinner } from '../components/ui';
 import { formatDateTime } from '../lib/format';
 import type { Notif } from '../lib/types';
 
-const ICON: Record<string, string> = { etape: '➡️', assignation: '👤', stock: '📉', retard: '⏰' };
+const ICON: Record<string, string> = {
+  etape: '➡️', assignation: '👤', stock: '📉', retard: '⏰',
+  blocage: '🚨', auto_tache: '⚡', rapport: '📊', reclamation: '🔁',
+};
 
 export default function Alertes() {
   const qc = useQueryClient();
+  const { hasAnyRole } = useAuth();
+  const isManager = hasAnyRole(['admin', 'responsable']);
+  const today = todayDateStr();
+  const { data: todayTasks = [] } = useTachesJour(today);
+  const { data: reclamations = [] } = useReclamations();
+  const blockedToday = isManager ? todayTasks.filter((t) => t.statut === 'bloque' || t.statut === 'non_fait') : [];
+  const openReclamations = isManager ? reclamations.filter((r) => r.statut === 'signalee') : [];
+
   const { data, isLoading } = useNotifications();
   const read = useMutation({
     mutationFn: async (ids: string[]) => { await supabase.from('notifications').update({ lu: true }).in('id', ids); },
@@ -35,6 +50,44 @@ export default function Alertes() {
   return (
     <div className="flex flex-col gap-3">
       <PageTitle right={unread.length > 0 && <Btn variant="ghost" onClick={() => read.mutate(unread.map((n) => n.id))}>Tout lire</Btn>}>Alertes</PageTitle>
+
+      {openReclamations.length > 0 && (
+        <div className="rounded border-2 border-brand bg-red-50 p-3">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-sm font-bold text-brand">🔁 Réclamations sous-traitant à valider ({openReclamations.length})</span>
+            <Link to="/reclamations" className="text-xs font-semibold text-brand underline">Ouvrir</Link>
+          </div>
+          <div className="flex flex-col gap-1">
+            {openReclamations.map((r) => (
+              <div key={r.id} className="rounded bg-white px-2.5 py-1.5 text-xs">
+                <strong>#{r.numero}</strong> · {r.sous_traitants?.nom} {r.client ? `— ${r.client}` : ''}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {blockedToday.length > 0 && (
+        <div className="rounded border-2 border-brand bg-red-50 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-sm font-bold text-brand">🚨 Tâches bloquées / non faites aujourd'hui ({blockedToday.length})</span>
+            <Link to={`/bilan?date=${today}`} className="text-xs font-semibold text-brand underline">Voir le bilan</Link>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {blockedToday.map((t) => (
+              <div key={t.id} className="rounded bg-white px-2.5 py-2 text-xs">
+                <div className="font-semibold text-ink">
+                  [{ROLE_LABELS[t.role_cible]}] {t.titre} — <span className="text-brand">{STATUT_JOUR_LABELS[t.statut]}</span>
+                </div>
+                {t.comptes_rendus?.[0] && (
+                  <div className="text-gray-600">{t.comptes_rendus[0].probleme} {t.comptes_rendus[0].commentaire}</div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {isLoading ? <Spinner /> : !data?.length ? <Empty text="Aucune notification" /> : data.map((n) => <Item key={n.id} n={n} />)}
     </div>
   );

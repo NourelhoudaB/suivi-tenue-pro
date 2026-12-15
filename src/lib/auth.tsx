@@ -1,12 +1,15 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from './supabase';
-import type { Profile } from './types';
+import type { AppRole, Profile } from './types';
 
 interface AuthState {
   session: Session | null;
   profile: Profile | null;
+  roles: AppRole[];
+  hasRole: (r: AppRole) => boolean;
+  hasAnyRole: (rs: AppRole[]) => boolean;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<string | null>;
   signOut: () => Promise<void>;
@@ -36,6 +39,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
   });
 
+  const { data: extraRoles = [] } = useQuery({
+    queryKey: ['user_roles', uid],
+    enabled: !!uid && !!profile?.actif,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('user_roles').select('role').eq('user_id', uid!);
+      if (error) return [] as AppRole[];
+      return (data ?? []).map((r: { role: AppRole }) => r.role);
+    },
+  });
+
+  const roles = useMemo<AppRole[]>(() => {
+    if (!profile) return [];
+    return Array.from(new Set<AppRole>([profile.role, ...extraRoles]));
+  }, [profile, extraRoles]);
+
+  const hasRole = (r: AppRole) => roles.includes(r);
+  const hasAnyRole = (rs: AppRole[]) => rs.some((r) => roles.includes(r));
+
   const signIn = async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     return error ? 'E-mail ou mot de passe incorrect' : null;
@@ -47,7 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ session, profile: profile ?? null, loading: !ready || (!!uid && isLoading), signIn, signOut }}>
+    <Ctx.Provider value={{ session, profile: profile ?? null, roles, hasRole, hasAnyRole, loading: !ready || (!!uid && isLoading), signIn, signOut }}>
       {children}
     </Ctx.Provider>
   );

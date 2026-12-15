@@ -5,13 +5,14 @@ import { ROLE_LABELS, T } from '../lib/constants';
 import { useLateAlerts, useNotifications, useOfflineSync, useOnline, useRealtimeSync } from '../lib/hooks';
 import { usePendingOps } from '../lib/offline';
 import {
-  IconBell, IconBox, IconCalc, IconChart, IconCheck, IconHome,
-  IconLayers, IconLogOut, IconQr, IconStock, IconTruck,
+  IconBell, IconBox, IconCalc, IconCalendar, IconChart, IconCheck, IconHome,
+  IconLayers, IconLogOut, IconQr, IconReport, IconStock, IconTruck,
 } from './Icons';
 
 const ICONS: Record<NavIcon, typeof IconHome> = {
   home: IconHome, box: IconBox, layers: IconLayers, chart: IconChart, bell: IconBell,
   truck: IconTruck, calc: IconCalc, check: IconCheck, qr: IconQr, stock: IconStock,
+  calendar: IconCalendar, report: IconReport,
 };
 
 export default function Layout() {

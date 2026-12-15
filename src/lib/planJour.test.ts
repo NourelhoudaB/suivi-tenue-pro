@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildBilanCsv,
+  buildWhatsAppSummary,
+  computeBilanStats,
+  computeNextChainedTask,
+  parseTaillesInput,
+  requiresCompteRendu,
+  sortTachesJour,
+} from './planJour';
+import type { RegleWorkflow, TacheJour } from './types';
+
+const RULES: RegleWorkflow[] = [
+  { id: 'r1', from_role: 'traceur', to_role: 'matelassage', default_assignee: 'u-mat', actif: true, ordre_etape: 1 },
+  { id: 'r2', from_role: 'matelassage', to_role: 'coupe', default_assignee: 'u-coupe', actif: true, ordre_etape: 2 },
+  { id: 'r3', from_role: 'coupe', to_role: 'etiquetage', default_assignee: null, actif: true, ordre_etape: 3 },
+  { id: 'r4', from_role: 'etiquetage', to_role: 'semi_fini', default_assignee: 'u-sf', actif: true, ordre_etape: 4 },
+  { id: 'r5', from_role: 'semi_fini', to_role: 'magasin_expedition', default_assignee: 'u-mag', actif: false, ordre_etape: 5 },
+];
+
+const makeTask = (overrides: Partial<TacheJour> = {}): TacheJour => ({
+  id: 't-1',
+  date: '2026-12-15',
+  role_cible: 'traceur',
+  assigne_a: 'u-trace',
+  ordre_id: 'o-1',
+  commande_id: 'c-1',
+  modele: 'Veste Chef',
+  titre: 'Tracé Veste Chef',
+  instructions: 'Laize 150 cm',
+  priorite: 'haute',
+  ordre_affichage: 1,
+  statut: 'termine',
+  origine: 'manuelle',
+  origine_note: '',
+  tache_parent_id: null,
+  reporte_depuis: null,
+  echeance: null,
+  started_at: '2026-12-15T08:00:00Z',
+  finished_at: '2026-12-15T10:00:00Z',
+  created_by: 'u-mgr',
+  created_at: '2026-12-15T07:00:00Z',
+  updated_at: '2026-12-15T10:00:00Z',
+  commandes: { reference: 'CMD-2026-001', clients: { nom: 'Hôtel Test' } },
+  tache_details: {
+    tache_id: 't-1',
+    tissu_ref: 'ABS-240',
+    tissu_couleur: 'Noir',
+    tissu_dispo_m: 120,
+    laize_cm: 150,
+    nb_plis: 20,
+    fournisseur: 'Sotex',
+    longueur_matelas: 6.5,
+    lot: 'LOT-1',
+    tailles: [{ taille: 'M', quantite: 40 }, { taille: 'L', quantite: 60 }],
+    quantite_prevue: 100,
+    extras: { fichier_trace_url: 'https://example.com/trace.pdf' },
+  },
+  ...overrides,
+});
+
+describe('Enchaînement automatique (computeNextChainedTask)', () => {
+  it('crée la tâche Matelassage quand Traceur est Terminé et copie les détails + ref tracé', () => {
+    const next = computeNextChainedTask(makeTask(), RULES);
+    expect(next).not.toBeNull();
+    expect(next!.role_cible).toBe('matelassage');
+    expect(next!.assigne_a).toBe('u-mat');
+    expect(next!.origine).toBe('automatique');
+    expect(next!.origine_note).toContain('Traceur');
+    expect(next!.origine_note).toContain('CMD-2026-001');
+    expect(next!.details.tissu_ref).toBe('ABS-240');
+    expect(next!.details.laize_cm).toBe(150);
+    expect(next!.details.extras?.ref_trace_tache_id).toBe('t-1');
+    expect(next!.ordre_affichage).toBe(-100);
+  });
+
+  it('ne déclenche PAS d\'enchaînement si la tâche est bloquée ou non faite', () => {
+    expect(computeNextChainedTask(makeTask({ statut: 'bloque' }), RULES)).toBeNull();
+    expect(computeNextChainedTask(makeTask({ statut: 'non_fait' }), RULES)).toBeNull();
+    expect(computeNextChainedTask(makeTask({ statut: 'en_cours' }), RULES)).toBeNull();
+  });
+
+  it('respecte les règles désactivées (actif = false)', () => {
+    expect(computeNextChainedTask(makeTask({ role_cible: 'semi_fini', statut: 'termine' }), RULES)).toBeNull();
+  });
+
+  it('évite les doublons si une tâche enfant existe déjà', () => {
+    expect(computeNextChainedTask(makeTask({ id: 't-1' }), RULES, ['t-1'])).toBeNull();
+  });
+
+  it('laisse assigne_a à null (pool À prendre) quand default_assignee est null', () => {
+    const next = computeNextChainedTask(makeTask({ role_cible: 'coupe', statut: 'termine' }), RULES);
+    expect(next?.role_cible).toBe('etiquetage');
+    expect(next?.assigne_a).toBeNull();
+  });
+});
+
+describe('Compte rendu obligatoire & tri', () => {
+  it('exige un motif pour bloqué / non_fait et un commentaire en cas d\'écart de quantité', () => {
+    expect(requiresCompteRendu('bloque', 100, null).required).toBe(true);
+    expect(requiresCompteRendu('non_fait', 100, null).required).toBe(true);
+    expect(requiresCompteRendu('termine', 100, 100).required).toBe(false);
+    expect(requiresCompteRendu('termine', 100, 85).required).toBe(true);
+  });
+
+  it('place les tâches automatiques à faire en haut de la liste', () => {
+    const manual = makeTask({ id: 'm1', origine: 'manuelle', statut: 'a_faire', ordre_affichage: 1 });
+    const auto = makeTask({ id: 'a1', origine: 'automatique', statut: 'a_faire', ordre_affichage: 5 });
+    const sorted = sortTachesJour([manual, auto]);
+    expect(sorted[0].id).toBe('a1');
+  });
+});
+
+describe('Bilan, WhatsApp, CSV & Tailles', () => {
+  it('calcule correctement le taux de réalisation et les quantités', () => {
+    const t1 = makeTask({ id: '1', statut: 'termine', origine: 'manuelle' });
+    const t2 = makeTask({
+      id: '2',
+      statut: 'bloque',
+      origine: 'automatique',
+      comptes_rendus: [{ id: 'cr1', tache_id: '2', quantite_faite: 20, commentaire: '', probleme: 'Tissu manquant', photo_url: null, created_by: null, created_at: '' }],
+    });
+    const stats = computeBilanStats([t1, t2]);
+    expect(stats.total).toBe(2);
+    expect(stats.terminees).toBe(1);
+    expect(stats.bloquees).toBe(1);
+    expect(stats.autoCreees).toBe(1);
+    expect(stats.tauxRealisation).toBe(50);
+    expect(stats.qtePrevue).toBe(200);
+    expect(stats.qteFaite).toBe(120);
+
+    const wa = buildWhatsAppSummary('2026-12-15', [t1, t2]);
+    expect(wa).toContain('50%');
+    expect(wa).toContain('Tissu manquant');
+
+    const csv = buildBilanCsv('2026-12-15', [t1, t2]);
+    expect(csv).toContain('Tissu manquant');
+    expect(csv).toContain('Automatique');
+  });
+
+  it('parse les tailles "M:40, L:50, XL"', () => {
+    expect(parseTaillesInput('M:40, L:50, XL')).toEqual([
+      { taille: 'M', quantite: 40 },
+      { taille: 'L', quantite: 50 },
+      { taille: 'XL', quantite: 0 },
+    ]);
+  });
+});

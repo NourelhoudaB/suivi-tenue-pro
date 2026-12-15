@@ -1,0 +1,308 @@
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { supabase } from '../lib/supabase';
+import { useAuth } from '../lib/auth';
+import { useCatalogueProduits } from '../lib/planJour';
+import { useToast } from './Toast';
+import { Btn, Input } from './ui';
+import type { SourceImage } from '../lib/types';
+
+export interface PickedImage {
+  source: SourceImage;
+  url: string;
+  titre: string;
+  produit_url?: string | null;
+}
+
+/** Compresse une image côté client à ~1200px max (JPEG 0.82) avant upload Storage. */
+export async function compressImage(file: File, maxDim = 1200): Promise<Blob> {
+  if (!file.type.startsWith('image/')) return file;
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+  const w = Math.max(1, Math.round(bitmap.width * scale));
+  const h = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return file;
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close();
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob ?? file), 'image/jpeg', 0.82);
+  });
+}
+
+/** Upload un fichier (image compressée ou PDF de tracé) dans le bucket task-images. */
+export async function uploadToTaskImages(file: File, folder = 'tasks'): Promise<string> {
+  const isPdf = file.type === 'application/pdf';
+  const payload = isPdf ? file : await compressImage(file, 1200);
+  const ext = isPdf ? 'pdf' : 'jpg';
+  const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await supabase.storage.from('task-images').upload(path, payload, {
+    contentType: isPdf ? 'application/pdf' : 'image/jpeg',
+    upsert: false,
+  });
+  if (error) throw new Error(error.message);
+  const { data } = supabase.storage.from('task-images').getPublicUrl(path);
+  return data.publicUrl;
+}
+
+/** Visionneuse plein écran au clic sur une miniature. */
+export function ImageLightbox({ url, titre, produitUrl, onClose }: {
+  url: string; titre?: string; produitUrl?: string | null; onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="mb-3 flex w-full max-w-2xl items-center justify-between text-white" onClick={(e) => e.stopPropagation()}>
+        <span className="truncate text-sm font-semibold">{titre || 'Aperçu image'}</span>
+        <div className="flex items-center gap-2">
+          {produitUrl && (
+            <a
+              href={produitUrl} target="_blank" rel="noreferrer"
+              className="rounded border border-white/40 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
+            >
+              Voir sur tenuepro.tn
+            </a>
+          )}
+          <button
+            type="button" onClick={onClose}
+            className="min-h-[40px] min-w-[40px] rounded bg-white/15 px-3 text-lg font-bold text-white"
+            aria-label="Fermer"
+          >✕</button>
+        </div>
+      </div>
+      <img
+        src={url} alt={titre || ''}
+        className="max-h-[82vh] max-w-full rounded object-contain"
+        onClick={(e) => e.stopPropagation()}
+      />
+    </div>
+  );
+}
+
+/** Grille de miniatures cliquables (zoom plein écran). */
+export function ImageThumbs({ images, onRemove }: {
+  images: PickedImage[];
+  onRemove?: (idx: number) => void;
+}) {
+  const [zoom, setZoom] = useState<PickedImage | null>(null);
+  if (!images.length) return null;
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        {images.map((img, i) => (
+          <div key={`${img.url}-${i}`} className="relative h-16 w-16 overflow-hidden rounded border border-gray-200 bg-surface">
+            <button type="button" onClick={() => setZoom(img)} className="h-full w-full">
+              <img src={img.url} alt={img.titre} className="h-full w-full object-cover" loading="lazy" />
+            </button>
+            {onRemove && (
+              <button
+                type="button"
+                onClick={() => onRemove(i)}
+                className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-[10px] font-bold text-white"
+                aria-label="Retirer l'image"
+              >✕</button>
+            )}
+          </div>
+        ))}
+      </div>
+      {zoom && (
+        <ImageLightbox url={zoom.url} titre={zoom.titre} produitUrl={zoom.produit_url} onClose={() => setZoom(null)} />
+      )}
+    </>
+  );
+}
+
+/** Sélecteur d'images : Catalogue Tenue Pro + Upload caméra/galerie + URL. */
+export default function ImagePicker({ images, onChange, onSelectProductTitle }: {
+  images: PickedImage[];
+  onChange: (next: PickedImage[]) => void;
+  onSelectProductTitle?: (title: string) => void;
+}) {
+  const { profile } = useAuth();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<'catalogue' | 'upload' | 'url'>('catalogue');
+  const [search, setSearch] = useState('');
+  const [collection, setCollection] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [urlInput, setUrlInput] = useState('');
+  const [urlTitle, setUrlTitle] = useState('');
+
+  const { data: produits, isLoading } = useCatalogueProduits(search);
+  const isManager = profile?.role === 'admin' || profile?.role === 'responsable';
+
+  async function syncCatalogue() {
+    setSyncing(true);
+    setSyncError('');
+    try {
+      const { data, error } = await supabase.functions.invoke('fetch-catalog', {
+        body: collection.trim() ? { collection: collection.trim() } : {},
+      });
+      if (error) throw new Error(error.message);
+      if (data?.error) throw new Error(data.error);
+      qc.invalidateQueries({ queryKey: ['catalogue_produits'] });
+      toast(`Catalogue synchronisé (${data?.count ?? 0} produits)`, 'ok');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Synchronisation impossible';
+      setSyncError(`Catalogue Tenue Pro temporairement indisponible (${msg}). Utilisez l'import manuel ci-dessous.`);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const url = await uploadToTaskImages(file, 'tasks');
+      onChange([...images, { source: 'upload', url, titre: file.name.replace(/\.[^.]+$/, '') }]);
+      toast('Photo ajoutée', 'ok');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Échec upload photo', 'err');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
+  }
+
+  function addUrl() {
+    const u = urlInput.trim();
+    if (!u) return;
+    onChange([...images, { source: 'url', url: u, titre: urlTitle.trim() || 'Image' }]);
+    setUrlInput('');
+    setUrlTitle('');
+    toast('Image ajoutée', 'ok');
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <ImageThumbs
+        images={images}
+        onRemove={(idx) => onChange(images.filter((_, i) => i !== idx))}
+      />
+
+      <Btn type="button" variant="ghost" onClick={() => setOpen((o) => !o)} className="text-sm">
+        {open ? 'Fermer le sélecteur d\'images' : '📷 Ajouter une photo / Catalogue Tenue Pro'}
+      </Btn>
+
+      {open && (
+        <div className="rounded border border-gray-200 bg-surface p-3">
+          <div className="mb-3 flex gap-1">
+            {([
+              ['catalogue', 'Catalogue Tenue Pro'],
+              ['upload', 'Caméra / Galerie'],
+              ['url', 'Lien URL'],
+            ] as const).map(([k, lbl]) => (
+              <button
+                key={k} type="button" onClick={() => setTab(k)}
+                className={`min-h-[42px] flex-1 rounded px-2 text-xs font-semibold ${tab === k ? 'bg-brand text-white' : 'bg-white text-gray-700 border border-gray-300'}`}
+              >{lbl}</button>
+            ))}
+          </div>
+
+          {tab === 'catalogue' && (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  placeholder="Rechercher un produit Tenue Pro…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="min-w-0 flex-1"
+                />
+                {isManager && (
+                  <Btn type="button" variant="ghost" disabled={syncing} onClick={syncCatalogue} className="text-xs">
+                    {syncing ? 'Synchro…' : '↻ Synchroniser'}
+                  </Btn>
+                )}
+              </div>
+              {isManager && (
+                <div className="flex items-center justify-between text-[11px] text-gray-500">
+                  <span>{produits?.length ?? 0} article(s) affiché(s) depuis tenuepro.tn</span>
+                  {produits?.[0]?.synced_at && (
+                    <span>Synchro : {new Date(produits[0].synced_at).toLocaleDateString('fr-FR')}</span>
+                  )}
+                </div>
+              )}
+              {isManager && (
+                <Input
+                  placeholder="Collection Shopify optionnelle (ex: vestes-de-cuisine)"
+                  value={collection}
+                  onChange={(e) => setCollection(e.target.value)}
+                  className="text-xs"
+                />
+              )}
+              {syncError && (
+                <div className="rounded border border-brand bg-red-50 p-2 text-xs text-brand">
+                  {syncError}{' '}
+                  <button type="button" className="underline font-semibold" onClick={() => setTab('upload')}>
+                    Passer à l'import manuel
+                  </button>
+                </div>
+              )}
+              {isLoading ? (
+                <p className="py-4 text-center text-xs text-gray-500">Chargement du catalogue…</p>
+              ) : !produits?.length ? (
+                <p className="py-4 text-center text-xs text-gray-500">
+                  Aucun produit en cache. {isManager ? 'Cliquez sur « Synchroniser » ou utilisez l\'import manuel.' : 'Demandez à un responsable de synchroniser le catalogue.'}
+                </p>
+              ) : (
+                <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3">
+                  {produits.map((p) => (
+                    <button
+                      key={p.id} type="button"
+                      onClick={() => {
+                        onChange([...images, { source: 'catalogue', url: p.image_url, titre: p.titre, produit_url: p.url }]);
+                        onSelectProductTitle?.(p.titre);
+                        toast(`Attaché : ${p.titre}`, 'ok');
+                      }}
+                      className="flex flex-col overflow-hidden rounded border border-gray-200 bg-white text-left hover:border-brand"
+                    >
+                      {p.image_url ? (
+                        <img src={p.image_url} alt={p.titre} className="h-24 w-full object-cover" loading="lazy" />
+                      ) : (
+                        <div className="flex h-24 items-center justify-center bg-gray-100 text-xs text-gray-400">Sans image</div>
+                      )}
+                      <div className="p-2">
+                        <div className="line-clamp-2 text-xs font-semibold text-ink">{p.titre}</div>
+                        {p.prix && <div className="text-[11px] text-gray-500">{p.prix} DT</div>}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'upload' && (
+            <div className="flex flex-col gap-2">
+              <label className="flex min-h-[52px] cursor-pointer items-center justify-center rounded border-2 border-dashed border-gray-300 bg-white px-4 text-sm font-semibold text-ink hover:border-brand">
+                <span>{uploading ? 'Compression et envoi…' : '📸 Prendre une photo ou choisir dans la galerie'}</span>
+                <input type="file" accept="image/*" capture="environment" className="hidden" disabled={uploading} onChange={handleFile} />
+              </label>
+              <p className="text-[11px] text-gray-500">Compression automatique (~1200px) avant envoi vers Supabase Storage.</p>
+            </div>
+          )}
+
+          {tab === 'url' && (
+            <div className="flex flex-col gap-2">
+              <Input placeholder="https://… (URL de l'image)" value={urlInput} onChange={(e) => setUrlInput(e.target.value)} />
+              <Input placeholder="Titre (optionnel)" value={urlTitle} onChange={(e) => setUrlTitle(e.target.value)} />
+              <Btn type="button" onClick={addUrl} disabled={!urlInput.trim()}>Ajouter l'image</Btn>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

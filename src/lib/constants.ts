@@ -1,15 +1,23 @@
-import type { AppRole, Etape, Priorite, SousStatut, Statut } from './types';
+import type {
+  AppRole, Etape, MotifReclamation, Priorite, ProductionRole,
+  SousStatut, Statut, StatutReclamation, StatutTacheJour, TypeTravail,
+} from './types';
 
 export const ROLE_LABELS: Record<AppRole, string> = {
   admin: 'Administrateur',
   responsable: 'Responsable',
   commercial: 'Commercial',
+  traceur: 'Traceur',
   matelassage: 'Matelassage',
   coupe: 'Coupe',
   etiquetage: 'Étiquetage',
   semi_fini: 'Semi-fini',
   magasin_expedition: 'Magasin / Expédition',
 };
+
+export const PRODUCTION_ROLES: ProductionRole[] = [
+  'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'magasin_expedition',
+];
 
 export const STAGES: Etape[] = ['matelassage', 'coupe', 'etiquetage', 'semi_fini'];
 export const STAGE_LABELS: Record<Etape, string> = {
@@ -37,6 +45,69 @@ export const STATUT_CLASSES: Record<Statut, string> = {
   termine: 'bg-green-100 text-green-800 border-green-500',
   bloque: 'bg-white text-brand border-brand border-2',
 };
+
+export const STATUT_JOUR_LABELS: Record<StatutTacheJour, string> = {
+  a_faire: 'À faire',
+  en_cours: 'En cours',
+  termine: 'Terminé',
+  bloque: 'Bloqué',
+  non_fait: 'Non fait',
+};
+
+export const STATUT_JOUR_CLASSES: Record<StatutTacheJour, string> = {
+  a_faire: 'bg-gray-200 text-gray-800 border-gray-300',
+  en_cours: 'bg-orange-100 text-orange-800 border-orange-400',
+  termine: 'bg-green-100 text-green-800 border-green-500',
+  bloque: 'bg-white text-brand border-brand border-2',
+  non_fait: 'bg-red-50 text-brand border-brand border-2',
+};
+
+export const RAISONS_BLOCAGE = [
+  'Tissu manquant',
+  'Machine en panne',
+  'Retard étape précédente',
+  'Erreur de tracé / patron',
+  'Manque fournitures / accessoires',
+  'Autre',
+];
+
+export const TYPE_TRAVAIL_LABELS: Record<TypeTravail, string> = {
+  fabrication: 'Fabrication',
+  reparation: 'Réparation',
+  reclamation_sous_traitant: 'Réclamation sous-traitant',
+  restes: 'Restes / État de stock',
+};
+
+export const STATUT_RECLAMATION_LABELS: Record<StatutReclamation, string> = {
+  signalee: 'Signalée',
+  validee: 'Validée',
+  en_coupe: 'En coupe',
+  prete: 'Prête',
+  envoyee: 'Envoyée au sous-traitant',
+  cloturee: 'Clôturée',
+};
+
+export const STATUT_RECLAMATION_CLASSES: Record<StatutReclamation, string> = {
+  signalee: 'bg-red-50 text-brand border-brand border-2',
+  validee: 'bg-blue-50 text-blue-800 border-blue-300',
+  en_coupe: 'bg-orange-100 text-orange-800 border-orange-400',
+  prete: 'bg-emerald-100 text-emerald-800 border-emerald-500',
+  envoyee: 'bg-indigo-100 text-indigo-800 border-indigo-400',
+  cloturee: 'bg-gray-200 text-gray-700 border-gray-300',
+};
+
+export const MOTIF_RECLAMATION_LABELS: Record<MotifReclamation, string> = {
+  manquant: 'Manquant',
+  defectueux: 'Défectueux',
+  erreur_taille: 'Erreur taille',
+  autre: 'Autre',
+};
+
+export const COULEURS_RECLAMATION = [
+  'Bleu marine', 'Noir', 'Marron', 'Vert', 'Burgundy', 'Beige', 'Blanc',
+];
+
+export const ARTICLES_RECLAMATION = ['Patte', 'Poche', 'Carte', 'Col', 'Manche', 'Ceinture'];
 
 export const PRIORITE_LABELS: Record<Priorite, string> = {
   haute: 'Haute',

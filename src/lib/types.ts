@@ -1,8 +1,16 @@
 export type AppRole =
-  | 'admin' | 'responsable' | 'commercial' | 'matelassage' | 'coupe'
+  | 'admin' | 'responsable' | 'commercial' | 'traceur' | 'matelassage' | 'coupe'
   | 'etiquetage' | 'semi_fini' | 'magasin_expedition';
 export type Etape = 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini';
+export type ProductionRole = 'traceur' | 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini' | 'magasin_expedition';
 export type Statut = 'a_faire' | 'en_cours' | 'termine' | 'bloque';
+export type StatutTacheJour = 'a_faire' | 'en_cours' | 'termine' | 'bloque' | 'non_fait';
+export type OrigineTache = 'manuelle' | 'automatique';
+export type SourceImage = 'catalogue' | 'upload' | 'url';
+export type TypeTravail = 'fabrication' | 'reparation' | 'reclamation_sous_traitant' | 'restes';
+export type StatutReclamation = 'signalee' | 'validee' | 'en_coupe' | 'prete' | 'envoyee' | 'cloturee';
+export type MotifReclamation = 'manquant' | 'defectueux' | 'erreur_taille' | 'autre';
+export type StatutLigneReclamation = 'en_attente' | 'en_coupe' | 'en_preparation' | 'prete' | 'envoyee';
 export type Priorite = 'haute' | 'normale' | 'basse';
 export type SousStatut = 'pret' | 'en_sous_assemblage' | 'en_attente' | 'termine';
 
@@ -49,4 +57,174 @@ export interface Notif {
 export interface Histo {
   id: string; action: string; champ: string | null; ancienne_valeur: string | null;
   nouvelle_valeur: string | null; created_at: string; user_id: string | null;
+}
+
+export interface TailleQte { taille: string; quantite: number }
+
+export interface TacheDetails {
+  tache_id: string;
+  tissu_ref: string;
+  tissu_couleur: string;
+  tissu_dispo_m: number | null;
+  laize_cm: number | null;
+  nb_plis: number | null;
+  fournisseur: string;
+  longueur_matelas: number | null;
+  lot: string;
+  tailles: TailleQte[];
+  quantite_prevue: number;
+  extras: Record<string, string>;
+}
+
+export interface TaskImage {
+  id: string;
+  tache_id: string | null;
+  modele_id: string | null;
+  commande_id: string | null;
+  source: SourceImage;
+  url: string;
+  titre: string;
+  produit_url: string | null;
+  created_at?: string;
+}
+
+export interface CompteRendu {
+  id: string;
+  tache_id: string;
+  quantite_faite: number | null;
+  commentaire: string;
+  probleme: string;
+  photo_url: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface TacheJour {
+  id: string;
+  date: string;
+  role_cible: AppRole;
+  assigne_a: string | null;
+  ordre_id: string | null;
+  commande_id: string | null;
+  modele: string;
+  titre: string;
+  instructions: string;
+  priorite: Priorite;
+  ordre_affichage: number;
+  statut: StatutTacheJour;
+  origine: OrigineTache;
+  origine_note: string;
+  type_travail?: TypeTravail;
+  reclamation_id?: string | null;
+  tache_parent_id: string | null;
+  reporte_depuis: string | null;
+  echeance: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  tache_details?: TacheDetails | null;
+  task_images?: TaskImage[];
+  comptes_rendus?: CompteRendu[];
+  commandes?: { reference: string; clients?: { nom: string } } | null;
+  ordres_production?: { numero: string; stage: Etape } | null;
+  assigne?: { id: string; full_name: string; role: AppRole } | null;
+}
+
+export interface TacheModele {
+  id: string;
+  nom: string;
+  role_cible: AppRole;
+  titre: string;
+  modele: string;
+  instructions: string;
+  priorite: Priorite;
+  details: Partial<TacheDetails>;
+  images: { source: SourceImage; url: string; titre: string; produit_url?: string | null }[];
+}
+
+export interface RegleWorkflow {
+  id: string;
+  from_role: AppRole;
+  to_role: AppRole;
+  default_assignee: string | null;
+  actif: boolean;
+  ordre_etape: number;
+}
+
+export interface CatalogueProduit {
+  id: string;
+  titre: string;
+  handle: string;
+  image_url: string;
+  url: string;
+  prix: string;
+  collection: string;
+  synced_at: string;
+}
+
+export interface RapportJournalier {
+  id: string;
+  date: string;
+  resume: {
+    total: number;
+    terminees: number;
+    bloquees: number;
+    non_faites: number;
+    en_cours_ou_a_faire: number;
+    auto_creees: number;
+    par_role?: { role: AppRole; total: number; terminees: number; bloquees: number }[];
+  };
+  taux_realisation: number;
+  generated_at: string;
+}
+
+export interface UserRoleRow { user_id: string; role: AppRole }
+
+export interface SousTraitant {
+  id: string;
+  nom: string;
+  telephone: string;
+  remarque: string;
+}
+
+export interface ResteStock {
+  id: string;
+  article: string;
+  couleur: string;
+  taille: string | null;
+  quantite: number;
+  emplacement: string;
+  remarque: string;
+}
+
+export interface ReclamationLigne {
+  id: string;
+  reclamation_id: string;
+  article: string;
+  couleur: string;
+  taille: string | null;
+  quantite_manquante: number | null;
+  quantite_livree: number;
+  motif: MotifReclamation;
+  statut_ligne: StatutLigneReclamation;
+}
+
+export interface Reclamation {
+  id: string;
+  numero: number;
+  sous_traitant_id: string;
+  commande_id: string | null;
+  client: string;
+  date_reception: string;
+  statut: StatutReclamation;
+  remarque: string;
+  photo_url: string | null;
+  catalogue_image_url: string | null;
+  created_by: string | null;
+  created_at: string;
+  sous_traitants?: SousTraitant | null;
+  commandes?: { reference: string } | null;
+  reclamation_lignes?: ReclamationLigne[];
 }

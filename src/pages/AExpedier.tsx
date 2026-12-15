@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
@@ -34,7 +33,7 @@ export default function AExpedier() {
         [...groups.values()].map((ls) => (
           <section key={ls[0].commande_id} className="flex flex-col gap-2">
             <div className={`flex items-center justify-between rounded px-3 py-2 ${ls[0].en_retard ? 'border-2 border-brand text-brand' : 'bg-surface'}`}>
-              <Link to={`/commandes/${ls[0].commande_id}`} className="font-serif font-bold">{ls[0].reference} · {ls[0].client}</Link>
+              <span className="font-serif font-bold">{ls[0].reference} · {ls[0].client}</span>
               <span className="text-sm font-semibold">{ls[0].en_retard ? '⚠ ' : '🚚 '}{formatDate(ls[0].date_livraison)}</span>
             </div>
             {ls.map((r) => (

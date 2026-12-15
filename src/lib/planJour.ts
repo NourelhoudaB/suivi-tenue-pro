@@ -1,0 +1,278 @@
+import { useQuery } from '@tanstack/react-query';
+import { supabase } from './supabase';
+import { ROLE_LABELS, STATUT_JOUR_LABELS } from './constants';
+import type {
+  AppRole, CatalogueProduit, Priorite, RegleWorkflow,
+  StatutTacheJour, TacheDetails, TacheJour, TacheModele, TailleQte,
+} from './types';
+
+/** Date du jour au format AAAA-MM-JJ (fuseau Africa/Tunis). */
+export function todayDateStr(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Tunis',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '01';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+export function shiftDate(iso: string, deltaDays: number): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Ordre de priorité pour le tri des tâches. */
+export const PRIO_ORDER: Record<Priorite, number> = { haute: 1, normale: 2, basse: 3 };
+
+/** Trie les tâches : auto-créées en haut, puis priorité, puis ordre_affichage. */
+export function sortTachesJour(list: TacheJour[]): TacheJour[] {
+  return [...list].sort((a, b) => {
+    const aAuto = a.origine === 'automatique' && a.statut === 'a_faire' ? 0 : 1;
+    const bAuto = b.origine === 'automatique' && b.statut === 'a_faire' ? 0 : 1;
+    if (aAuto !== bAuto) return aAuto - bAuto;
+    if (a.ordre_affichage !== b.ordre_affichage) return a.ordre_affichage - b.ordre_affichage;
+    if (PRIO_ORDER[a.priorite] !== PRIO_ORDER[b.priorite]) return PRIO_ORDER[a.priorite] - PRIO_ORDER[b.priorite];
+    return a.created_at.localeCompare(b.created_at);
+  });
+}
+
+/**
+ * Logique pure d'enchaînement automatique (miroir exact du trigger Postgres,
+ * utilisée aussi par les tests unitaires et les aperçus UI).
+ */
+export interface ChainedTaskDraft {
+  role_cible: AppRole;
+  assigne_a: string | null;
+  origine: 'automatique';
+  origine_note: string;
+  tache_parent_id: string;
+  titre: string;
+  modele: string;
+  instructions: string;
+  priorite: Priorite;
+  ordre_affichage: number;
+  details: Partial<TacheDetails>;
+}
+
+export function computeNextChainedTask(
+  task: Pick<TacheJour, 'id' | 'role_cible' | 'statut' | 'titre' | 'modele' | 'instructions' | 'priorite' | 'tache_details' | 'commandes'>,
+  rules: RegleWorkflow[],
+  existingChildIds: string[] = [],
+): ChainedTaskDraft | null {
+  if (task.statut !== 'termine') return null;
+  if (existingChildIds.includes(task.id)) return null;
+  const rule = rules.find((r) => r.from_role === task.role_cible && r.actif);
+  if (!rule) return null;
+
+  const cmdRef = task.commandes?.reference;
+  const origine_note = `Créée après ${ROLE_LABELS[task.role_cible]}${cmdRef ? ` de la commande ${cmdRef}` : ''}`;
+  const det = task.tache_details;
+  const extras: Record<string, string> = { ...(det?.extras ?? {}) };
+  if (task.role_cible === 'traceur') {
+    extras.ref_trace_tache_id = task.id;
+    extras.ref_trace_titre = task.titre;
+  }
+
+  return {
+    role_cible: rule.to_role,
+    assigne_a: rule.default_assignee,
+    origine: 'automatique',
+    origine_note,
+    tache_parent_id: task.id,
+    titre: task.titre,
+    modele: task.modele,
+    instructions: task.instructions,
+    priorite: task.priorite,
+    ordre_affichage: -100,
+    details: det ? { ...det, extras } : { extras },
+  };
+}
+
+/** Vérifie si un compte rendu / motif est obligatoire avant validation. */
+export function requiresCompteRendu(
+  statut: StatutTacheJour,
+  quantitePrevue: number,
+  quantiteFaite: number | null,
+): { required: boolean; reason: string | null } {
+  if (statut === 'bloque' || statut === 'non_fait') {
+    return { required: true, reason: 'Motif obligatoire pour une tâche bloquée ou non faite.' };
+  }
+  if (statut === 'termine' && quantiteFaite !== null && quantitePrevue > 0 && quantiteFaite !== quantitePrevue) {
+    return { required: true, reason: 'Commentaire conseillé car la quantité faite diffère du plan.' };
+  }
+  return { required: false, reason: null };
+}
+
+/** Calcule les KPI d'une journée pour le Bilan. */
+export interface BilanStats {
+  total: number;
+  terminees: number;
+  enCours: number;
+  aFaire: number;
+  bloquees: number;
+  nonFaites: number;
+  autoCreees: number;
+  tauxRealisation: number;
+  qtePrevue: number;
+  qteFaite: number;
+}
+
+export function computeBilanStats(tasks: TacheJour[]): BilanStats {
+  const total = tasks.length;
+  const terminees = tasks.filter((t) => t.statut === 'termine').length;
+  const enCours = tasks.filter((t) => t.statut === 'en_cours').length;
+  const aFaire = tasks.filter((t) => t.statut === 'a_faire').length;
+  const bloquees = tasks.filter((t) => t.statut === 'bloque').length;
+  const nonFaites = tasks.filter((t) => t.statut === 'non_fait').length;
+  const autoCreees = tasks.filter((t) => t.origine === 'automatique').length;
+  const tauxRealisation = total > 0 ? Math.round((terminees / total) * 100) : 0;
+
+  let qtePrevue = 0;
+  let qteFaite = 0;
+  for (const t of tasks) {
+    const prev = t.tache_details?.quantite_prevue ?? 0;
+    qtePrevue += prev;
+    const latestCr = t.comptes_rendus?.[0];
+    if (latestCr && latestCr.quantite_faite !== null) {
+      qteFaite += latestCr.quantite_faite;
+    } else if (t.statut === 'termine') {
+      qteFaite += prev;
+    }
+  }
+  return { total, terminees, enCours, aFaire, bloquees, nonFaites, autoCreees, tauxRealisation, qtePrevue, qteFaite };
+}
+
+/** Formate un résumé court pour WhatsApp (wa.me). */
+export function buildWhatsAppSummary(date: string, tasks: TacheJour[]): string {
+  const s = computeBilanStats(tasks);
+  const nonRealisees = tasks.filter((t) => t.statut !== 'termine');
+  const lines = [
+    `*Bilan Tenue Pro – ${date.split('-').reverse().join('/')}*`,
+    `Taux de réalisation : *${s.tauxRealisation}%* (${s.terminees}/${s.total} tâches)`,
+    `Quantités : ${s.qteFaite} / ${s.qtePrevue} pcs`,
+    `Auto-créées : ${s.autoCreees} · Bloquées/Non faites : ${s.bloquees + s.nonFaites}`,
+  ];
+  if (nonRealisees.length > 0) {
+    lines.push('', '*Non réalisées :*');
+    for (const t of nonRealisees.slice(0, 12)) {
+      const cr = t.comptes_rendus?.[0];
+      const motif = cr?.probleme || cr?.commentaire || STATUT_JOUR_LABELS[t.statut];
+      lines.push(`- [${ROLE_LABELS[t.role_cible]}] ${t.titre} (${motif})`);
+    }
+    if (nonRealisees.length > 12) lines.push(`… et ${nonRealisees.length - 12} autre(s).`);
+  }
+  return lines.join('\n');
+}
+
+/** Formate le CSV du bilan journalier (séparateur « ; » compatible Excel FR). */
+export function buildBilanCsv(date: string, tasks: TacheJour[]): string {
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const header = ['Date', 'Rôle', 'Assigné', 'Titre', 'Modèle', 'Origine', 'Statut', 'Qté prévue', 'Qté faite', 'Problème', 'Commentaire'];
+  const rows = tasks.map((t) => {
+    const cr = t.comptes_rendus?.[0];
+    return [
+      date,
+      ROLE_LABELS[t.role_cible],
+      t.assigne?.full_name ?? 'Non assigné',
+      t.titre,
+      t.modele,
+      t.origine === 'automatique' ? 'Automatique' : 'Manuelle',
+      STATUT_JOUR_LABELS[t.statut],
+      t.tache_details?.quantite_prevue ?? 0,
+      cr?.quantite_faite ?? (t.statut === 'termine' ? t.tache_details?.quantite_prevue ?? 0 : ''),
+      cr?.probleme ?? '',
+      cr?.commentaire ?? '',
+    ].map(esc).join(';');
+  });
+  return '\uFEFF' + [header.map(esc).join(';'), ...rows].join('\r\n');
+}
+
+/** Parse une chaîne "S:10, M:20, L:30" ou "S, M, L" en TailleQte[]. */
+export function parseTaillesInput(raw: string): TailleQte[] {
+  return raw
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const [taille, q] = part.split(/[:=]/).map((x) => x.trim());
+      const quantite = q ? Math.max(0, Number(q) || 0) : 0;
+      return { taille: taille || part, quantite };
+    });
+}
+
+export function formatTailles(tailles?: TailleQte[]): string {
+  if (!tailles?.length) return '';
+  return tailles.map((t) => (t.quantite > 0 ? `${t.taille}:${t.quantite}` : t.taille)).join(', ');
+}
+
+// ---------- Requêtes Supabase ----------
+
+export const TACHE_JOUR_SELECT = `
+  *,
+  tache_details(*),
+  task_images(*),
+  comptes_rendus(*),
+  commandes(reference, clients(nom)),
+  ordres_production(numero, stage),
+  assigne:profiles!taches_jour_assigne_a_fkey(id, full_name, role)
+`;
+
+export function useTachesJour(date: string) {
+  return useQuery({
+    queryKey: ['taches_jour', date],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('taches_jour')
+        .select(TACHE_JOUR_SELECT)
+        .eq('date', date)
+        .order('ordre_affichage', { ascending: true })
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return sortTachesJour((data ?? []) as unknown as TacheJour[]);
+    },
+  });
+}
+
+export function useReglesWorkflow() {
+  return useQuery({
+    queryKey: ['regles_workflow'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('regles_workflow')
+        .select('*')
+        .order('ordre_etape', { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as RegleWorkflow[];
+    },
+  });
+}
+
+export function useTacheModeles() {
+  return useQuery({
+    queryKey: ['tache_modeles'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('tache_modeles')
+        .select('*')
+        .order('nom', { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as TacheModele[];
+    },
+  });
+}
+
+export function useCatalogueProduits(search = '') {
+  return useQuery({
+    queryKey: ['catalogue_produits', search],
+    queryFn: async () => {
+      let q = supabase.from('catalogue_produits').select('*').order('titre').limit(500);
+      if (search.trim()) q = q.ilike('titre', `%${search.trim()}%`);
+      const { data, error } = await q;
+      if (error) throw error;
+      return (data ?? []) as CatalogueProduit[];
+    },
+  });
+}

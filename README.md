@@ -116,8 +116,72 @@ Les nouveaux comptes sont inactifs tant qu'un admin ne les active pas.
 ## Hypothèses retenues
 - Un **ordre de production** = une commande × un modèle ; il parcourt les 4 étapes. Une **tâche** = une étape d'un ordre assignée à une personne.
 - Un ordre est assigné par le responsable pour **l'étape courante** ; à chaque changement d'étape l'assignation est vidée et l'équipe est notifiée.
-- Exemple Maryem : 7 tâches = 3 étiquetage + 2 matelassage terminés + 1 en file de coupe + 1 semi-fini « Prêt » (voir `seed.sql`).
+- Exemple **Étiquetage (démo)** : 7 tâches = 3 étiquetage + 2 matelassage terminés + 1 en file de coupe + 1 semi-fini « Prêt » (voir `seed.sql`).
 - Le % de perte est défini **par modèle et par matière** (`besoins_matiere.perte_pct`).
+
+---
+
+## 7. Module additionnel : « Plan du jour » (Traceur → Magasin, comptes rendus, bilans)
+
+### Migrations & données réelles
+Exécutez dans le **SQL Editor** Supabase (après `001`..`004`) dans cet ordre :
+1. `supabase/migrations/005_plan_du_jour.sql` (rôle `traceur` + tables Plan du jour)
+2. `supabase/migrations/006_plan_du_jour_logic.sql` (triggers d'enchaînement auto, audit, alertes, RPC)
+3. `supabase/migrations/007_plan_du_jour_rls.sql` (RLS, bucket Storage `task-images`, grants, Realtime)
+4. `supabase/migrations/008_reclamations_user_roles.sql` (multi-rôles `user_roles`, `type_travail`, sous-traitants, restes, réclamations)
+5. `supabase/migrations/009_reclamations_logic.sql` (alerte responsable, vérification Restes, découpage auto Magasin/Coupe, relance 24h)
+6. `supabase/migrations/010_reclamations_rls.sql` (RLS, grants et Realtime pour Patch 2)
+7. `supabase/seed.sql` : supprime les données de test et charge uniquement vos **données réelles** (fiche de coupe du 09/12/2026 + restes + réclamation Patte « 60 reçus / 60 restance ») ainsi que les 9 comptes par rôle (`Tenue2026!`).
+
+### Déploiement des Edge Functions Supabase
+```bash
+# 1. Synchronisation du catalogue produits Tenue Pro (proxy Shopify anti-CORS)
+supabase functions deploy fetch-catalog --no-verify-jwt
+
+# 2. (Optionnel) Bilan automatique + envoi par e-mail via Resend
+supabase secrets set RESEND_API_KEY=re_votre_cle_gratuite
+supabase functions deploy send-daily-report --no-verify-jwt
+```
+> L'envoi d'e-mail est **totalement optionnel** : sans `RESEND_API_KEY`, le bilan reste archivé en base et notifié dans l'application, et peut être partagé en 1 tap en PDF, WhatsApp ou CSV.
+
+### Planification automatique (`pg_cron` dans Supabase)
+Activez les extensions `pg_cron` et `pg_net` (**Database → Extensions**), puis exécutez dans le SQL Editor (remplacez `<PROJECT_REF>` et `<SERVICE_ROLE_KEY>`) :
+
+```sql
+-- 1. Synchronisation quotidienne du catalogue Tenue Pro à 06:00 (Africa/Tunis = 05:00 UTC)
+select cron.schedule(
+  'sync-catalogue-tenuepro',
+  '0 5 * * *',
+  $$
+  select net.http_post(
+    url := 'https://<PROJECT_REF>.supabase.co/functions/v1/fetch-catalog',
+    headers := '{"Content-Type":"application/json","Authorization":"Bearer <SERVICE_ROLE_KEY>"}'::jsonb,
+    body := '{}'::jsonb
+  );
+  $$
+);
+
+-- 2. Génération automatique du bilan à 17:30 (Africa/Tunis = 16:30 UTC)
+select cron.schedule(
+  'bilan-journalier-17h30',
+  '30 16 * * 1-6',
+  $$
+  select generer_rapport_jour(today_tn());
+  $$
+);
+```
+*(Si vous souhaitez aussi l'envoi par e-mail à 17h30, appelez l'Edge Function `send-daily-report` via `net.http_post` à la place de `generer_rapport_jour`.)*
+
+### Limites des offres gratuites (Free Tier)
+| Service | Limite gratuite | Bonnes pratiques dans l'app |
+|---|---|---|
+| **Supabase Database** | 500 Mo | Tables légères ; les photos sont stockées dans Storage, jamais en base. |
+| **Supabase Storage** | 1 Go / 2 Go bande passante | Compression automatique côté client (~1200 px, JPEG 82 %) avant upload dans `task-images`. |
+| **Supabase Edge Functions** | 500 000 invocations / mois | `fetch-catalog` tourne 1×/jour + synchro manuelle ; résultats mis en cache dans `catalogue_produits`. |
+| **Supabase Realtime** | 200 connexions simultanées | Largement suffisant pour une équipe d'atelier (5 à 30 personnes). |
+| **Supabase Pause** | Pause après 7 jours sans activité | Le cron quotidien ou l'usage atelier maintient le projet actif. |
+| **Render Static Site** | 100 Go bande passante / mois | Build statique léger (`jsPDF` chargé à la demande uniquement lors de l'export PDF). |
+| **Resend (optionnel)** | 100 e-mails/jour · 3 000/mois | 1 e-mail bilan/jour largement dans la limite gratuite. |
 - Le commercial et le magasin peuvent cocher « expédié » ; la commande passe à *terminé* quand toutes ses lignes sont expédiées.
 - Alerte « retard d'expédition » : générée à l'ouverture de l'app (1 par commande, par jour, par personne) ; alerte stock : quand le stock passe sous le seuil.
 - Réordonnancement de la file de coupe par boutons ▲▼ (plus fiable que le glisser-déposer sur mobile).
