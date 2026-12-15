@@ -21,6 +21,7 @@ const MAP: Record<string, string[]> = {
   reclamations: ['reclamations'],
   reclamation_lignes: ['reclamations'],
   restes_stock: ['restes_stock'],
+  semi_fini_stock: ['semi_fini_stock'],
   sous_traitants: ['sous_traitants'],
   user_roles: ['user_roles'],
 };

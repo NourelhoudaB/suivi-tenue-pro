@@ -199,6 +199,25 @@ export interface ResteStock {
   remarque: string;
 }
 
+export interface SortieChaine {
+  date: string;
+  quantite: number;
+}
+
+export interface SemiFiniStock {
+  id: string;
+  date_entree: string;
+  article: string;
+  couleur: string;
+  taille: string;
+  qte_coupe_initial: number | null;
+  etat: string;
+  remarque: string;
+  sorties: SortieChaine[];
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ReclamationLigne {
   id: string;
   reclamation_id: string;

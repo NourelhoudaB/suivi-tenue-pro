@@ -194,6 +194,7 @@ export default function Home() {
             {showMore && (
               <div className="mt-2 flex flex-col gap-2">
                 <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
+                <RowLink to="/etape/semi_fini" icon={<IconStock />} title="Stock Semi-fini & Sorties chaîne" sub="État actuel coupé / prêt à couture et sorties" />
                 <RowLink to="/ordres" icon={<IconLayers />} title="Ordres de production" sub="Suivi par étape et file de coupe" />
                 <RowLink to="/tableau" icon={<IconChart />} title="Tableau de bord" sub="Vue globale atelier" />
                 <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes en attente" badge={toShip.data} />

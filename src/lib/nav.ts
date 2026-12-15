@@ -16,7 +16,7 @@ export const NAV: Record<AppRole, NavItem[]> = {
   matelassage: [A, MA_JOURNEE, { to: '/etape/matelassage', label: 'Poste', icon: 'layers' }, ALERTES],
   coupe: [A, MA_JOURNEE, { to: '/etape/coupe', label: 'File coupe', icon: 'layers' }, ALERTES],
   etiquetage: [A, MA_JOURNEE, { to: '/reclamations', label: 'Réclam.', icon: 'report' }, ALERTES],
-  semi_fini: [A, MA_JOURNEE, { to: '/scan', label: 'Scanner', icon: 'qr' }, ALERTES],
+  semi_fini: [A, { to: '/etape/semi_fini', label: 'Stock SF', icon: 'stock' }, MA_JOURNEE, { to: '/scan', label: 'Scanner', icon: 'qr' }, ALERTES],
   magasin_expedition: [A, MA_JOURNEE, { to: '/a-expedier', label: 'À expédier', icon: 'truck' }, ALERTES],
 };
 
