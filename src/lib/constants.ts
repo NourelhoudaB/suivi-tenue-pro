@@ -1,0 +1,124 @@
+import type { AppRole, Etape, Priorite, SousStatut, Statut } from './types';
+
+export const ROLE_LABELS: Record<AppRole, string> = {
+  admin: 'Administrateur',
+  responsable: 'Responsable',
+  commercial: 'Commercial',
+  matelassage: 'Matelassage',
+  coupe: 'Coupe',
+  etiquetage: 'Étiquetage',
+  semi_fini: 'Semi-fini',
+  magasin_expedition: 'Magasin / Expédition',
+};
+
+export const STAGES: Etape[] = ['matelassage', 'coupe', 'etiquetage', 'semi_fini'];
+export const STAGE_LABELS: Record<Etape, string> = {
+  matelassage: 'Matelassage',
+  coupe: 'Coupe',
+  etiquetage: 'Étiquetage',
+  semi_fini: 'Semi-fini',
+};
+
+export const STATUT_LABELS: Record<Statut, string> = {
+  a_faire: 'À faire',
+  en_cours: 'En cours',
+  termine: 'Terminé',
+  bloque: 'Bloqué',
+};
+export const STATUT_ICONS: Record<Statut, string> = {
+  a_faire: '○',
+  en_cours: '◐',
+  termine: '✔',
+  bloque: '⚠',
+};
+export const STATUT_CLASSES: Record<Statut, string> = {
+  a_faire: 'bg-gray-200 text-gray-800 border-gray-300',
+  en_cours: 'bg-orange-100 text-orange-800 border-orange-400',
+  termine: 'bg-green-100 text-green-800 border-green-500',
+  bloque: 'bg-white text-brand border-brand border-2',
+};
+
+export const PRIORITE_LABELS: Record<Priorite, string> = {
+  haute: 'Haute',
+  normale: 'Normale',
+  basse: 'Basse',
+};
+
+export const SOUS_STATUT_LABELS: Record<SousStatut, string> = {
+  pret: 'Prêt',
+  en_sous_assemblage: 'En sous-assemblage',
+  en_attente: 'En attente',
+  termine: 'Terminé',
+};
+export const SOUS_STATUT_CLASSES: Record<SousStatut, string> = {
+  pret: 'bg-gray-200 text-gray-800 border-gray-300',
+  en_sous_assemblage: 'bg-orange-100 text-orange-800 border-orange-400',
+  en_attente: 'bg-white text-brand border-brand border-2',
+  termine: 'bg-green-100 text-green-800 border-green-500',
+};
+
+// Toutes les chaînes de l'interface (français)
+export const T = {
+  appName: 'Suivi Tenue Pro',
+  tagline: 'Le détail qui fait toute la différence ✨',
+  topBar: 'Tenue Pro',
+  login: 'Connexion',
+  email: 'Adresse e-mail',
+  password: 'Mot de passe',
+  signIn: 'Se connecter',
+  signOut: 'Déconnexion',
+  loading: 'Chargement…',
+  offline: 'Hors ligne – les modifications seront synchronisées au retour du réseau',
+  pending: 'en attente de synchronisation',
+  synced: 'Synchronisé',
+  hello: 'Bonjour',
+  accountPending: 'Votre compte est en attente d\'activation par un administrateur.',
+  notConfigured: 'Configuration manquante : renseignez VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY.',
+  home: 'Accueil',
+  orders: 'Commandes',
+  toShip: 'À expédier',
+  material: 'Besoin',
+  stock: 'Matières',
+  alerts: 'Alertes',
+  myTasks: 'Mes tâches',
+  dashboard: 'Tableau',
+  prodOrders: 'Ordres',
+  team: 'Équipe',
+  import: 'Importer',
+  search: 'Rechercher…',
+  all: 'Tous',
+  client: 'Client',
+  reference: 'Référence',
+  deliveryDate: 'Livraison',
+  model: 'Modèle',
+  size: 'Taille',
+  color: 'Couleur',
+  qty: 'Qté',
+  shipped: 'Expédié',
+  notShipped: 'Non expédié',
+  start: 'Démarrer',
+  finish: 'Terminer',
+  block: 'Bloquer',
+  unblock: 'Débloquer',
+  plis: 'Nombre de plis',
+  save: 'Enregistrer',
+  cancel: 'Annuler',
+  nothing: 'Rien à afficher',
+  late: 'En retard',
+  assignedTo: 'Assigné à',
+  unassigned: 'Non assigné',
+  priority: 'Priorité',
+  dueDate: 'Échéance',
+  history: 'Historique',
+  print: 'Imprimer',
+  scan: 'Scanner',
+  markAllRead: 'Tout marquer comme lu',
+  error: 'Une erreur est survenue',
+};
+
+export const PAGE_STAGE_ROLE: Record<Etape, AppRole> = {
+  matelassage: 'matelassage',
+  coupe: 'coupe',
+  etiquetage: 'etiquetage',
+  semi_fini: 'semi_fini',
+};

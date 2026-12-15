@@ -1,0 +1,87 @@
+import { useEffect, useSyncExternalStore } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { supabase } from './supabase';
+import { flushQueue } from './offline';
+import { useToast } from '../components/Toast';
+import { useAuth } from './auth';
+import type { Notif } from './types';
+
+const MAP: Record<string, string[]> = {
+  commande_lignes: ['commandes', 'a_expedier', 'besoin'],
+  ordres_production: ['ordres', 'file_coupe', 'dashboard', 'taches', 'bundles'],
+  taches: ['taches', 'dashboard'],
+  bundles: ['bundles', 'ordres'],
+  notifications: ['notifications'],
+  stock_matieres: ['stock', 'besoin'],
+};
+
+/** Realtime : toute modification invalide les requêtes concernées (listes et tableau de bord vivants). */
+export function useRealtimeSync() {
+  const qc = useQueryClient();
+  const { session } = useAuth();
+  useEffect(() => {
+    if (!session) return;
+    let ch = supabase.channel('rt-suivi');
+    for (const [table, keys] of Object.entries(MAP)) {
+      ch = ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
+        qc.invalidateQueries({ predicate: (q) => keys.includes(String(q.queryKey[0])) });
+      });
+    }
+    ch.subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [qc, session]);
+}
+
+/** Resynchronise la file hors-ligne dès le retour du réseau. */
+export function useOfflineSync() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  useEffect(() => {
+    const run = async () => {
+      const errors = await flushQueue();
+      errors.forEach((e) => toast(`Synchronisation refusée : ${e}`, 'err'));
+      qc.invalidateQueries();
+    };
+    window.addEventListener('online', run);
+    run();
+    return () => window.removeEventListener('online', run);
+  }, [qc, toast]);
+}
+
+export function useNotifications() {
+  const { session } = useAuth();
+  return useQuery({
+    queryKey: ['notifications', session?.user.id],
+    enabled: !!session,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('notifications').select('*')
+        .order('created_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return data as Notif[];
+    },
+  });
+}
+
+/** Génère (une fois par session) les alertes d'expédition en retard. */
+export function useLateAlerts() {
+  const qc = useQueryClient();
+  const { profile } = useAuth();
+  useEffect(() => {
+    if (!profile || !navigator.onLine) return;
+    if (!['admin', 'responsable', 'commercial', 'magasin_expedition'].includes(profile.role)) return;
+    if (sessionStorage.getItem('stp_late_alerts')) return;
+    sessionStorage.setItem('stp_late_alerts', '1');
+    supabase.rpc('generer_alertes_retard').then(() => qc.invalidateQueries({ queryKey: ['notifications'] }));
+  }, [profile, qc]);
+}
+
+export function useOnline() {
+  return useSyncExternalStore(
+    (cb) => {
+      window.addEventListener('online', cb);
+      window.addEventListener('offline', cb);
+      return () => { window.removeEventListener('online', cb); window.removeEventListener('offline', cb); };
+    },
+    () => navigator.onLine,
+  );
+}

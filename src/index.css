@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body { @apply bg-white font-sans text-ink antialiased; }
+  h1, h2, h3, h4 { @apply font-serif; }
+  :focus-visible { outline: 3px solid #E02027; outline-offset: 2px; }
+}
+
+@media print {
+  header, nav, .no-print { display: none !important; }
+  main { padding: 0 !important; max-width: none !important; }
+  .ticket { break-inside: avoid; page-break-inside: avoid; }
+}
