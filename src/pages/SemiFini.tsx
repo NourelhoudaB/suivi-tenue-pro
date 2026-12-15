@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -418,16 +417,11 @@ export default function SemiFini() {
     <div className="flex flex-col gap-4">
       <PageTitle
         right={
-          <div className="flex items-center gap-2">
-            {tab === 'stock' && (
-              <Btn onClick={() => setShowAdd((v) => !v)} className="!min-h-[42px] text-xs">
-                {showAdd ? 'Fermer' : '+ Article'}
-              </Btn>
-            )}
-            <Link to="/scan" className="flex min-h-[42px] items-center rounded border border-gray-300 bg-white px-3 text-xs font-semibold text-ink hover:border-brand">
-              📷 Scan
-            </Link>
-          </div>
+          tab === 'stock' ? (
+            <Btn onClick={() => setShowAdd((v) => !v)} className="!min-h-[42px] text-xs">
+              {showAdd ? 'Fermer' : '+ Article'}
+            </Btn>
+          ) : undefined
         }
       >
         Semi-fini

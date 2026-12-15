@@ -9,7 +9,7 @@ import { ROLE_LABELS, STAGES, STAGE_LABELS, STATUT_CLASSES, STATUT_LABELS } from
 import type { Etape, Statut } from '../lib/types';
 import {
   IconBell, IconCalc, IconCalendar, IconChart, IconCheck, IconChevron,
-  IconLayers, IconQr, IconReport, IconSettings, IconStock, IconTruck, IconUpload, IconUsers,
+  IconLayers, IconReport, IconSettings, IconStock, IconTruck, IconUpload, IconUsers,
 } from '../components/Icons';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -135,9 +135,6 @@ export default function Home() {
             <RowLink to="/taches" icon={<IconCheck />} title="Liste de mes tâches" sub="Historique et ordres en cours" />
             {r === 'etiquetage' && (
               <RowLink to="/reclamations" icon={<IconReport />} title="Réclamations sous-traitant" sub="Signaler les pièces manquantes et suivre les retours" />
-            )}
-            {r === 'semi_fini' && (
-              <RowLink to="/scan" icon={<IconQr />} title="Scanner un ticket QR" sub="Mettre à jour le sous-statut d'un bundle" />
             )}
           </Section>
         </>
