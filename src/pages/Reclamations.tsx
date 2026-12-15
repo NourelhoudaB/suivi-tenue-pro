@@ -519,7 +519,7 @@ export default function Reclamations() {
                         <div className="flex flex-col gap-1.5">
                           {(rec.reclamation_lignes ?? []).map((ln) => {
                             const lp = plan.lines.find((x) => x.ligneId === ln.id);
-                            const editable = canFollowUp && rec.statut === 'signalee';
+                            const editable = canFollowUp && rec.statut !== 'cloturee';
                             return (
                               <div key={ln.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-white px-2.5 py-2">
                                 <div className="flex items-center gap-2">
@@ -572,19 +572,37 @@ export default function Reclamations() {
                           })}
                         </div>
 
-                        {/* Ajouter une ligne directement */}
-                        {canFollowUp && rec.statut === 'signalee' && (
+                        {/* Ajouter un article / une ligne (tant que la réclamation n'est pas clôturée) */}
+                        {canFollowUp && rec.statut !== 'cloturee' && (
                           newLineRecId === rec.id ? (
-                            <div className="flex flex-wrap items-center gap-1.5 rounded border border-gray-200 bg-white p-2">
-                              <Input value={newLineArt} onChange={(e) => setNewLineArt(e.target.value)} placeholder="Article" className="!min-h-[36px] flex-1 text-xs" />
-                              <Input value={newLineCoul} onChange={(e) => setNewLineCoul(e.target.value)} placeholder="Couleur" className="!min-h-[36px] w-28 text-xs" />
-                              <Input type="number" min={0} value={newLineQte} onChange={(e) => setNewLineQte(e.target.value)} placeholder="Qté" className="!min-h-[36px] w-16 text-xs" />
-                              <button type="button" onClick={() => addLigneToRec.mutate({ recId: rec.id, art: newLineArt, coul: newLineCoul, q: newLineQte })} className="min-h-[36px] rounded bg-brand px-3 text-xs font-semibold text-white">OK</button>
-                              <button type="button" onClick={() => setNewLineRecId(null)} className="min-h-[36px] rounded border px-2 text-xs">✕</button>
+                            <div className="flex flex-col gap-2 rounded border border-gray-200 bg-white p-2.5">
+                              <div className="flex flex-wrap gap-1">
+                                {ARTICLES_RECLAMATION.map((a) => (
+                                  <button
+                                    key={a} type="button" onClick={() => setNewLineArt(a)}
+                                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${newLineArt === a ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-surface text-ink'}`}
+                                  >{a}</button>
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {COULEURS_RECLAMATION.map((c) => (
+                                  <button
+                                    key={c} type="button" onClick={() => setNewLineCoul(c)}
+                                    className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${newLineCoul === c ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'}`}
+                                  >{c}</button>
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Input value={newLineArt} onChange={(e) => setNewLineArt(e.target.value)} placeholder="Article (ex: Veste, Poche…)" className="!min-h-[38px] flex-1 text-xs" />
+                                <Input value={newLineCoul} onChange={(e) => setNewLineCoul(e.target.value)} placeholder="Couleur" className="!min-h-[38px] w-28 text-xs" />
+                                <Input type="number" min={0} value={newLineQte} onChange={(e) => setNewLineQte(e.target.value)} placeholder="Qté" className="!min-h-[38px] w-16 text-xs" />
+                                <button type="button" onClick={() => addLigneToRec.mutate({ recId: rec.id, art: newLineArt, coul: newLineCoul, q: newLineQte })} className="min-h-[38px] rounded bg-brand px-3 text-xs font-semibold text-white">Ajouter</button>
+                                <button type="button" onClick={() => setNewLineRecId(null)} className="min-h-[38px] rounded border px-2.5 text-xs">✕</button>
+                              </div>
                             </div>
                           ) : (
-                            <button type="button" onClick={() => setNewLineRecId(rec.id)} className="w-fit text-xs font-semibold text-brand underline">
-                              + Ajouter une ligne
+                            <button type="button" onClick={() => setNewLineRecId(rec.id)} className="w-fit rounded border border-brand bg-white px-3 py-1.5 text-xs font-semibold text-brand hover:bg-red-50">
+                              + Ajouter un article
                             </button>
                           )
                         )}
