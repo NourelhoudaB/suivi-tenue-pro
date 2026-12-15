@@ -59,6 +59,19 @@ export default function Reclamations() {
   // Sous-traitant form
   const [stNom, setStNom] = useState('');
   const [stTel, setStTel] = useState('');
+  const [editStId, setEditStId] = useState<string | null>(null);
+  const [editStNom, setEditStNom] = useState('');
+  const [editStTel, setEditStTel] = useState('');
+
+  // Édition rapide d'une réclamation existante
+  const [editRecId, setEditRecId] = useState<string | null>(null);
+  const [editRecSt, setEditRecSt] = useState('');
+  const [editRecClient, setEditRecClient] = useState('');
+  const [editRecRem, setEditRecRem] = useState('');
+  const [newLineRecId, setNewLineRecId] = useState<string | null>(null);
+  const [newLineArt, setNewLineArt] = useState('Patte');
+  const [newLineCoul, setNewLineCoul] = useState('Noir');
+  const [newLineQte, setNewLineQte] = useState('1');
 
   // Reste form
   const [rArt, setRArt] = useState('');
@@ -190,6 +203,88 @@ export default function Reclamations() {
       setStNom('');
       setStTel('');
       toast('Sous-traitant ajouté', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const updateSousTraitant = useMutation({
+    mutationFn: async ({ id, nom, telephone }: { id: string; nom: string; telephone: string }) => {
+      if (!nom.trim()) throw new Error('Nom requis');
+      const { error } = await supabase.from('sous_traitants').update({ nom: nom.trim(), telephone: telephone.trim() }).eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sous_traitants'] });
+      qc.invalidateQueries({ queryKey: ['reclamations'] });
+      setEditStId(null);
+      toast('Sous-traitant modifié ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const updateRecHeader = useMutation({
+    mutationFn: async ({ id, sous_traitant_id, client, remarque: rem }: { id: string; sous_traitant_id: string; client: string; remarque: string }) => {
+      const { error } = await supabase.from('reclamations').update({ sous_traitant_id, client: client.trim(), remarque: rem.trim() }).eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['reclamations'] });
+      setEditRecId(null);
+      toast('Réclamation modifiée ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const deleteRec = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from('reclamations').delete().eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['reclamations'] });
+      toast('Réclamation supprimée', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const updateLigneQte = useMutation({
+    mutationFn: async ({ id, quantite_manquante }: { id: string; quantite_manquante: number | null }) => {
+      const { error } = await supabase.from('reclamation_lignes').update({ quantite_manquante }).eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['reclamations'] }),
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const deleteLigne = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from('reclamation_lignes').delete().eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['reclamations'] });
+      toast('Ligne supprimée', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const addLigneToRec = useMutation({
+    mutationFn: async ({ recId, art, coul, q }: { recId: string; art: string; coul: string; q: string }) => {
+      if (!art.trim()) throw new Error('Article requis');
+      const num = q.trim() === '' ? null : Math.max(0, parseInt(q, 10) || 0);
+      const { error } = await supabase.from('reclamation_lignes').insert({
+        reclamation_id: recId,
+        article: art.trim(),
+        couleur: coul.trim() || 'Standard',
+        quantite_manquante: num,
+        motif: 'manquant',
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['reclamations'] });
+      setNewLineRecId(null);
+      toast('Ligne ajoutée ✔', 'ok');
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -382,18 +477,90 @@ export default function Reclamations() {
 
                     {open && (
                       <div className="flex flex-col gap-2.5 border-t border-gray-100 bg-surface/60 px-3 py-3 text-xs">
-                        {rec.remarque && <p className="text-gray-700">{rec.remarque}</p>}
+                        {/* Édition en-tête réclamation */}
+                        {editRecId === rec.id ? (
+                          <div className="grid gap-2 rounded border border-gray-200 bg-white p-2.5 sm:grid-cols-2">
+                            <Select value={editRecSt} onChange={(e) => setEditRecSt(e.target.value)} className="!min-h-[40px] text-xs">
+                              {sousTraitants.map((s) => <option key={s.id} value={s.id}>{s.nom}</option>)}
+                            </Select>
+                            <Input value={editRecClient} onChange={(e) => setEditRecClient(e.target.value)} placeholder="Client / réf" className="!min-h-[40px] text-xs" />
+                            <Input value={editRecRem} onChange={(e) => setEditRecRem(e.target.value)} placeholder="Remarque" className="!min-h-[40px] text-xs sm:col-span-2" />
+                            <div className="flex gap-2 sm:col-span-2">
+                              <Btn variant="ghost" onClick={() => setEditRecId(null)} className="!min-h-[38px] flex-1 text-xs">Annuler</Btn>
+                              <Btn
+                                disabled={updateRecHeader.isPending}
+                                onClick={() => updateRecHeader.mutate({ id: rec.id, sous_traitant_id: editRecSt, client: editRecClient, remarque: editRecRem })}
+                                className="!min-h-[38px] flex-1 text-xs"
+                              >Enregistrer</Btn>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-gray-700">{rec.remarque || 'Aucune remarque'}</p>
+                            {canFollowUp && (
+                              <div className="flex shrink-0 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => { setEditRecId(rec.id); setEditRecSt(rec.sous_traitant_id); setEditRecClient(rec.client); setEditRecRem(rec.remarque); }}
+                                  className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] font-semibold text-ink hover:border-brand"
+                                >✎ Modifier</button>
+                                {isManager && (
+                                  <button
+                                    type="button"
+                                    onClick={() => { if (confirm(`Supprimer la réclamation #${rec.numero} ?`)) deleteRec.mutate(rec.id); }}
+                                    className="rounded border border-red-200 bg-white px-2 py-1 text-[11px] font-semibold text-brand"
+                                  >🗑</button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         <div className="flex flex-col gap-1.5">
                           {(rec.reclamation_lignes ?? []).map((ln) => {
                             const lp = plan.lines.find((x) => x.ligneId === ln.id);
+                            const editable = canFollowUp && rec.statut === 'signalee';
                             return (
                               <div key={ln.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-white px-2.5 py-2">
-                                <div>
-                                  <strong>{ln.article}</strong> · {ln.couleur}
-                                  <span className="ml-2 font-bold text-brand">
-                                    {ln.quantite_manquante != null ? `× ${ln.quantite_manquante}` : 'Qté à confirmer'}
-                                  </span>
+                                <div className="flex items-center gap-2">
+                                  <span><strong>{ln.article}</strong> · {ln.couleur}</span>
+                                  {editable ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => updateLigneQte.mutate({ id: ln.id, quantite_manquante: Math.max(0, (ln.quantite_manquante ?? 1) - 1) })}
+                                        className="h-7 w-7 rounded border border-gray-300 font-bold"
+                                      >−</button>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        placeholder="?"
+                                        defaultValue={ln.quantite_manquante ?? ''}
+                                        key={`${ln.id}-${ln.quantite_manquante ?? 'null'}`}
+                                        onBlur={(e) => {
+                                          const v = e.target.value.trim();
+                                          const next = v === '' ? null : Math.max(0, parseInt(v, 10) || 0);
+                                          if (next !== ln.quantite_manquante) updateLigneQte.mutate({ id: ln.id, quantite_manquante: next });
+                                        }}
+                                        className="h-7 w-14 rounded border border-gray-300 text-center text-xs font-bold text-brand"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => updateLigneQte.mutate({ id: ln.id, quantite_manquante: (ln.quantite_manquante ?? 0) + 1 })}
+                                        className="h-7 w-7 rounded border border-gray-300 font-bold"
+                                      >+</button>
+                                      <button
+                                        type="button"
+                                        onClick={() => deleteLigne.mutate(ln.id)}
+                                        className="ml-1 px-1 text-gray-400 hover:text-brand"
+                                        aria-label="Supprimer ligne"
+                                      >✕</button>
+                                    </div>
+                                  ) : (
+                                    <span className="font-bold text-brand">
+                                      {ln.quantite_manquante != null ? `× ${ln.quantite_manquante}` : 'Qté à confirmer'}
+                                    </span>
+                                  )}
                                 </div>
                                 {rec.statut === 'signalee' && lp && (
                                   <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${lp.coverage === 'suffisant' ? 'bg-green-100 text-green-800' : lp.coverage === 'partiel' ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'}`}>
@@ -404,6 +571,23 @@ export default function Reclamations() {
                             );
                           })}
                         </div>
+
+                        {/* Ajouter une ligne directement */}
+                        {canFollowUp && rec.statut === 'signalee' && (
+                          newLineRecId === rec.id ? (
+                            <div className="flex flex-wrap items-center gap-1.5 rounded border border-gray-200 bg-white p-2">
+                              <Input value={newLineArt} onChange={(e) => setNewLineArt(e.target.value)} placeholder="Article" className="!min-h-[36px] flex-1 text-xs" />
+                              <Input value={newLineCoul} onChange={(e) => setNewLineCoul(e.target.value)} placeholder="Couleur" className="!min-h-[36px] w-28 text-xs" />
+                              <Input type="number" min={0} value={newLineQte} onChange={(e) => setNewLineQte(e.target.value)} placeholder="Qté" className="!min-h-[36px] w-16 text-xs" />
+                              <button type="button" onClick={() => addLigneToRec.mutate({ recId: rec.id, art: newLineArt, coul: newLineCoul, q: newLineQte })} className="min-h-[36px] rounded bg-brand px-3 text-xs font-semibold text-white">OK</button>
+                              <button type="button" onClick={() => setNewLineRecId(null)} className="min-h-[36px] rounded border px-2 text-xs">✕</button>
+                            </div>
+                          ) : (
+                            <button type="button" onClick={() => setNewLineRecId(rec.id)} className="w-fit text-xs font-semibold text-brand underline">
+                              + Ajouter une ligne
+                            </button>
+                          )
+                        )}
 
                         {rec.photo_url && (
                           <button type="button" onClick={() => setZoomUrl(rec.photo_url!)} className="w-fit text-xs font-semibold text-brand underline">
@@ -512,11 +696,27 @@ export default function Reclamations() {
             <Btn onClick={() => addSousTraitant.mutate()} disabled={addSousTraitant.isPending} className="sm:col-span-2">+ Ajouter un sous-traitant</Btn>
           </Card>
           {sousTraitants.map((s) => (
-            <Card key={s.id} className="flex items-center justify-between">
-              <div>
-                <div className="font-semibold">{s.nom}</div>
-                {s.telephone && <div className="text-xs text-gray-500">{s.telephone}</div>}
-              </div>
+            <Card key={s.id} className="flex flex-col gap-2">
+              {editStId === s.id ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input value={editStNom} onChange={(e) => setEditStNom(e.target.value)} className="!min-h-[40px] flex-1 text-sm" />
+                  <Input value={editStTel} onChange={(e) => setEditStTel(e.target.value)} placeholder="Téléphone" className="!min-h-[40px] w-36 text-sm" />
+                  <Btn onClick={() => updateSousTraitant.mutate({ id: s.id, nom: editStNom, telephone: editStTel })} className="!min-h-[40px] text-xs">OK</Btn>
+                  <Btn variant="ghost" onClick={() => setEditStId(null)} className="!min-h-[40px] text-xs">✕</Btn>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="font-semibold">{s.nom}</div>
+                    {s.telephone && <div className="text-xs text-gray-500">{s.telephone}</div>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setEditStId(s.id); setEditStNom(s.nom); setEditStTel(s.telephone); }}
+                    className="rounded border border-gray-300 px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-brand"
+                  >✎ Renommer</button>
+                </div>
+              )}
             </Card>
           ))}
         </div>
