@@ -106,8 +106,10 @@ export default function Tableau() {
           {team.data?.map((m) => (
             <Card key={m.user_id}>
               <div className="flex items-center justify-between">
-                <span className="font-serif font-bold">{m.full_name}</span>
-                <span className="text-xs text-gray-600">{ROLE_LABELS[m.role]}</span>
+                <span className="font-serif font-bold">{ROLE_LABELS[m.role]}</span>
+                {m.full_name && m.full_name !== ROLE_LABELS[m.role] && (
+                  <span className="text-xs text-gray-600">{m.full_name}</span>
+                )}
               </div>
               <div className="mt-2 grid grid-cols-4 gap-1 text-center text-xs">
                 <div className="rounded bg-surface p-1"><div className="text-lg font-bold">{m.total}</div>Total</div>

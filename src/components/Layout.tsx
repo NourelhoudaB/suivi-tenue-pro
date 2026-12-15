@@ -25,7 +25,9 @@ export default function Layout() {
           <div className="flex items-center gap-3 text-right">
             <div className="leading-tight">
               <div className="text-sm font-semibold">{profile?.full_name}</div>
-              <div className="text-xs text-gray-500">{profile && ROLE_LABELS[profile.role]}</div>
+              {profile && profile.full_name !== ROLE_LABELS[profile.role] && (
+                <div className="text-xs text-gray-500">{ROLE_LABELS[profile.role]}</div>
+              )}
             </div>
             <button onClick={signOut} className="min-h-[48px] rounded border border-gray-300 px-3 text-sm" aria-label={T.signOut}>⎋</button>
           </div>
