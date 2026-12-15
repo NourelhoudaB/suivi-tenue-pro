@@ -1,9 +1,18 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-import { NAV } from '../lib/nav';
+import { NAV, type NavIcon } from '../lib/nav';
 import { ROLE_LABELS, T } from '../lib/constants';
 import { useLateAlerts, useNotifications, useOfflineSync, useOnline, useRealtimeSync } from '../lib/hooks';
 import { usePendingOps } from '../lib/offline';
+import {
+  IconBell, IconBox, IconCalc, IconChart, IconCheck, IconHome,
+  IconLayers, IconLogOut, IconQr, IconStock, IconTruck,
+} from './Icons';
+
+const ICONS: Record<NavIcon, typeof IconHome> = {
+  home: IconHome, box: IconBox, layers: IconLayers, chart: IconChart, bell: IconBell,
+  truck: IconTruck, calc: IconCalc, check: IconCheck, qr: IconQr, stock: IconStock,
+};
 
 export default function Layout() {
   const { profile, signOut } = useAuth();
@@ -19,45 +28,56 @@ export default function Layout() {
   return (
     <div className="flex min-h-screen flex-col bg-white">
       <header className="sticky top-0 z-40">
-        <div className="bg-brand py-1 text-center font-serif text-sm font-bold tracking-wide text-white">{T.topBar}</div>
+        <div className="bg-brand py-1 text-center font-serif text-xs font-bold tracking-widest text-white uppercase">{T.topBar}</div>
         <div className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-2">
-          <img src="/logo.png" alt="TP Tenue Pro" className="-my-3 h-16 w-16 object-contain" />
-          <div className="flex items-center gap-3 text-right">
-            <div className="leading-tight">
-              <div className="text-sm font-semibold">{profile?.full_name}</div>
-              {profile && profile.full_name !== ROLE_LABELS[profile.role] && (
-                <div className="text-xs text-gray-500">{ROLE_LABELS[profile.role]}</div>
-              )}
-            </div>
-            <button onClick={signOut} className="min-h-[48px] rounded border border-gray-300 px-3 text-sm" aria-label={T.signOut}>⎋</button>
+          <Link to="/" className="flex items-center gap-2">
+            <img src="/logo.png" alt="TP Tenue Pro" className="-my-2 h-14 w-14 object-contain" />
+          </Link>
+          <div className="flex items-center gap-2">
+            {profile && (
+              <span className="rounded bg-surface px-2.5 py-1 text-xs font-semibold text-ink">
+                {ROLE_LABELS[profile.role]}
+              </span>
+            )}
+            <button
+              onClick={signOut}
+              className="flex min-h-[44px] items-center gap-1.5 rounded border border-gray-200 px-3 text-xs font-medium text-gray-600 hover:border-brand hover:text-brand"
+              aria-label={T.signOut}
+            >
+              <IconLogOut width={16} height={16} />
+              <span className="hidden sm:inline">{T.signOut}</span>
+            </button>
           </div>
         </div>
-        {!online && <div className="bg-ink px-4 py-2 text-center text-sm text-white" role="alert">📴 {T.offline}</div>}
+        {!online && <div className="bg-ink px-4 py-2 text-center text-xs font-medium text-white" role="alert">{T.offline}</div>}
         {online && pending > 0 && (
-          <div className="bg-orange-500 px-4 py-1 text-center text-sm text-white">⏳ {pending} modification(s) {T.pending}</div>
+          <div className="bg-orange-500 px-4 py-1 text-center text-xs font-medium text-white">{pending} modification(s) {T.pending}</div>
         )}
       </header>
 
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-28 pt-4"><Outlet /></main>
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-28 pt-5"><Outlet /></main>
 
       <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)]" aria-label="Navigation principale">
         <ul className="mx-auto flex max-w-3xl">
-          {items.map((it) => (
-            <li key={it.to} className="flex-1">
-              <NavLink
-                to={it.to} end={it.to === '/'}
-                className={({ isActive }) =>
-                  `relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-serif font-bold ${
-                    isActive ? 'border-t-2 border-brand text-brand' : 'border-t-2 border-transparent text-gray-600'}`}
-              >
-                <span className="text-xl" aria-hidden>{it.icon}</span>
-                {it.label}
-                {it.to === '/alertes' && unread > 0 && (
-                  <span className="absolute right-[22%] top-1 min-w-[18px] rounded-full bg-brand px-1 text-center text-[11px] text-white">{unread}</span>
-                )}
-              </NavLink>
-            </li>
-          ))}
+          {items.map((it) => {
+            const Icon = ICONS[it.icon];
+            return (
+              <li key={it.to} className="flex-1">
+                <NavLink
+                  to={it.to} end={it.to === '/'}
+                  className={({ isActive }) =>
+                    `relative flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium transition-colors ${
+                      isActive ? 'border-t-2 border-brand text-brand font-semibold' : 'border-t-2 border-transparent text-gray-500 hover:text-ink'}`}
+                >
+                  <Icon width={20} height={20} />
+                  <span>{it.label}</span>
+                  {it.to === '/alertes' && unread > 0 && (
+                    <span className="absolute right-[20%] top-1.5 min-w-[18px] rounded-full bg-brand px-1 text-center text-[10px] font-bold text-white">{unread}</span>
+                  )}
+                </NavLink>
+              </li>
+            );
+          })}
         </ul>
       </nav>
     </div>

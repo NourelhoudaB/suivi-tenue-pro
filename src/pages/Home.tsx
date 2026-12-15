@@ -1,20 +1,42 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../lib/auth';
 import { count, useMyTaches } from '../lib/queries';
 import { supabase } from '../lib/supabase';
-import { Card, PageTitle } from '../components/ui';
-import { STAGES, STAGE_LABELS, STATUT_CLASSES, STATUT_ICONS, STATUT_LABELS, T } from '../lib/constants';
+import { ROLE_LABELS, STAGES, STAGE_LABELS, STATUT_CLASSES, STATUT_LABELS } from '../lib/constants';
 import type { Etape, Statut } from '../lib/types';
-import { Hero } from './Login';
+import {
+  IconBox, IconCalc, IconChart, IconCheck, IconChevron,
+  IconLayers, IconQr, IconStock, IconTruck, IconUpload, IconUsers,
+} from '../components/Icons';
 
-function Tile({ to, icon, title, sub, badge }: { to: string; icon: string; title: string; sub?: string; badge?: number }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Link to={to} className="relative flex min-h-[96px] flex-col justify-center gap-1 rounded border border-gray-200 bg-surface p-4 hover:border-brand active:bg-red-50">
-      <span className="text-3xl" aria-hidden>{icon}</span>
-      <span className="font-serif text-lg font-bold">{title}</span>
-      {sub && <span className="text-sm text-gray-600">{sub}</span>}
-      {!!badge && <span className="absolute right-3 top-3 rounded-full bg-brand px-2 py-0.5 text-sm font-bold text-white">{badge}</span>}
+    <section className="flex flex-col gap-2">
+      <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function RowLink({ to, icon, title, sub, badge }: {
+  to: string; icon: ReactNode; title: string; sub: string; badge?: number;
+}) {
+  return (
+    <Link
+      to={to}
+      className="flex min-h-[60px] items-center gap-3 rounded border border-gray-200 bg-white px-4 py-3 transition-colors hover:border-brand active:bg-surface"
+    >
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-surface text-ink">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold text-ink">{title}</div>
+        <div className="truncate text-xs text-gray-500">{sub}</div>
+      </div>
+      {!!badge && (
+        <span className="rounded-full bg-brand px-2.5 py-0.5 text-xs font-bold text-white">{badge}</span>
+      )}
+      <IconChevron className="shrink-0 text-gray-400" width={18} height={18} />
     </Link>
   );
 }
@@ -22,11 +44,11 @@ function Tile({ to, icon, title, sub, badge }: { to: string; icon: string; title
 function Counters() {
   const { data } = useMyTaches();
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-4 gap-2">
       {(['a_faire', 'en_cours', 'termine', 'bloque'] as Statut[]).map((s) => (
-        <Link to="/taches" key={s} className={`flex min-h-[80px] flex-col items-center justify-center rounded border ${STATUT_CLASSES[s]}`}>
-          <span className="text-3xl font-bold">{count(data, s)}</span>
-          <span className="text-sm font-semibold">{STATUT_ICONS[s]} {STATUT_LABELS[s]}</span>
+        <Link to="/taches" key={s} className={`flex min-h-[72px] flex-col items-center justify-center rounded border p-2 ${STATUT_CLASSES[s]}`}>
+          <span className="text-2xl font-bold">{count(data, s)}</span>
+          <span className="text-[11px] font-medium">{STATUT_LABELS[s]}</span>
         </Link>
       ))}
     </div>
@@ -64,64 +86,98 @@ export default function Home() {
   const worker = (STAGES as string[]).includes(r);
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="-mx-4 -mt-4"><Hero /></div>
-      <PageTitle>{T.hello} {profile.full_name} 👋</PageTitle>
+    <div className="flex flex-col gap-6">
+      <div className="border-l-4 border-brand pl-3">
+        <h1 className="font-serif text-2xl font-bold text-ink">{ROLE_LABELS[r]}</h1>
+        <p className="text-xs text-gray-500">Suivi de commande et de production · Tenue Pro</p>
+      </div>
 
       {worker && (
         <>
-          <Counters />
-          <Tile to={`/etape/${r}`} icon="▶️" title={`Ouvrir ${STAGE_LABELS[r as Etape]}`} sub="Mes ordres à traiter" />
-          <Tile to="/taches" icon="✅" title={T.myTasks} />
-          {r === 'semi_fini' && <Tile to="/scan" icon="📷" title="Scanner un ticket" sub="Changer le sous-statut d'un bundle" />}
+          <Link
+            to={`/etape/${r}`}
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Ouvrir mon poste · {STAGE_LABELS[r as Etape]}</div>
+              <div className="text-xs text-white/85">Voir et traiter les ordres assignés</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+
+          <Section title="Mes tâches">
+            <Counters />
+            <RowLink to="/taches" icon={<IconCheck />} title="Liste de mes tâches" sub="Historique et ordres en cours" />
+            {r === 'semi_fini' && (
+              <RowLink to="/scan" icon={<IconQr />} title="Scanner un ticket QR" sub="Mettre à jour le sous-statut d'un bundle" />
+            )}
+          </Section>
         </>
       )}
 
       {(r === 'admin' || r === 'responsable') && (
         <>
-          <Card>
-            <h2 className="mb-2 font-serif text-lg font-bold">Ordres par étape</h2>
-            <div className="grid grid-cols-4 gap-2 text-center">
-              {STAGES.map((s) => {
-                const list = stages.data?.filter((o) => o.stage === s && o.status !== 'termine') ?? [];
+          <Section title="1 · Chaîne de production">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {STAGES.map((s, idx) => {
+                const actifs = stages.data?.filter((o) => o.stage === s && o.status !== 'termine').length ?? 0;
+                const bloques = stages.data?.filter((o) => o.stage === s && o.status === 'bloque').length ?? 0;
                 return (
-                  <div key={s} className="rounded bg-surface p-2">
-                    <div className="text-2xl font-bold">{list.length}</div>
-                    <div className="text-[11px] font-semibold">{STAGE_LABELS[s]}</div>
-                  </div>
+                  <Link
+                    key={s} to={`/etape/${s}`}
+                    className={`flex flex-col justify-between rounded border p-3 transition-colors hover:border-brand ${bloques ? 'border-brand bg-red-50/40' : 'border-gray-200 bg-surface'}`}
+                  >
+                    <span className="text-[11px] font-semibold text-gray-500">{idx + 1}. {STAGE_LABELS[s]}</span>
+                    <div className="mt-2 flex items-baseline justify-between">
+                      <span className="text-2xl font-bold text-ink">{actifs}</span>
+                      <span className="text-[11px] text-gray-500">{bloques ? `${bloques} bloqué` : 'en cours'}</span>
+                    </div>
+                  </Link>
                 );
               })}
             </div>
-          </Card>
-          <div className="grid grid-cols-2 gap-3">
-            <Tile to="/tableau" icon="📊" title="Tableau de bord" />
-            <Tile to="/ordres" icon="🧵" title="Suivi des ordres" />
-            <Tile to="/etape/coupe" icon="✂️" title="File de coupe" />
-            <Tile to="/commandes" icon="📦" title="Commandes" />
-            <Tile to="/a-expedier" icon="🚚" title="À expédier" badge={toShip.data} />
-            <Tile to="/besoin" icon="🧮" title="Calcul besoin" />
-            <Tile to="/matieres" icon="🗃️" title="Matières & stock" />
-            <Tile to="/import" icon="📥" title="Importer CSV/Excel" />
-            {r === 'admin' && <Tile to="/equipe" icon="👥" title="Équipe & accès" />}
-          </div>
+            <RowLink to="/ordres" icon={<IconLayers />} title="Suivi des ordres" sub="Assigner, prioriser et consulter l'historique" />
+            <RowLink to="/tableau" icon={<IconChart />} title="Tableau de bord" sub="Goulot, retards et débit en direct" />
+          </Section>
+
+          <Section title="2 · Commercial & Expédition">
+            <RowLink to="/commandes" icon={<IconBox />} title="Commandes" sub="Liste, filtres et suivi par ligne" />
+            <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes non expédiées en direct" badge={toShip.data} />
+            <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Ajouter des commandes depuis le sheet commercial" />
+          </Section>
+
+          <Section title="3 · Matières & Stock">
+            <RowLink to="/besoin" icon={<IconCalc />} title="Calcul besoin matière" sub="Besoins par commande vs stock disponible" />
+            <RowLink to="/matieres" icon={<IconStock />} title="Stock & consommations" sub="Niveaux de stock et consommations par modèle" />
+          </Section>
+
+          {r === 'admin' && (
+            <Section title="Administration">
+              <RowLink to="/equipe" icon={<IconUsers />} title="Équipe & accès" sub="Activer les comptes et attribuer les rôles" />
+            </Section>
+          )}
         </>
       )}
 
       {r === 'commercial' && (
-        <div className="grid grid-cols-2 gap-3">
-          <Tile to="/commandes" icon="📦" title="Commandes" />
-          <Tile to="/import" icon="📥" title="Importer CSV/Excel" />
-          <Tile to="/a-expedier" icon="🚚" title="À expédier" badge={toShip.data} />
-          <Tile to="/besoin" icon="🧮" title="Calcul besoin" />
-        </div>
+        <>
+          <Section title="Commandes">
+            <RowLink to="/commandes" icon={<IconBox />} title="Suivi des commandes" sub="Rechercher, filtrer et cocher les expéditions" />
+            <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Importer le sheet commercial" />
+          </Section>
+          <Section title="Expédition & Besoins">
+            <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes restantes en temps réel" badge={toShip.data} />
+            <RowLink to="/besoin" icon={<IconCalc />} title="Calcul besoin matière" sub="Consulter les besoins d'une commande" />
+          </Section>
+        </>
       )}
 
       {r === 'magasin_expedition' && (
-        <div className="grid grid-cols-1 gap-3">
-          <Tile to="/a-expedier" icon="🚚" title="À expédier" sub="Lignes non expédiées en direct" badge={toShip.data} />
-          <Tile to="/matieres" icon="🗃️" title="Stock matières" />
-          <Tile to="/besoin" icon="🧮" title="Besoin matière" />
-        </div>
+        <Section title="Magasin & Expédition">
+          <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes non expédiées en direct" badge={toShip.data} />
+          <RowLink to="/matieres" icon={<IconStock />} title="Stock matières" sub="Mettre à jour les quantités disponibles" />
+          <RowLink to="/besoin" icon={<IconCalc />} title="Calcul besoin matière" sub="Vérifier les pénuries par commande" />
+        </Section>
       )}
     </div>
   );

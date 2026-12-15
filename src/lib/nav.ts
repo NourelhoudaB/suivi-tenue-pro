@@ -1,19 +1,20 @@
 import type { AppRole } from './types';
 
-export interface NavItem { to: string; label: string; icon: string }
+export type NavIcon = 'home' | 'box' | 'layers' | 'chart' | 'bell' | 'truck' | 'calc' | 'check' | 'qr' | 'stock';
+export interface NavItem { to: string; label: string; icon: NavIcon }
 
-const A: NavItem = { to: '/', label: 'Accueil', icon: '🏠' };
-const ALERTES: NavItem = { to: '/alertes', label: 'Alertes', icon: '🔔' };
+const A: NavItem = { to: '/', label: 'Accueil', icon: 'home' };
+const ALERTES: NavItem = { to: '/alertes', label: 'Alertes', icon: 'bell' };
 
 export const NAV: Record<AppRole, NavItem[]> = {
-  admin: [A, { to: '/commandes', label: 'Commandes', icon: '📦' }, { to: '/ordres', label: 'Ordres', icon: '🧵' }, { to: '/tableau', label: 'Tableau', icon: '📊' }, ALERTES],
-  responsable: [A, { to: '/commandes', label: 'Commandes', icon: '📦' }, { to: '/ordres', label: 'Ordres', icon: '🧵' }, { to: '/tableau', label: 'Tableau', icon: '📊' }, ALERTES],
-  commercial: [A, { to: '/commandes', label: 'Commandes', icon: '📦' }, { to: '/a-expedier', label: 'À expédier', icon: '🚚' }, { to: '/besoin', label: 'Besoin', icon: '🧮' }, ALERTES],
-  matelassage: [A, { to: '/etape/matelassage', label: 'Matelassage', icon: '🧵' }, { to: '/taches', label: 'Mes tâches', icon: '✅' }, ALERTES],
-  coupe: [A, { to: '/etape/coupe', label: 'File coupe', icon: '✂️' }, { to: '/taches', label: 'Mes tâches', icon: '✅' }, ALERTES],
-  etiquetage: [A, { to: '/etape/etiquetage', label: 'Étiquetage', icon: '🏷️' }, { to: '/taches', label: 'Mes tâches', icon: '✅' }, ALERTES],
-  semi_fini: [A, { to: '/etape/semi_fini', label: 'Semi-fini', icon: '📥' }, { to: '/scan', label: 'Scan', icon: '📷' }, { to: '/taches', label: 'Mes tâches', icon: '✅' }, ALERTES],
-  magasin_expedition: [A, { to: '/a-expedier', label: 'À expédier', icon: '🚚' }, { to: '/matieres', label: 'Stock', icon: '🗃️' }, ALERTES],
+  admin: [A, { to: '/commandes', label: 'Commandes', icon: 'box' }, { to: '/ordres', label: 'Ordres', icon: 'layers' }, { to: '/tableau', label: 'Tableau', icon: 'chart' }, ALERTES],
+  responsable: [A, { to: '/commandes', label: 'Commandes', icon: 'box' }, { to: '/ordres', label: 'Ordres', icon: 'layers' }, { to: '/tableau', label: 'Tableau', icon: 'chart' }, ALERTES],
+  commercial: [A, { to: '/commandes', label: 'Commandes', icon: 'box' }, { to: '/a-expedier', label: 'À expédier', icon: 'truck' }, { to: '/besoin', label: 'Besoin', icon: 'calc' }, ALERTES],
+  matelassage: [A, { to: '/etape/matelassage', label: 'Poste', icon: 'layers' }, { to: '/taches', label: 'Mes tâches', icon: 'check' }, ALERTES],
+  coupe: [A, { to: '/etape/coupe', label: 'File coupe', icon: 'layers' }, { to: '/taches', label: 'Mes tâches', icon: 'check' }, ALERTES],
+  etiquetage: [A, { to: '/etape/etiquetage', label: 'Poste', icon: 'layers' }, { to: '/taches', label: 'Mes tâches', icon: 'check' }, ALERTES],
+  semi_fini: [A, { to: '/etape/semi_fini', label: 'Poste', icon: 'layers' }, { to: '/scan', label: 'Scanner', icon: 'qr' }, { to: '/taches', label: 'Mes tâches', icon: 'check' }, ALERTES],
+  magasin_expedition: [A, { to: '/a-expedier', label: 'À expédier', icon: 'truck' }, { to: '/matieres', label: 'Stock', icon: 'stock' }, ALERTES],
 };
 
 /** Accès aux routes (en plus de la RLS côté base) */
