@@ -28,13 +28,13 @@ src/                                      application (pages, composants, lib)
      | E-mail | Rôle |
      |---|---|
      | admin@tenuepro.tn | admin |
-     | mourad@tenuepro.tn | responsable |
-     | sonia@tenuepro.tn | commercial |
-     | karim@tenuepro.tn | matelassage |
-     | ali@tenuepro.tn | coupe |
-     | maryem@tenuepro.tn | etiquetage (7 tâches de démo) |
-     | hedi@tenuepro.tn | semi_fini |
-     | nadia@tenuepro.tn | magasin_expedition |
+     | responsable@tenuepro.tn | responsable (Mourad) |
+     | commercial@tenuepro.tn | commercial (Sonia) |
+     | matelassage@tenuepro.tn | matelassage (Karim) |
+     | coupe@tenuepro.tn | coupe (Ali) |
+     | etiquetage@tenuepro.tn | etiquetage (Maryem, 7 tâches de démo) |
+     | semi-fini@tenuepro.tn | semi_fini (Hedi) |
+     | magasin@tenuepro.tn | magasin_expedition (Nadia) |
 
    - *Production réelle* : **Authentication → Users → Add user** (e-mail + mot de passe). Le profil est créé
      **inactif** avec le rôle `commercial`. Promouvez le premier administrateur dans le SQL Editor :

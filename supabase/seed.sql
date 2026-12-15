@@ -14,13 +14,13 @@ select '00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authentic
   now(), now(), '', '', '', ''
 from (values
   ('a0000000-0000-0000-0000-000000000001'::uuid, 'admin@tenuepro.tn',       'Admin Tenue Pro'),
-  ('a0000000-0000-0000-0000-000000000002'::uuid, 'mourad@tenuepro.tn',      'Mourad'),
-  ('a0000000-0000-0000-0000-000000000003'::uuid, 'sonia@tenuepro.tn',       'Sonia'),
-  ('a0000000-0000-0000-0000-000000000004'::uuid, 'karim@tenuepro.tn',       'Karim'),
-  ('a0000000-0000-0000-0000-000000000005'::uuid, 'ali@tenuepro.tn',         'Ali'),
-  ('a0000000-0000-0000-0000-000000000006'::uuid, 'maryem@tenuepro.tn',      'Maryem'),
-  ('a0000000-0000-0000-0000-000000000007'::uuid, 'hedi@tenuepro.tn',        'Hedi'),
-  ('a0000000-0000-0000-0000-000000000008'::uuid, 'nadia@tenuepro.tn',       'Nadia')
+  ('a0000000-0000-0000-0000-000000000002'::uuid, 'responsable@tenuepro.tn', 'Mourad'),
+  ('a0000000-0000-0000-0000-000000000003'::uuid, 'commercial@tenuepro.tn',  'Sonia'),
+  ('a0000000-0000-0000-0000-000000000004'::uuid, 'matelassage@tenuepro.tn', 'Karim'),
+  ('a0000000-0000-0000-0000-000000000005'::uuid, 'coupe@tenuepro.tn',       'Ali'),
+  ('a0000000-0000-0000-0000-000000000006'::uuid, 'etiquetage@tenuepro.tn',  'Maryem'),
+  ('a0000000-0000-0000-0000-000000000007'::uuid, 'semi-fini@tenuepro.tn',   'Hedi'),
+  ('a0000000-0000-0000-0000-000000000008'::uuid, 'magasin@tenuepro.tn',     'Nadia')
 ) as u(id, email, nom)
 on conflict (id) do nothing;
 
