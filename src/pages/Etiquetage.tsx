@@ -74,7 +74,7 @@ function FicheEtiquetageCard({ task, userId }: { task: TacheJour; userId: string
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       toast(
         nextStatut === 'termine'
-          ? 'Étiquetage terminé → Semi-fini déclenché ✔'
+          ? 'Étiquetage terminé → Magasin / Expédition déclenché ✔'
           : nextStatut === 'en_cours'
             ? 'Étiquetage démarré ▶'
             : 'Fiche Étiquetage enregistrée',
@@ -226,7 +226,7 @@ function FicheEtiquetageCard({ task, userId }: { task: TacheJour; userId: string
             💾 Enregistrer
           </Btn>
           <Btn variant="green" disabled={saving} onClick={() => saveFiche('termine')} className="flex-1">
-            ✔ Terminer → Semi-fini
+            ✔ Terminer → Expédition
           </Btn>
         </div>
       )}

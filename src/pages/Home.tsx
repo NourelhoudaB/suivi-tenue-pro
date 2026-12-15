@@ -134,7 +134,10 @@ export default function Home() {
             <Counters />
             <RowLink to="/taches" icon={<IconCheck />} title="Liste de mes tâches" sub="Historique et ordres en cours" />
             {r === 'etiquetage' && (
-              <RowLink to="/reclamations" icon={<IconReport />} title="Réclamations sous-traitant" sub="Signaler les pièces manquantes et suivre les retours" />
+              <>
+                <RowLink to="/etape/semi_fini" icon={<IconStock />} title="Stock Semi-fini & Sorties chaîne" sub="Consulter et gérer le stock coupé / prêt à couture" />
+                <RowLink to="/reclamations" icon={<IconReport />} title="Réclamations sous-traitant" sub="Signaler les pièces manquantes et suivre les retours" />
+              </>
             )}
           </Section>
         </>

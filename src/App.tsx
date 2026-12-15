@@ -71,7 +71,7 @@ export default function App() {
           <Route path="etape/matelassage" element={<Guard roles={['matelassage', 'responsable', 'admin']}><Matelassage /></Guard>} />
           <Route path="etape/coupe" element={<Guard roles={['coupe', 'responsable', 'admin']}><Coupe /></Guard>} />
           <Route path="etape/etiquetage" element={<Guard roles={['etiquetage', 'responsable', 'admin']}><Etiquetage /></Guard>} />
-          <Route path="etape/semi_fini" element={<Guard roles={['semi_fini', 'responsable', 'admin']}><SemiFini /></Guard>} />
+          <Route path="etape/semi_fini" element={<Guard roles={['etiquetage', 'responsable', 'admin']}><SemiFini /></Guard>} />
           <Route path="ticket/:ordreId" element={<Ticket />} />
           <Route path="taches" element={<Guard roles={R.taches}><Taches /></Guard>} />
           <Route path="ordres" element={<Guard roles={R.ordres}><Ordres /></Guard>} />
