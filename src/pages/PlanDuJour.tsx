@@ -11,7 +11,7 @@ import {
   PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
   STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_LABELS,
 } from '../lib/constants';
-import type { AppRole, Priorite, ProductionRole, TacheJour, TacheModele, TypeTravail } from '../lib/types';
+import type { AppRole, Priorite, ProductionRole, TacheJour, TacheModele, TypeTravail, UserRoleRow } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
@@ -197,6 +197,15 @@ export default function PlanDuJour() {
   const { data: profiles = [] } = useProfiles();
   const { data: modelesTache = [] } = useTacheModeles();
 
+  const { data: allUserRoles = [] } = useQuery({
+    queryKey: ['user_roles', 'all'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('user_roles').select('user_id, role');
+      if (error) return [] as UserRoleRow[];
+      return (data ?? []) as UserRoleRow[];
+    },
+  });
+
   const { data: commandes = [] } = useQuery({
     queryKey: ['commandes', 'mini'],
     queryFn: async () => {
@@ -224,6 +233,48 @@ export default function PlanDuJour() {
 
   const activeUsers = useMemo(() => profiles.filter((p) => p.actif), [profiles]);
   const traceurTasks = useMemo(() => tasks.filter((t) => t.role_cible === 'traceur'), [tasks]);
+
+  const usersForRole = useMemo(() => {
+    const map = new Map<AppRole, typeof activeUsers>();
+    for (const u of activeUsers) {
+      const roles = new Set<AppRole>([
+        u.role,
+        ...allUserRoles.filter((ur) => ur.user_id === u.id).map((ur) => ur.role),
+      ]);
+      for (const r of roles) {
+        const list = map.get(r) ?? [];
+        list.push(u);
+        map.set(r, list);
+      }
+    }
+    return (r: AppRole) => map.get(r) ?? [];
+  }, [activeUsers, allUserRoles]);
+
+  const taskCountByUser = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const t of tasks) {
+      if (t.assigne_a && t.statut !== 'termine') {
+        counts.set(t.assigne_a, (counts.get(t.assigne_a) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [tasks]);
+
+  const dispatchTask = useMutation({
+    mutationFn: async ({ taskId, assigneeId }: { taskId: string; assigneeId: string | null }) => {
+      const { error } = await supabase
+        .from('taches_jour')
+        .update({ assigne_a: assigneeId })
+        .eq('id', taskId);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      const target = activeUsers.find((u) => u.id === vars.assigneeId);
+      toast(target ? `Tâche dispatchée à ${target.full_name} ✔` : 'Tâche remise dans le pool « À prendre »', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
 
   const filtered = useMemo(() => {
     return tasks.filter((t) => {
@@ -432,7 +483,7 @@ export default function PlanDuJour() {
     toast(`Modèle « ${tpl.nom} » chargé`, 'info');
   }
 
-  const roleUsers = activeUsers.filter((u) => u.role === form.role_cible);
+  const roleUsers = usersForRole(form.role_cible);
 
   return (
     <div className="flex flex-col gap-4">
@@ -554,13 +605,26 @@ export default function PlanDuJour() {
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <Select value={form.assigne_a} onChange={(e) => setForm({ ...form, assigne_a: e.target.value })}>
-                <option value="">À prendre (équipe)</option>
-                {(roleUsers.length ? roleUsers : activeUsers).map((u) => (
-                  <option key={u.id} value={u.id}>{u.full_name}</option>
-                ))}
-              </Select>
-              <Input type="number" min={0} placeholder="Quantité (pcs)" value={form.quantite_prevue} onChange={(e) => setForm({ ...form, quantite_prevue: e.target.value })} />
+              <div>
+                <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">
+                  Dispatcher à {roleUsers.length > 1 ? `(${roleUsers.length} travailleurs)` : ''}
+                </label>
+                <Select value={form.assigne_a} onChange={(e) => setForm({ ...form, assigne_a: e.target.value })} className="w-full">
+                  <option value="">À prendre (équipe)</option>
+                  {(roleUsers.length ? roleUsers : activeUsers).map((u) => {
+                    const cnt = taskCountByUser.get(u.id) ?? 0;
+                    return (
+                      <option key={u.id} value={u.id}>
+                        {u.full_name} ({cnt} en cours)
+                      </option>
+                    );
+                  })}
+                </Select>
+              </div>
+              <div>
+                <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Quantité (pcs)</label>
+                <Input type="number" min={0} placeholder="Quantité (pcs)" value={form.quantite_prevue} onChange={(e) => setForm({ ...form, quantite_prevue: e.target.value })} className="w-full" />
+              </div>
             </div>
 
             <Select value={form.type_travail} onChange={(e) => setForm({ ...form, type_travail: e.target.value as TypeTravail })} className="!min-h-[42px] text-xs">
@@ -722,6 +786,8 @@ export default function PlanDuJour() {
             const ex = d?.extras ?? {};
             const cmdRef = ex.commande_ref || t.commandes?.reference || '';
             const ofNum = ex.of_numero || t.ordres_production?.numero || '';
+            const candidates = usersForRole(t.role_cible);
+            const dispatchList = candidates.length ? candidates : activeUsers;
             return (
               <div
                 key={t.id}
@@ -731,34 +797,70 @@ export default function PlanDuJour() {
                 onDrop={() => handleDrop(t.id)}
                 className={`rounded border bg-white transition-colors ${t.statut === 'bloque' || t.statut === 'non_fait' ? 'border-l-4 border-brand' : 'border-gray-200'}`}
               >
-                <button
-                  type="button"
-                  onClick={() => setExpandedId(open ? null : t.id)}
-                  className="flex w-full items-center gap-3 p-3 text-left"
-                >
-                  {t.task_images?.[0] && (
-                    <img src={t.task_images[0].url} alt="" className="h-11 w-11 shrink-0 rounded border object-cover" />
+                <div className="flex items-center gap-2 p-3">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(open ? null : t.id)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
+                    {t.task_images?.[0] && (
+                      <img src={t.task_images[0].url} alt="" className="h-11 w-11 shrink-0 rounded border object-cover" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-semibold text-ink">{t.titre}</span>
+                        {t.origine === 'automatique' && <span className="shrink-0 text-[11px] font-bold text-blue-700">⚡</span>}
+                        {t.reporte_depuis && <span className="shrink-0 text-[11px] font-bold text-amber-700">↻</span>}
+                      </div>
+                      <div className="truncate text-xs text-gray-500">
+                        {ROLE_LABELS[t.role_cible]} · {t.assigne?.full_name ?? 'À prendre'}
+                        {d?.quantite_prevue ? ` · ${d.quantite_prevue} pcs` : ''}
+                        {cmdRef ? ` · ${cmdRef}` : ''}
+                        {ofNum ? ` · ${ofNum}` : ''}
+                      </div>
+                    </div>
+                  </button>
+                  {candidates.length > 1 && t.statut !== 'termine' && (
+                    <Select
+                      value={t.assigne_a ?? ''}
+                      onChange={(e) => dispatchTask.mutate({ taskId: t.id, assigneeId: e.target.value || null })}
+                      disabled={dispatchTask.isPending}
+                      aria-label={`Dispatcher ${t.titre}`}
+                      className="!min-h-[36px] max-w-[140px] shrink-0 text-[11px] font-semibold"
+                    >
+                      <option value="">À prendre</option>
+                      {candidates.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.full_name} ({taskCountByUser.get(u.id) ?? 0})
+                        </option>
+                      ))}
+                    </Select>
                   )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate font-semibold text-ink">{t.titre}</span>
-                      {t.origine === 'automatique' && <span className="shrink-0 text-[11px] font-bold text-blue-700">⚡</span>}
-                      {t.reporte_depuis && <span className="shrink-0 text-[11px] font-bold text-amber-700">↻</span>}
-                    </div>
-                    <div className="truncate text-xs text-gray-500">
-                      {ROLE_LABELS[t.role_cible]} · {t.assigne?.full_name ?? 'À prendre'}
-                      {d?.quantite_prevue ? ` · ${d.quantite_prevue} pcs` : ''}
-                      {cmdRef ? ` · ${cmdRef}` : ''}
-                      {ofNum ? ` · ${ofNum}` : ''}
-                    </div>
-                  </div>
                   <span className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-semibold ${STATUT_JOUR_CLASSES[t.statut]}`}>
                     {STATUT_JOUR_LABELS[t.statut]}
                   </span>
-                </button>
+                </div>
 
                 {open && (
                   <div className="flex flex-col gap-2.5 border-t border-gray-100 bg-surface/60 px-3 py-3 text-xs">
+                    {t.statut !== 'termine' && (
+                      <div className="flex flex-wrap items-center gap-2 rounded border border-gray-200 bg-white px-2.5 py-2">
+                        <span className="font-bold text-ink">👤 Dispatcher à :</span>
+                        <Select
+                          value={t.assigne_a ?? ''}
+                          onChange={(e) => dispatchTask.mutate({ taskId: t.id, assigneeId: e.target.value || null })}
+                          disabled={dispatchTask.isPending}
+                          className="!min-h-[38px] flex-1 text-xs"
+                        >
+                          <option value="">À prendre (pool {ROLE_LABELS[t.role_cible]})</option>
+                          {dispatchList.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.full_name} ({taskCountByUser.get(u.id) ?? 0} en cours)
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    )}
                     {t.origine_note && <div className="font-medium text-blue-700">⚡ {t.origine_note}</div>}
                     {t.instructions && <div className="text-gray-700">{t.instructions}</div>}
                     {d && (d.tissu_ref || d.laize_cm || d.nb_plis || d.fournisseur || ex.conso_estimee || ex.rendement) && (

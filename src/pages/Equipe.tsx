@@ -94,7 +94,7 @@ export default function Equipe() {
 
   if (isLoading) return <Spinner />;
 
-  const allRoles = (Object.keys(ROLE_LABELS) as AppRole[]).filter((r) => r !== 'etiquetage');
+  const allRoles: AppRole[] = (Object.keys(ROLE_LABELS) as AppRole[]).filter((r) => r !== 'etiquetage');
 
   return (
     <div className="flex flex-col gap-3">
@@ -229,6 +229,9 @@ export default function Equipe() {
               onChange={(e) => save.mutate({ id: p.id, patch: { role: e.target.value as AppRole } })}
               aria-label="Rôle principal"
             >
+              {!allRoles.includes(p.role) && (
+                <option value={p.role}>{ROLE_LABELS[p.role]} (ancien rôle)</option>
+              )}
               {allRoles.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]} (principal)</option>)}
             </Select>
 
