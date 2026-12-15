@@ -49,11 +49,12 @@ export function parseFicheRows(raw: string | undefined, fallbackTailles?: Taille
  * Bloc « Commande | QUANTITÉ | PHOTO » fidèle aux fiches Tenue Pro (Impression / Broderie).
  */
 export function FicheCommandeCard({
-  client, telephone, typeMarquage, dateMax, modele, tailles, images,
+  client, telephone, typeMarquage, emplacements, dateMax, modele, tailles, images,
 }: {
   client: string;
   telephone?: string;
   typeMarquage?: string;
+  emplacements?: string;
   dateMax?: string;
   modele: string;
   tailles?: TailleQte[];
@@ -70,7 +71,16 @@ export function FicheCommandeCard({
           {telephone && <span className="ml-2 font-semibold text-brand">{telephone}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {typeMarquage && <span className="rounded bg-white px-2 py-0.5 font-semibold text-ink">{typeMarquage}</span>}
+          {typeMarquage && (
+            <span className="rounded border border-brand/30 bg-white px-2 py-0.5 font-bold text-brand">
+              🧵 {typeMarquage}
+            </span>
+          )}
+          {emplacements && (
+            <span className="rounded border border-gray-300 bg-white px-2 py-0.5 font-semibold text-ink">
+              📍 {emplacements}
+            </span>
+          )}
           {dateMax && <span className="font-bold text-ink">{dateMax}</span>}
         </div>
       </div>

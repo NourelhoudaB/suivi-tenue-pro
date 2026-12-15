@@ -8,14 +8,16 @@ import {
   requiresCompteRendu,
   sortTachesJour,
 } from './planJour';
+import { calcDurationMinutes, formatTaskDuration } from './format';
 import type { RegleWorkflow, TacheJour } from './types';
 
 const RULES: RegleWorkflow[] = [
   { id: 'r0', from_role: 'modeliste', to_role: 'traceur', default_assignee: 'u-trace', actif: true, ordre_etape: 1 },
   { id: 'r1', from_role: 'traceur', to_role: 'matelassage', default_assignee: 'u-mat', actif: true, ordre_etape: 2 },
   { id: 'r2', from_role: 'matelassage', to_role: 'coupe', default_assignee: 'u-coupe', actif: true, ordre_etape: 3 },
-  { id: 'r3', from_role: 'coupe', to_role: 'semi_fini', default_assignee: null, actif: true, ordre_etape: 4 },
-  { id: 'r5', from_role: 'semi_fini', to_role: 'magasin_expedition', default_assignee: 'u-mag', actif: false, ordre_etape: 5 },
+  { id: 'r3', from_role: 'coupe', to_role: 'etiquetage', default_assignee: null, actif: true, ordre_etape: 4 },
+  { id: 'r4', from_role: 'etiquetage', to_role: 'semi_fini', default_assignee: 'u-sf', actif: true, ordre_etape: 5 },
+  { id: 'r5', from_role: 'semi_fini', to_role: 'magasin_expedition', default_assignee: 'u-mag', actif: false, ordre_etape: 6 },
 ];
 
 const makeTask = (overrides: Partial<TacheJour> = {}): TacheJour => ({
@@ -109,7 +111,7 @@ describe('Enchaînement automatique (computeNextChainedTask)', () => {
 
   it('laisse assigne_a à null (pool À prendre) quand default_assignee est null', () => {
     const next = computeNextChainedTask(makeTask({ role_cible: 'coupe', statut: 'termine' }), RULES);
-    expect(next?.role_cible).toBe('semi_fini');
+    expect(next?.role_cible).toBe('etiquetage');
     expect(next?.assigne_a).toBeNull();
   });
 });
@@ -163,5 +165,12 @@ describe('Bilan, WhatsApp, CSV & Tailles', () => {
       { taille: 'L', quantite: 50 },
       { taille: 'XL', quantite: 0 },
     ]);
+  });
+
+  it('calcule et formate la durée entre Démarrer et Terminer', () => {
+    expect(calcDurationMinutes('2026-12-15T08:00:00Z', '2026-12-15T09:25:00Z')).toBe(85);
+    expect(formatTaskDuration('2026-12-15T08:00:00Z', '2026-12-15T09:25:00Z')).toBe('1h 25min');
+    expect(formatTaskDuration('2026-12-15T08:00:00Z', '2026-12-15T08:18:00Z')).toBe('18 min');
+    expect(formatTaskDuration(null, null)).toBe('—');
   });
 });

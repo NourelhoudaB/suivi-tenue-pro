@@ -94,7 +94,7 @@ export default function Equipe() {
 
   if (isLoading) return <Spinner />;
 
-  const allRoles: AppRole[] = (Object.keys(ROLE_LABELS) as AppRole[]).filter((r) => r !== 'etiquetage');
+  const allRoles: AppRole[] = Object.keys(ROLE_LABELS) as AppRole[];
 
   return (
     <div className="flex flex-col gap-3">

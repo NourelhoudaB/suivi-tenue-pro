@@ -9,6 +9,7 @@ import {
 import {
   RAISONS_BLOCAGE, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS,
 } from '../lib/constants';
+import { formatTaskDuration } from '../lib/format';
 import type { StatutTacheJour, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageLightbox, ImageThumbs, uploadToTaskImages } from '../components/ImagePicker';
@@ -82,6 +83,18 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
             </span>
           </div>
           {keyFacts && <p className="mt-0.5 text-xs text-gray-600">{keyFacts}</p>}
+          {(ex.type_marquage || ex.emplacements) && (
+            <p className="mt-0.5 text-[11px] font-semibold text-brand">
+              {ex.type_marquage ? `🧵 ${ex.type_marquage}` : ''}
+              {ex.type_marquage && ex.emplacements ? ' · ' : ''}
+              {ex.emplacements ? `📍 ${ex.emplacements}` : ''}
+            </p>
+          )}
+          {task.started_at && (
+            <p className="mt-0.5 text-[11px] font-semibold text-gray-600">
+              ⏱ {formatTaskDuration(task.started_at, task.finished_at)}
+            </p>
+          )}
           {task.origine === 'automatique' && (
             <p className="mt-0.5 text-[11px] font-semibold text-blue-700">⚡ {task.origine_note || 'Automatique'}</p>
           )}

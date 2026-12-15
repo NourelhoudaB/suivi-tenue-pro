@@ -17,10 +17,10 @@ export const ROLE_LABELS: Record<AppRole, string> = {
 };
 
 export const PRODUCTION_ROLES: ProductionRole[] = [
-  'modeliste', 'traceur', 'matelassage', 'coupe', 'semi_fini', 'magasin_expedition',
+  'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'magasin_expedition',
 ];
 
-export const STAGES: Etape[] = ['matelassage', 'coupe', 'semi_fini'];
+export const STAGES: Etape[] = ['matelassage', 'coupe', 'etiquetage', 'semi_fini'];
 export const STAGE_LABELS: Record<Etape, string> = {
   matelassage: 'Matelassage',
   coupe: 'Coupe',
@@ -109,6 +109,15 @@ export const COULEURS_RECLAMATION = [
 ];
 
 export const ARTICLES_RECLAMATION = ['Patte', 'Poche', 'Carte', 'Col', 'Manche', 'Ceinture'];
+
+export const TYPES_MARQUAGE = ['Broderie', 'Impression', 'Impression + Broderie', 'Sans marquage'] as const;
+export const EMPLACEMENTS_PERSO = ['Cœur / Poitrine', 'Dos', 'Manche G', 'Manche D', 'Col', 'Poche'] as const;
+
+export const DESTINATIONS_ETIQUETAGE = [
+  { v: 'chaine_express', label: 'Chaîne Express' },
+  { v: 'chaine_reassort', label: 'Chaîne Réassort' },
+  { v: 'echantillon', label: 'Échantillon' },
+] as const;
 
 export const PRIORITE_LABELS: Record<Priorite, string> = {
   haute: 'Haute',

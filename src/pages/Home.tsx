@@ -130,9 +130,7 @@ export default function Home() {
           </Link>
 
           <Section title="Mon poste & mes tâches">
-            {r !== 'etiquetage' && (
-              <RowLink to={`/etape/${r}`} icon={<IconLayers />} title={`Ouvrir mon poste · ${STAGE_LABELS[r as Etape]}`} sub="Voir et traiter les ordres de production assignés" />
-            )}
+            <RowLink to={`/etape/${r}`} icon={<IconLayers />} title={`Ouvrir mon poste · ${STAGE_LABELS[r as Etape]}`} sub="Voir et traiter les ordres et fiches assignés" />
             <Counters />
             <RowLink to="/taches" icon={<IconCheck />} title="Liste de mes tâches" sub="Historique et ordres en cours" />
             {r === 'etiquetage' && (
@@ -193,6 +191,7 @@ export default function Home() {
             {showMore && (
               <div className="mt-2 flex flex-col gap-2">
                 <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
+                <RowLink to="/etape/etiquetage" icon={<IconLayers />} title="Poste Étiquetage" sub="Reste coupé, prêt couture & chaînes" />
                 <RowLink to="/etape/semi_fini" icon={<IconStock />} title="Stock Semi-fini & Sorties chaîne" sub="État actuel coupé / prêt à couture et sorties" />
                 <RowLink to="/ordres" icon={<IconLayers />} title="Ordres de production" sub="Suivi par étape et file de coupe" />
                 <RowLink to="/tableau" icon={<IconChart />} title="Tableau de bord" sub="Vue globale atelier" />

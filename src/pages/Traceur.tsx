@@ -3,15 +3,26 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { todayDateStr, useTachesJour } from '../lib/planJour';
+import { todayDateStr, useTachesHistorique, useTachesJour } from '../lib/planJour';
+import { formatTaskDuration } from '../lib/format';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { TacheJour } from '../lib/types';
-import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
+import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, type FicheHeaderData } from '../components/FicheTenuePro';
 import { uploadToTaskImages } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
-function FicheTraceurCard({ task, userId, isTraceur }: { task: TacheJour; userId: string; isTraceur: boolean }) {
+function FicheTraceurCard({
+  task,
+  userId,
+  isTraceur,
+  refTraces,
+}: {
+  task: TacheJour;
+  userId: string;
+  isTraceur: boolean;
+  refTraces: TacheJour[];
+}) {
   const qc = useQueryClient();
   const toast = useToast();
   const d = task.tache_details;
@@ -39,11 +50,31 @@ function FicheTraceurCard({ task, userId, isTraceur }: { task: TacheJour; userId
   const [rendement, setRendement] = useState(ex.rendement ?? '');
   const [fichierUrl, setFichierUrl] = useState(ex.fichier_trace_url ?? '');
   const [fichierNom, setFichierNom] = useState(ex.fichier_trace_nom ?? '');
+  const [estReference, setEstReference] = useState(ex.est_reference === '1');
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const isDone = task.statut === 'termine';
   const traceurReadOnly = isDone || !isTraceur;
+
+  function applyReference(refTask: TacheJour) {
+    const rd = refTask.tache_details;
+    const rex = rd?.extras ?? {};
+    setHeader((h) => ({
+      ...h,
+      nt_ref: rex.nt_ref || h.nt_ref,
+      rque: rex.remarques_trace || rex.rque || h.rque,
+    }));
+    if (rd?.tissu_ref) setTissuRef(rd.tissu_ref);
+    if (rd?.laize_cm != null) setLaize(String(rd.laize_cm));
+    if (rex.conso_estimee) setConso(rex.conso_estimee);
+    if (rex.rendement) setRendement(rex.rendement);
+    if (rex.fichier_trace_url) {
+      setFichierUrl(rex.fichier_trace_url);
+      setFichierNom(rex.fichier_trace_nom || '');
+    }
+    toast(`Tracé de référence « ${rex.nt_ref || refTask.titre} » appliqué ✔`, 'ok');
+  }
 
   async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
     setSaving(true);
@@ -63,6 +94,7 @@ function FicheTraceurCard({ task, userId, isTraceur }: { task: TacheJour; userId
               rendement,
               fichier_trace_url: fichierUrl,
               fichier_trace_nom: fichierNom,
+              est_reference: estReference ? '1' : '',
             }
           : {}),
       };
@@ -127,6 +159,12 @@ function FicheTraceurCard({ task, userId, isTraceur }: { task: TacheJour; userId
           <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
             {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
             {ofNumero && <span className="rounded bg-surface px-2 py-0.5 text-brand">OF : {ofNumero}</span>}
+            {estReference && <span className="rounded bg-amber-100 px-2 py-0.5 text-amber-800">★ Référence</span>}
+            {task.started_at && (
+              <span className="rounded bg-surface px-2 py-0.5 text-gray-600">
+                ⏱ {formatTaskDuration(task.started_at, task.finished_at)}
+              </span>
+            )}
             {task.origine === 'automatique' && task.origine_note && (
               <span className="text-blue-700">⚡ {task.origine_note}</span>
             )}
@@ -163,11 +201,36 @@ function FicheTraceurCard({ task, userId, isTraceur }: { task: TacheJour; userId
         client={header.client}
         telephone={header.telephone}
         typeMarquage={header.type_marquage}
+        emplacements={ex.emplacements}
         dateMax={header.date_max}
         modele={header.modele}
         tailles={d?.tailles}
         images={task.task_images}
       />
+
+      {/* Utiliser un tracé en référence */}
+      {!traceurReadOnly && refTraces.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded border border-amber-200 bg-amber-50/50 px-3 py-2 text-xs">
+          <span className="font-bold text-amber-900">★ Tracé en référence :</span>
+          <Select
+            value=""
+            onChange={(e) => {
+              const found = refTraces.find((r) => r.id === e.target.value);
+              if (found) applyReference(found);
+            }}
+            className="!min-h-[38px] flex-1 text-xs"
+          >
+            <option value="">Charger un tracé de référence existant…</option>
+            {refTraces.map((rt) => (
+              <option key={rt.id} value={rt.id}>
+                {rt.tache_details?.extras?.nt_ref ? `[${rt.tache_details.extras.nt_ref}] ` : ''}
+                {rt.modele || rt.titre}
+                {rt.tache_details?.laize_cm ? ` · Laize ${rt.tache_details.laize_cm}cm` : ''}
+              </option>
+            ))}
+          </Select>
+        </div>
+      )}
 
       {/* Champs Fiche Tracé */}
       <div className="grid grid-cols-2 gap-2 rounded border border-gray-300 bg-surface/50 p-3 text-xs sm:grid-cols-3">
@@ -204,6 +267,17 @@ function FicheTraceurCard({ task, userId, isTraceur }: { task: TacheJour; userId
           </label>
           <Input disabled={traceurReadOnly} value={header.rque} onChange={(e) => setHeader({ ...header, rque: e.target.value })} placeholder="Remarques pour le matelassage…" className="mt-0.5 !min-h-[40px] w-full text-xs" />
         </div>
+        {!traceurReadOnly && (
+          <label className="col-span-2 flex items-center gap-2 pt-1 text-xs font-semibold text-ink sm:col-span-3">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-red-600"
+              checked={estReference}
+              onChange={(e) => setEstReference(e.target.checked)}
+            />
+            ★ Mettre ce tracé en référence (réutilisable pour d'autres commandes)
+          </label>
+        )}
       </div>
 
       {/* Fichier de tracé (joint par le Traceur uniquement) */}
@@ -246,8 +320,13 @@ export default function Traceur() {
   const { session, hasRole } = useAuth();
   const [date, setDate] = useState(() => todayDateStr());
   const { data: tasks = [], isLoading } = useTachesJour(date);
+  const { data: histoTraces = [] } = useTachesHistorique('traceur');
   const traceurTasks = tasks.filter((t) => t.role_cible === 'traceur');
   const isTraceur = hasRole('traceur');
+
+  const refTraces = histoTraces.filter(
+    (t) => t.tache_details?.extras?.est_reference === '1' || Boolean(t.tache_details?.extras?.nt_ref),
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -261,7 +340,13 @@ export default function Traceur() {
         <Empty text="Aucune fiche de tracé prévue pour cette date." />
       ) : (
         traceurTasks.map((t) => (
-          <FicheTraceurCard key={t.id} task={t} userId={session?.user.id ?? ''} isTraceur={isTraceur} />
+          <FicheTraceurCard
+            key={t.id}
+            task={t}
+            userId={session?.user.id ?? ''}
+            isTraceur={isTraceur}
+            refTraces={refTraces.filter((r) => r.id !== t.id)}
+          />
         ))
       )}
     </div>

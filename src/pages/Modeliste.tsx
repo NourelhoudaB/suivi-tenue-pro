@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
 import { todayDateStr, useTachesHistorique, useTachesJour } from '../lib/planJour';
-import { formatDateTime } from '../lib/format';
+import { formatDateTime, formatTaskDuration } from '../lib/format';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
@@ -131,6 +131,11 @@ function FicheModelisteCard({
             </span>
             {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
             {ofNumero && <span className="rounded bg-surface px-2 py-0.5 text-brand">OF : {ofNumero}</span>}
+            {task.started_at && (
+              <span className="rounded bg-surface px-2 py-0.5 text-gray-600">
+                ⏱ {formatTaskDuration(task.started_at, task.finished_at)}
+              </span>
+            )}
           </div>
         </div>
         <span className={`shrink-0 rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
@@ -143,6 +148,7 @@ function FicheModelisteCard({
         client={client}
         telephone={telephone}
         typeMarquage={ex.type_marquage || ''}
+        emplacements={ex.emplacements || ''}
         dateMax={ex.date_max || ''}
         modele={modele}
         tailles={d?.tailles}

@@ -126,11 +126,12 @@ function FicheMatelassageCard({ task, userId }: { task: TacheJour; userId: strin
       </div>
 
       {/* Si des photos ou quantités commande existent, afficher le bandeau photo */}
-      {!!task.task_images?.length && (
+      {(!!task.task_images?.length || header.type_marquage || ex.emplacements) && (
         <FicheCommandeCard
           client={header.client}
           telephone={header.telephone}
           typeMarquage={header.type_marquage}
+          emplacements={ex.emplacements}
           dateMax={header.date_max}
           modele={header.modele}
           tailles={d?.tailles}

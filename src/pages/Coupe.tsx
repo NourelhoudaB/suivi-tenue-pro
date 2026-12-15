@@ -1,13 +1,278 @@
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import type { Priorite, Statut } from '../lib/types';
-import { Btn, Card, Empty, PageTitle, PrioTag, Seg, Spinner, StatusBadge } from '../components/ui';
-import { StatusActions } from '../components/Ordre';
-import { useToast } from '../components/Toast';
 import { updateRow, usePatched } from '../lib/offline';
-import { PRIORITE_LABELS } from '../lib/constants';
-import { formatDate, isLate } from '../lib/format';
+import { todayDateStr, useTachesJour } from '../lib/planJour';
+import { PRIORITE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import { formatDate, formatTaskDuration, isLate } from '../lib/format';
+import type { Priorite, Statut, TacheJour } from '../lib/types';
+import { Btn, Card, Empty, Input, PageTitle, PrioTag, Seg, Spinner, StatusBadge } from '../components/ui';
+import { StatusActions } from '../components/Ordre';
+import { FicheCommandeCard } from '../components/FicheTenuePro';
+import { useToast } from '../components/Toast';
+
+export interface CoupeLigne {
+  article: string;
+  taille: string;
+  quantite: string;
+}
+
+export function parseCoupeLignes(raw: string | undefined, fallbackArticle: string, fallbackTailles?: { taille: string; quantite: number }[]): CoupeLigne[] {
+  if (raw) {
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr) && arr.length > 0) return arr as CoupeLigne[];
+    } catch { /* fallback */ }
+  }
+  if (fallbackTailles?.length) {
+    return fallbackTailles.map((t) => ({
+      article: fallbackArticle,
+      taille: t.taille,
+      quantite: t.quantite > 0 ? String(t.quantite) : '',
+    }));
+  }
+  return [{ article: fallbackArticle, taille: '', quantite: '' }];
+}
+
+function FicheCoupeCard({ task, userId }: { task: TacheJour; userId: string }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const d = task.tache_details;
+  const ex = d?.extras ?? {};
+
+  const client = ex.client_nom || task.commandes?.clients?.nom || 'Stock';
+  const telephone = ex.client_tel || '';
+  const modele = task.modele || task.titre;
+  const commandeRef = ex.commande_ref || task.commandes?.reference || '';
+  const ofNumero = ex.of_numero || task.ordres_production?.numero || '';
+
+  const [lignes, setLignes] = useState<CoupeLigne[]>(() =>
+    parseCoupeLignes(ex.coupe_lignes, modele, d?.tailles),
+  );
+  const [remarqueCoupe, setRemarqueCoupe] = useState(ex.remarque_coupe ?? '');
+  const [saving, setSaving] = useState(false);
+
+  const isDone = task.statut === 'termine';
+  const totalCoupees = lignes.reduce((s, l) => s + (parseInt(l.quantite, 10) || 0), 0);
+
+  function updateLigne(idx: number, key: keyof CoupeLigne, val: string) {
+    setLignes((prev) => prev.map((l, i) => (i === idx ? { ...l, [key]: val } : l)));
+  }
+
+  async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
+    if (nextStatut === 'termine' && totalCoupees <= 0) {
+      return toast('Indiquez les pièces coupées par article et taille avant de terminer', 'err');
+    }
+    setSaving(true);
+    try {
+      const cleanLignes = lignes.filter((l) => l.article.trim() || l.taille.trim() || l.quantite.trim());
+      const nextExtras: Record<string, string> = {
+        ...ex,
+        coupe_lignes: JSON.stringify(cleanLignes),
+        coupe_total: String(totalCoupees),
+        remarque_coupe: remarqueCoupe.trim(),
+      };
+      const taillesSummary = cleanLignes
+        .filter((l) => (parseInt(l.quantite, 10) || 0) > 0)
+        .map((l) => ({
+          taille: l.article.trim() && l.article.trim() !== modele
+            ? `${l.article.trim()} (${l.taille.trim() || 'U'})`
+            : (l.taille.trim() || 'U'),
+          quantite: parseInt(l.quantite, 10) || 0,
+        }));
+
+      if (navigator.onLine) {
+        const { error } = await supabase.from('tache_details').upsert({
+          tache_id: task.id,
+          tissu_ref: d?.tissu_ref ?? '',
+          tissu_couleur: d?.tissu_couleur ?? '',
+          tissu_dispo_m: d?.tissu_dispo_m ?? null,
+          laize_cm: d?.laize_cm ?? null,
+          nb_plis: d?.nb_plis ?? null,
+          fournisseur: d?.fournisseur ?? '',
+          longueur_matelas: d?.longueur_matelas ?? null,
+          lot: d?.lot ?? '',
+          tailles: taillesSummary.length ? taillesSummary : (d?.tailles ?? []),
+          quantite_prevue: d?.quantite_prevue ?? totalCoupees,
+          extras: nextExtras,
+        }, { onConflict: 'tache_id' });
+        if (error) throw error;
+      }
+
+      if (nextStatut) {
+        const patch: Record<string, unknown> = { statut: nextStatut };
+        if (!task.assigne_a && userId) patch.assigne_a = userId;
+        await updateRow('taches_jour', task.id, patch);
+      }
+
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['file_coupe'] });
+      toast(
+        nextStatut === 'termine'
+          ? `Coupe terminée (${totalCoupees} pcs) → Étiquetage déclenché ✔`
+          : nextStatut === 'en_cours'
+            ? 'Coupe démarrée ▶'
+            : 'Fiche Coupe enregistrée',
+        'ok',
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur', 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
+          <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+            {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
+            {ofNumero && <span className="rounded bg-surface px-2 py-0.5 text-brand">OF : {ofNumero}</span>}
+            {task.started_at && (
+              <span className="rounded bg-surface px-2 py-0.5 text-gray-600">
+                ⏱ {formatTaskDuration(task.started_at, task.finished_at)}
+              </span>
+            )}
+            {task.origine === 'automatique' && task.origine_note && (
+              <span className="text-blue-700">⚡ {task.origine_note}</span>
+            )}
+          </div>
+        </div>
+        <span className={`shrink-0 rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+          {STATUT_JOUR_LABELS[task.statut]}
+        </span>
+      </div>
+
+      {/* Infos commande + Personnalisation (Broderie / Impression & Places) */}
+      <FicheCommandeCard
+        client={client}
+        telephone={telephone}
+        typeMarquage={ex.type_marquage || ''}
+        emplacements={ex.emplacements || ''}
+        dateMax={ex.date_max || ''}
+        modele={modele}
+        tailles={d?.tailles}
+        images={task.task_images}
+      />
+
+      {d && (d.tissu_ref || d.tissu_couleur || d.laize_cm != null || d.nb_plis != null || task.instructions) && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 rounded bg-surface/60 px-3 py-2 text-xs text-gray-700">
+          {d.tissu_ref && <span>Tissu : <strong>{d.tissu_ref} {d.tissu_couleur}</strong></span>}
+          {d.laize_cm != null && <span>Laize : <strong>{d.laize_cm} cm</strong></span>}
+          {d.nb_plis != null && <span>Plis : <strong>{d.nb_plis}</strong></span>}
+          {task.instructions && <span className="w-full text-ink">📝 {task.instructions}</span>}
+        </div>
+      )}
+
+      {/* Tableau Pièces coupées par article & taille */}
+      <div className="overflow-hidden rounded border border-gray-300 bg-white">
+        <div className="flex items-center justify-between border-b border-gray-300 bg-surface px-3 py-2 text-xs">
+          <span className="font-bold text-brand">✂ Pièces coupées par article & taille</span>
+          <span className="font-bold text-ink">Total : <span className="text-brand">{totalCoupees}</span> pcs</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-gray-200 bg-surface/50 text-[11px] font-bold text-gray-600">
+                <th className="border-r border-gray-200 px-2 py-1.5">Article</th>
+                <th className="border-r border-gray-200 px-2 py-1.5 w-24">Taille</th>
+                <th className="px-2 py-1.5 w-24">Qté coupée</th>
+                {!isDone && <th className="w-8" />}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200">
+              {lignes.map((l, i) => (
+                <tr key={i}>
+                  <td className="border-r border-gray-200">
+                    <input
+                      disabled={isDone}
+                      value={l.article}
+                      onChange={(e) => updateLigne(i, 'article', e.target.value)}
+                      placeholder="Nom de l'article"
+                      className="w-full bg-transparent px-2 py-2 text-xs font-medium text-ink focus:bg-red-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="border-r border-gray-200">
+                    <input
+                      disabled={isDone}
+                      value={l.taille}
+                      onChange={(e) => updateLigne(i, 'taille', e.target.value)}
+                      placeholder="S / M / L…"
+                      className="w-full bg-transparent px-2 py-2 text-xs font-semibold text-ink focus:bg-red-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      disabled={isDone}
+                      type="number"
+                      min={0}
+                      value={l.quantite}
+                      onChange={(e) => updateLigne(i, 'quantite', e.target.value)}
+                      placeholder="0"
+                      className="w-full bg-transparent px-2 py-2 text-xs font-bold text-brand focus:bg-red-50/40 focus:outline-none"
+                    />
+                  </td>
+                  {!isDone && (
+                    <td className="text-center">
+                      {lignes.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setLignes((p) => p.filter((_, idx) => idx !== i))}
+                          className="px-1.5 text-brand"
+                          aria-label="Supprimer ligne"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!isDone && (
+          <div className="border-t border-gray-200 bg-surface/50 px-3 py-1.5 text-right">
+            <button
+              type="button"
+              onClick={() => setLignes((p) => [...p, { article: modele, taille: '', quantite: '' }])}
+              className="rounded border border-brand bg-white px-2.5 py-1 text-xs font-semibold text-brand"
+            >
+              + Ajouter article / taille
+            </button>
+          </div>
+        )}
+      </div>
+
+      <Input
+        disabled={isDone}
+        value={remarqueCoupe}
+        onChange={(e) => setRemarqueCoupe(e.target.value)}
+        placeholder="Remarque coupe (optionnel)…"
+        className="!min-h-[40px] text-xs"
+      />
+
+      {!isDone && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {task.statut === 'a_faire' && (
+            <Btn variant="orange" disabled={saving} onClick={() => saveFiche('en_cours')} className="flex-1">
+              ▶ Démarrer
+            </Btn>
+          )}
+          <Btn variant="ghost" disabled={saving} onClick={() => saveFiche()} className="text-xs">
+            💾 Enregistrer
+          </Btn>
+          <Btn variant="green" disabled={saving} onClick={() => saveFiche('termine')} className="flex-1">
+            ✔ Terminer → Étiquetage
+          </Btn>
+        </div>
+      )}
+    </Card>
+  );
+}
 
 interface Row {
   id: string; numero: string; reference: string; client: string; modele_code: string; modele_nom: string;
@@ -57,11 +322,17 @@ function Item({ r, manager, canMove, onMove }: { r: Row; manager: boolean; canMo
 }
 
 export default function Coupe() {
-  const { profile } = useAuth();
+  const { session, profile } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
   const manager = !!profile && ['admin', 'responsable'].includes(profile.role);
-  const { data, isLoading } = useQuery({
+  const [tab, setTab] = useState<'fiches' | 'file'>('fiches');
+  const [date, setDate] = useState(() => todayDateStr());
+
+  const { data: tasks = [], isLoading: loadingTasks } = useTachesJour(date);
+  const coupeTasks = tasks.filter((t) => t.role_cible === 'coupe');
+
+  const { data: fileData, isLoading: loadingFile } = useQuery({
     queryKey: ['file_coupe'],
     queryFn: async () => {
       const { data, error } = await supabase.from('file_coupe').select('*').order('position');
@@ -69,17 +340,51 @@ export default function Coupe() {
       return data as Row[];
     },
   });
+
   const move = async (id: string, dir: number) => {
     const { error } = await supabase.rpc('deplacer_coupe', { p_ordre: id, p_dir: dir });
     if (error) toast(error.message, 'err'); else qc.invalidateQueries({ queryKey: ['file_coupe'] });
   };
+
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle right={<span className="text-sm text-gray-600">{data?.length ?? 0} ordre(s)</span>}>File de coupe</PageTitle>
-      <p className="text-sm text-gray-600">Ordres sortis du matelassage, classés par priorité puis rang.</p>
-      {isLoading ? <Spinner /> : !data?.length ? <Empty text="La file est vide" /> :
-        data.map((r, i) => <Item key={r.id} r={r} manager={manager} canMove={{ up: i > 0, down: i < data.length - 1 }} onMove={(d) => move(r.id, d)} />)}
-      {manager && <Btn variant="ghost" onClick={() => qc.invalidateQueries({ queryKey: ['file_coupe'] })}>↻ Actualiser</Btn>}
+      <PageTitle
+        right={
+          tab === 'fiches' ? (
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />
+          ) : (
+            <span className="text-sm text-gray-600">{fileData?.length ?? 0} ordre(s)</span>
+          )
+        }
+      >
+        Coupe
+      </PageTitle>
+
+      <Seg
+        value={tab}
+        onChange={setTab}
+        options={[
+          { v: 'fiches', label: `Fiches Coupe (${coupeTasks.length})` },
+          { v: 'file', label: `File de coupe (${fileData?.length ?? 0})` },
+        ]}
+      />
+
+      {tab === 'fiches' ? (
+        loadingTasks ? (
+          <Spinner />
+        ) : !coupeTasks.length ? (
+          <Empty text="Aucune fiche Coupe prévue pour cette date." />
+        ) : (
+          coupeTasks.map((t) => <FicheCoupeCard key={t.id} task={t} userId={session?.user.id ?? ''} />)
+        )
+      ) : (
+        <>
+          <p className="text-sm text-gray-600">Ordres sortis du matelassage, classés par priorité puis rang.</p>
+          {loadingFile ? <Spinner /> : !fileData?.length ? <Empty text="La file est vide" /> :
+            fileData.map((r, i) => <Item key={r.id} r={r} manager={manager} canMove={{ up: i > 0, down: i < fileData.length - 1 }} onMove={(d) => move(r.id, d)} />)}
+          {manager && <Btn variant="ghost" onClick={() => qc.invalidateQueries({ queryKey: ['file_coupe'] })}>↻ Actualiser</Btn>}
+        </>
+      )}
     </div>
   );
 }

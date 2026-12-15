@@ -15,7 +15,7 @@ export const NAV: Record<AppRole, NavItem[]> = {
   traceur: [A, MA_JOURNEE, { to: '/etape/traceur', label: 'Fiche Tracé', icon: 'layers' }, ALERTES],
   matelassage: [A, MA_JOURNEE, { to: '/etape/matelassage', label: 'Poste', icon: 'layers' }, ALERTES],
   coupe: [A, MA_JOURNEE, { to: '/etape/coupe', label: 'File coupe', icon: 'layers' }, ALERTES],
-  etiquetage: [A, MA_JOURNEE, { to: '/reclamations', label: 'Réclam.', icon: 'report' }, ALERTES],
+  etiquetage: [A, { to: '/etape/etiquetage', label: 'Étiquetage', icon: 'layers' }, MA_JOURNEE, { to: '/reclamations', label: 'Réclam.', icon: 'report' }, ALERTES],
   semi_fini: [A, { to: '/etape/semi_fini', label: 'Stock SF', icon: 'stock' }, MA_JOURNEE, ALERTES],
   magasin_expedition: [A, MA_JOURNEE, { to: '/a-expedier', label: 'À expédier', icon: 'truck' }, ALERTES],
 };

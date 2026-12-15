@@ -29,3 +29,30 @@ export function isLate(due: string | null | undefined): boolean {
 export function num(n: number, digits = 2): string {
   return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: digits }).format(n);
 }
+
+/** Calcule la durée en minutes entre started_at et finished_at (ou maintenant si en cours). */
+export function calcDurationMinutes(startedAt?: string | null, finishedAt?: string | null): number | null {
+  if (!startedAt) return null;
+  const start = new Date(startedAt).getTime();
+  const end = finishedAt ? new Date(finishedAt).getTime() : Date.now();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  return Math.round((end - start) / 60000);
+}
+
+/** Formate un nombre de minutes en texte lisible ("1h 25min", "18 min", "< 1 min"). */
+export function formatMinutes(totalMinutes: number | null): string {
+  if (totalMinutes === null || totalMinutes < 0) return '—';
+  if (totalMinutes < 1) return '< 1 min';
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h}h` : `${h}h ${String(m).padStart(2, '0')}min`;
+}
+
+/** Formate la durée d'une tâche entre Démarrer et Terminer. */
+export function formatTaskDuration(startedAt?: string | null, finishedAt?: string | null): string {
+  const mins = calcDurationMinutes(startedAt, finishedAt);
+  if (mins === null) return '—';
+  const txt = formatMinutes(mins);
+  return finishedAt ? txt : `En cours (${txt})`;
+}

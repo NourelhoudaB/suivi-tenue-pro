@@ -17,6 +17,7 @@ const Modeliste = lazy(() => import('./pages/Modeliste'));
 const Traceur = lazy(() => import('./pages/Traceur'));
 const Matelassage = lazy(() => import('./pages/Matelassage'));
 const Coupe = lazy(() => import('./pages/Coupe'));
+const Etiquetage = lazy(() => import('./pages/Etiquetage'));
 const SemiFini = lazy(() => import('./pages/SemiFini'));
 const Ticket = lazy(() => import('./pages/Ticket'));
 const Taches = lazy(() => import('./pages/Taches'));
@@ -69,6 +70,7 @@ export default function App() {
           <Route path="etape/traceur" element={<Guard roles={['traceur', 'responsable', 'admin']}><Traceur /></Guard>} />
           <Route path="etape/matelassage" element={<Guard roles={['matelassage', 'responsable', 'admin']}><Matelassage /></Guard>} />
           <Route path="etape/coupe" element={<Guard roles={['coupe', 'responsable', 'admin']}><Coupe /></Guard>} />
+          <Route path="etape/etiquetage" element={<Guard roles={['etiquetage', 'responsable', 'admin']}><Etiquetage /></Guard>} />
           <Route path="etape/semi_fini" element={<Guard roles={['semi_fini', 'responsable', 'admin']}><SemiFini /></Guard>} />
           <Route path="ticket/:ordreId" element={<Ticket />} />
           <Route path="taches" element={<Guard roles={R.taches}><Taches /></Guard>} />

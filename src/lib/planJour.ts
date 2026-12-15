@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from './supabase';
 import { ROLE_LABELS, STATUT_JOUR_LABELS } from './constants';
+import { formatTaskDuration } from './format';
 import type {
   AppRole, CatalogueProduit, Priorite, RegleWorkflow,
   StatutTacheJour, TacheDetails, TacheJour, TacheModele, TailleQte,
@@ -173,7 +174,7 @@ export function buildWhatsAppSummary(date: string, tasks: TacheJour[]): string {
 /** Formate le CSV du bilan journalier (séparateur « ; » compatible Excel FR). */
 export function buildBilanCsv(date: string, tasks: TacheJour[]): string {
   const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const header = ['Date', 'Rôle', 'Assigné', 'Titre', 'Modèle', 'Origine', 'Statut', 'Qté prévue', 'Qté faite', 'Problème', 'Commentaire'];
+  const header = ['Date', 'Rôle', 'Assigné', 'Titre', 'Modèle', 'Origine', 'Statut', 'Qté prévue', 'Qté faite', 'Durée', 'Problème', 'Commentaire'];
   const rows = tasks.map((t) => {
     const cr = t.comptes_rendus?.[0];
     return [
@@ -186,6 +187,7 @@ export function buildBilanCsv(date: string, tasks: TacheJour[]): string {
       STATUT_JOUR_LABELS[t.statut],
       t.tache_details?.quantite_prevue ?? 0,
       cr?.quantite_faite ?? (t.statut === 'termine' ? t.tache_details?.quantite_prevue ?? 0 : ''),
+      formatTaskDuration(t.started_at, t.finished_at),
       cr?.probleme ?? '',
       cr?.commentaire ?? '',
     ].map(esc).join(';');

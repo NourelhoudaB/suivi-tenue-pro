@@ -31,7 +31,7 @@ export default function Taches() {
         <ul className="flex flex-col gap-2">
           {data.map((t) => {
             const o = t.ordres_production;
-            const target = (manager || profile?.role === t.stage) && t.stage !== 'etiquetage' ? `/etape/${t.stage}` : '#';
+            const target = manager || profile?.role === t.stage ? `/etape/${t.stage}` : '#';
             return (
               <li key={t.id}>
                 <Link to={target}>

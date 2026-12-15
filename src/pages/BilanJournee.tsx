@@ -9,6 +9,7 @@ import {
 } from '../lib/planJour';
 import { computeReclamationStats, useReclamations } from '../lib/reclamations';
 import { PRODUCTION_ROLES, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import { calcDurationMinutes, formatMinutes, formatTaskDuration } from '../lib/format';
 import type { RapportJournalier } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { ImageLightbox } from '../components/ImagePicker';
@@ -68,6 +69,24 @@ export default function BilanJournee() {
   const stats = useMemo(() => computeBilanStats(filtered), [filtered]);
   const nonRealisees = useMemo(() => filtered.filter((t) => t.statut !== 'termine'), [filtered]);
 
+  const workerDurations = useMemo(() => {
+    const map = new Map<string, { nom: string; role: string; count: number; totalMin: number; enCours: number }>();
+    for (const t of filtered) {
+      if (!t.started_at) continue;
+      const mins = calcDurationMinutes(t.started_at, t.finished_at);
+      if (mins === null) continue;
+      const key = t.assigne_a || `role:${t.role_cible}`;
+      const nom = t.assigne?.full_name || `${ROLE_LABELS[t.role_cible]} (pool)`;
+      const role = ROLE_LABELS[t.role_cible];
+      const entry = map.get(key) ?? { nom, role, count: 0, totalMin: 0, enCours: 0 };
+      entry.totalMin += mins;
+      if (t.finished_at) entry.count += 1;
+      else entry.enCours += 1;
+      map.set(key, entry);
+    }
+    return Array.from(map.values()).sort((a, b) => b.totalMin - a.totalMin);
+  }, [filtered]);
+
   const reporterDemain = useMutation({
     mutationFn: async () => {
       const { data, error } = await supabase.rpc('reporter_taches_demain', { p_source_date: date });
@@ -110,7 +129,8 @@ export default function BilanJournee() {
         if (y > 275) { doc.addPage(); y = 16; }
         const cr = t.comptes_rendus?.[0];
         const qF = cr?.quantite_faite ?? (t.statut === 'termine' ? t.tache_details?.quantite_prevue ?? 0 : 0);
-        doc.text(`[${ROLE_LABELS[t.role_cible]}] ${t.titre} - ${STATUT_JOUR_LABELS[t.statut]} (${qF}/${t.tache_details?.quantite_prevue ?? 0})`.slice(0, 95), 14, y);
+        const dur = formatTaskDuration(t.started_at, t.finished_at);
+        doc.text(`[${ROLE_LABELS[t.role_cible]}] ${t.titre} - ${STATUT_JOUR_LABELS[t.statut]} (${qF}/${t.tache_details?.quantite_prevue ?? 0}) ${dur !== '—' ? `[${dur}]` : ''}`.slice(0, 95), 14, y);
         y += 5;
         if (cr?.probleme || cr?.commentaire) {
           doc.setTextColor(180, 30, 30);
@@ -203,6 +223,34 @@ export default function BilanJournee() {
         </Card>
       </div>
 
+      {/* Durées par travailleur (tous les comptes) */}
+      {workerDurations.length > 0 && (
+        <Card className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif text-sm font-bold text-ink">⏱ Durées des tâches par travailleur</h2>
+            <span className="text-[11px] text-gray-500">Entre Démarrer et Terminer</span>
+          </div>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {workerDurations.map((w) => (
+              <div key={`${w.nom}-${w.role}`} className="flex items-center justify-between rounded bg-surface px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-ink">{w.nom}</div>
+                  <div className="text-[11px] text-gray-500">
+                    {w.role} · {w.count} terminée(s){w.enCours > 0 ? ` · ${w.enCours} en cours` : ''}
+                  </div>
+                </div>
+                <div className="shrink-0 text-right">
+                  <div className="font-bold text-brand">{formatMinutes(w.totalMin)}</div>
+                  {w.count > 1 && (
+                    <div className="text-[10px] text-gray-500">moy. {formatMinutes(Math.round(w.totalMin / w.count))}</div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {/* Bloc Réclamations sous-traitant */}
       {recStats.total > 0 && (
         <Card className="flex flex-col gap-2">
@@ -287,6 +335,7 @@ export default function BilanJournee() {
                     <div className="truncate text-xs text-gray-500">
                       {ROLE_LABELS[t.role_cible]} · {t.assigne?.full_name ?? 'À prendre'}
                       {qPrevue > 0 ? ` · ${qFaite ?? '—'}/${qPrevue} pcs` : ''}
+                      {t.started_at ? ` · ⏱ ${formatTaskDuration(t.started_at, t.finished_at)}` : ''}
                     </div>
                   </div>
                   <span className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-semibold ${STATUT_JOUR_CLASSES[t.statut]}`}>
@@ -297,7 +346,8 @@ export default function BilanJournee() {
                 {open && (
                   <div className="flex flex-col gap-1.5 border-t border-gray-100 bg-surface/60 px-3 py-2.5 text-xs">
                     <div className="text-gray-500">
-                      Début : {fmtTime(t.started_at)} · Fin : {fmtTime(t.finished_at)}
+                      Début : {fmtTime(t.started_at)} · Fin : {fmtTime(t.finished_at)} · Durée :{' '}
+                      <strong className="text-brand">{formatTaskDuration(t.started_at, t.finished_at)}</strong>
                       {t.origine === 'automatique' ? ' · ⚡ Automatique' : ''}
                     </div>
                     {cr?.probleme && <div className="font-semibold text-brand">⚠ {cr.probleme}</div>}

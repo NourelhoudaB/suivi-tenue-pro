@@ -8,9 +8,10 @@ import {
   useTacheModeles, useTachesJour,
 } from '../lib/planJour';
 import {
-  PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
-  STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_LABELS,
+  EMPLACEMENTS_PERSO, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
+  STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_LABELS, TYPES_MARQUAGE,
 } from '../lib/constants';
+import { formatTaskDuration } from '../lib/format';
 import type { AppRole, Priorite, ProductionRole, TacheJour, TacheModele, TypeTravail, UserRoleRow } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
@@ -130,6 +131,9 @@ interface FormState {
   nb_bundles: string;
   consignes_etiquette: string;
   consignes_transfert: string;
+  type_marquage: string;
+  emplacements_list: string[];
+  emplacements_autre: string;
   existing_extras: Record<string, string>;
   images: PickedImage[];
 }
@@ -140,12 +144,22 @@ const emptyForm = (role: ProductionRole = 'modeliste'): FormState => ({
   tissu_ref: '', tissu_couleur: '', tissu_dispo_m: '', laize_cm: '', nb_plis: '',
   fournisseur: '', longueur_matelas: '', lot: '', tailles_txt: '', quantite_prevue: '',
   ref_trace_tache_id: '', priorite_coupe: '', nb_bundles: '', consignes_etiquette: '',
-  consignes_transfert: '', existing_extras: {}, images: [],
+  consignes_transfert: '', type_marquage: '', emplacements_list: [], emplacements_autre: '', existing_extras: {}, images: [],
 });
+
+function parseEmplacements(raw?: string): { list: string[]; autre: string } {
+  if (!raw) return { list: [], autre: '' };
+  const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  const known = new Set<string>(EMPLACEMENTS_PERSO);
+  const list = parts.filter((p) => known.has(p));
+  const autre = parts.filter((p) => !known.has(p)).join(', ');
+  return { list, autre };
+}
 
 function taskToForm(t: TacheJour): FormState {
   const d = t.tache_details;
   const ex = d?.extras ?? {};
+  const emp = parseEmplacements(ex.emplacements);
   return {
     id: t.id,
     role_cible: (PRODUCTION_ROLES.includes(t.role_cible as ProductionRole) ? t.role_cible : 'modeliste') as ProductionRole,
@@ -175,6 +189,9 @@ function taskToForm(t: TacheJour): FormState {
     nb_bundles: ex.nb_bundles ?? '',
     consignes_etiquette: ex.consignes_etiquette ?? '',
     consignes_transfert: ex.consignes_transfert ?? '',
+    type_marquage: ex.type_marquage ?? '',
+    emplacements_list: emp.list,
+    emplacements_autre: emp.autre,
     existing_extras: { ...ex },
     images: (t.task_images ?? []).map((i) => ({ source: i.source, url: i.url, titre: i.titre, produit_url: i.produit_url })),
   };
@@ -298,6 +315,14 @@ export default function PlanDuJour() {
       if (f.nb_bundles) extras.nb_bundles = f.nb_bundles;
       if (f.consignes_etiquette) extras.consignes_etiquette = f.consignes_etiquette;
       if (f.consignes_transfert) extras.consignes_transfert = f.consignes_transfert;
+      if (f.type_marquage) extras.type_marquage = f.type_marquage;
+      else delete extras.type_marquage;
+      const empAll = [
+        ...f.emplacements_list,
+        ...f.emplacements_autre.split(',').map((s) => s.trim()).filter(Boolean),
+      ];
+      if (f.type_marquage !== 'Sans marquage' && empAll.length) extras.emplacements = empAll.join(', ');
+      else delete extras.emplacements;
 
       const payload = {
         date,
@@ -639,6 +664,60 @@ export default function PlanDuJour() {
               options={(['haute', 'normale', 'basse'] as Priorite[]).map((p) => ({ v: p, label: PRIORITE_LABELS[p] }))}
             />
 
+            {/* Personnalisation : Broderie / Impression & Places */}
+            <div className="flex flex-col gap-2 rounded border border-gray-200 bg-surface/60 p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-brand">
+                Personnalisation (visible Traceur, Coupe, Étiquetage)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {TYPES_MARQUAGE.map((m) => {
+                  const active = form.type_marquage === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, type_marquage: active ? '' : m }))}
+                      className={`rounded-full border px-3 py-1 text-xs font-semibold ${active ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'}`}
+                    >
+                      {active ? '✔ ' : ''}{m}
+                    </button>
+                  );
+                })}
+              </div>
+              {form.type_marquage && form.type_marquage !== 'Sans marquage' && (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {EMPLACEMENTS_PERSO.map((emp) => {
+                      const active = form.emplacements_list.includes(emp);
+                      return (
+                        <button
+                          key={emp}
+                          type="button"
+                          onClick={() =>
+                            setForm((f) => ({
+                              ...f,
+                              emplacements_list: active
+                                ? f.emplacements_list.filter((x) => x !== emp)
+                                : [...f.emplacements_list, emp],
+                            }))
+                          }
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${active ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'}`}
+                        >
+                          {active ? '✔ ' : '+ '}{emp}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Input
+                    placeholder="Autre(s) place(s) de personnalisation (optionnel)"
+                    value={form.emplacements_autre}
+                    onChange={(e) => setForm({ ...form, emplacements_autre: e.target.value })}
+                    className="!min-h-[38px] text-xs"
+                  />
+                </>
+              )}
+            </div>
+
             {/* 2. Détails techniques (repliable) */}
             <button
               type="button" onClick={() => setShowTech((v) => !v)}
@@ -817,6 +896,7 @@ export default function PlanDuJour() {
                         {d?.quantite_prevue ? ` · ${d.quantite_prevue} pcs` : ''}
                         {cmdRef ? ` · ${cmdRef}` : ''}
                         {ofNum ? ` · ${ofNum}` : ''}
+                        {t.started_at ? ` · ⏱ ${formatTaskDuration(t.started_at, t.finished_at)}` : ''}
                       </div>
                     </div>
                   </button>
@@ -861,6 +941,17 @@ export default function PlanDuJour() {
                         </Select>
                       </div>
                     )}
+                    {(ex.type_marquage || ex.emplacements) && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {ex.type_marquage && <span className="rounded bg-white px-2 py-0.5 font-bold text-brand">🧵 {ex.type_marquage}</span>}
+                        {ex.emplacements && <span className="rounded bg-white px-2 py-0.5 font-semibold text-ink">📍 {ex.emplacements}</span>}
+                      </div>
+                    )}
+                    {t.started_at && (
+                      <div className="font-semibold text-ink">
+                        ⏱ Durée : <span className="text-brand">{formatTaskDuration(t.started_at, t.finished_at)}</span>
+                      </div>
+                    )}
                     {t.origine_note && <div className="font-medium text-blue-700">⚡ {t.origine_note}</div>}
                     {t.instructions && <div className="text-gray-700">{t.instructions}</div>}
                     {d && (d.tissu_ref || d.laize_cm || d.nb_plis || d.fournisseur || ex.conso_estimee || ex.rendement) && (
@@ -881,6 +972,22 @@ export default function PlanDuJour() {
                     )}
                     {ex.remarques_trace && (
                       <div className="text-gray-700"><strong>Remarques tracé :</strong> {ex.remarques_trace}</div>
+                    )}
+                    {ex.coupe_total && (
+                      <div className="text-gray-700"><strong>✂ Coupé :</strong> {ex.coupe_total} pcs</div>
+                    )}
+                    {(ex.etiquetage_reste_coupe || ex.etiquetage_pret_couture || ex.etiquetage_en_cours || ex.etiquetage_destination) && (
+                      <div className="flex flex-wrap gap-2 rounded bg-white p-2 text-gray-700">
+                        <strong className="text-brand">🏷 Étiquetage :</strong>
+                        {ex.etiquetage_reste_coupe && <span>Reste coupé : <strong>{ex.etiquetage_reste_coupe}</strong></span>}
+                        {ex.etiquetage_pret_couture && <span>Prêt couture : <strong>{ex.etiquetage_pret_couture}</strong></span>}
+                        {ex.etiquetage_en_cours && <span>En cours : <strong>{ex.etiquetage_en_cours}</strong></span>}
+                        {ex.etiquetage_destination && (
+                          <span className="font-bold text-green-700">
+                            ✔ C'est bon ({ex.etiquetage_destination.replace('_', ' ')}{ex.etiquetage_cest_bon_qte ? ` : ${ex.etiquetage_cest_bon_qte}` : ''})
+                          </span>
+                        )}
+                      </div>
                     )}
                     {(ex.fichier_plt_url || ex.fichier_trace_url) && (
                       <div className="flex flex-wrap gap-3">
