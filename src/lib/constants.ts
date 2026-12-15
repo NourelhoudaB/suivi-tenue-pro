@@ -17,10 +17,10 @@ export const ROLE_LABELS: Record<AppRole, string> = {
 };
 
 export const PRODUCTION_ROLES: ProductionRole[] = [
-  'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'magasin_expedition',
+  'modeliste', 'traceur', 'matelassage', 'coupe', 'semi_fini', 'magasin_expedition',
 ];
 
-export const STAGES: Etape[] = ['matelassage', 'coupe', 'etiquetage', 'semi_fini'];
+export const STAGES: Etape[] = ['matelassage', 'coupe', 'semi_fini'];
 export const STAGE_LABELS: Record<Etape, string> = {
   matelassage: 'Matelassage',
   coupe: 'Coupe',

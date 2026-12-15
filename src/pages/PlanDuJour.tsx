@@ -628,14 +628,6 @@ export default function PlanDuJour() {
                   </>
                 )}
 
-                {form.role_cible === 'etiquetage' && (
-                  <>
-                    <Input type="number" placeholder="Nb bundles / tickets" value={form.nb_bundles} onChange={(e) => setForm({ ...form, nb_bundles: e.target.value })} />
-                    <Input placeholder="Tailles (ex: M:40, L:50)" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} />
-                    <Input placeholder="Consignes étiquette" value={form.consignes_etiquette} onChange={(e) => setForm({ ...form, consignes_etiquette: e.target.value })} className="sm:col-span-2" />
-                  </>
-                )}
-
                 {(form.role_cible === 'semi_fini' || form.role_cible === 'magasin_expedition') && (
                   <>
                     <Input placeholder="Tailles (ex: M:40, L:50)" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="sm:col-span-2" />
