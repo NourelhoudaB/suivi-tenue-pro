@@ -1,0 +1,412 @@
+import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { supabase } from '../lib/supabase';
+import { useAuth } from '../lib/auth';
+import { updateRow } from '../lib/offline';
+import { todayDateStr, useTachesHistorique, useTachesJour } from '../lib/planJour';
+import { formatDateTime } from '../lib/format';
+import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import type { TacheJour } from '../lib/types';
+import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
+import { FicheCommandeCard } from '../components/FicheTenuePro';
+import { uploadToTaskImages } from '../components/ImagePicker';
+import { useToast } from '../components/Toast';
+
+function FicheModelisteCard({
+  task,
+  userId,
+  userName,
+  isManager,
+}: {
+  task: TacheJour;
+  userId: string;
+  userName: string;
+  isManager: boolean;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const d = task.tache_details;
+  const ex = d?.extras ?? {};
+
+  const client = ex.client_nom || task.commandes?.clients?.nom || 'Stock';
+  const telephone = ex.client_tel || '';
+  const modele = task.modele || task.titre;
+  const commandeRef = ex.commande_ref || task.commandes?.reference || '';
+  const ofNumero = ex.of_numero || task.ordres_production?.numero || '';
+  const auteurNom = ex.modeliste_nom || task.assigne?.full_name || '';
+
+  const [ntRef, setNtRef] = useState(ex.nt_ref || '');
+  const [tissuRef, setTissuRef] = useState(d?.tissu_ref ?? '');
+  const [tissuCouleur, setTissuCouleur] = useState(d?.tissu_couleur ?? '');
+  const [tissuDispo, setTissuDispo] = useState(d?.tissu_dispo_m != null ? String(d.tissu_dispo_m) : '');
+  const [laize, setLaize] = useState(d?.laize_cm != null ? String(d.laize_cm) : '');
+  const [travailFait, setTravailFait] = useState(ex.travail_modeliste ?? '');
+  const [pltUrl, setPltUrl] = useState(ex.fichier_plt_url ?? '');
+  const [pltNom, setPltNom] = useState(ex.fichier_plt_nom ?? '');
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const isDone = task.statut === 'termine';
+  const lockedByOther = Boolean(task.assigne_a && task.assigne_a !== userId && !isManager);
+  const readOnly = isDone || lockedByOther;
+
+  async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
+    setSaving(true);
+    try {
+      const nextExtras: Record<string, string> = {
+        ...ex,
+        client_nom: client,
+        client_tel: telephone,
+        nt_ref: ntRef.trim(),
+        date_entree: ex.date_entree || task.date,
+        date_sortie: nextStatut === 'termine' ? (ex.date_sortie || todayDateStr()) : (ex.date_sortie || ''),
+        travail_modeliste: travailFait.trim(),
+        fichier_plt_url: pltUrl,
+        fichier_plt_nom: pltNom,
+        modeliste_nom: userName || auteurNom || 'Modéliste',
+        modeliste_id: userId,
+      };
+      if (navigator.onLine) {
+        const { error } = await supabase.from('tache_details').upsert({
+          tache_id: task.id,
+          tissu_ref: tissuRef.trim(),
+          tissu_couleur: tissuCouleur.trim(),
+          tissu_dispo_m: tissuDispo !== '' ? Number(tissuDispo) : null,
+          laize_cm: laize !== '' ? Number(laize) : null,
+          quantite_prevue: d?.quantite_prevue ?? 0,
+          tailles: d?.tailles ?? [],
+          extras: nextExtras,
+        }, { onConflict: 'tache_id' });
+        if (error) throw error;
+      }
+
+      const patch: Record<string, unknown> = {};
+      if (nextStatut) patch.statut = nextStatut;
+      if (!task.assigne_a && userId) patch.assigne_a = userId;
+      if (Object.keys(patch).length > 0) {
+        await updateRow('taches_jour', task.id, patch);
+      }
+
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      toast(
+        nextStatut === 'termine'
+          ? 'Travail Modéliste terminé → Envoyé directement au Traceur ✔'
+          : nextStatut === 'en_cours'
+            ? 'Tâche démarrée ▶'
+            : 'Fiche Modéliste enregistrée',
+        'ok',
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur', 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handlePltUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const url = await uploadToTaskImages(file, 'modeliste-plt');
+      setPltUrl(url);
+      setPltNom(file.name);
+      toast(`Fichier ${file.name} joint ✔`, 'ok');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Erreur upload fichier .plt', 'err');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
+  }
+
+  return (
+    <Card className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
+          <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+            <span className={`rounded px-2 py-0.5 ${auteurNom ? 'bg-blue-50 text-blue-800' : 'bg-gray-100 text-gray-600'}`}>
+              👤 {auteurNom || 'À prendre'}
+            </span>
+            {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
+            {ofNumero && <span className="rounded bg-surface px-2 py-0.5 text-brand">OF : {ofNumero}</span>}
+          </div>
+        </div>
+        <span className={`shrink-0 rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+          {STATUT_JOUR_LABELS[task.statut]}
+        </span>
+      </div>
+
+      {/* Mêmes infos commande / quantités / photo que le Traceur */}
+      <FicheCommandeCard
+        client={client}
+        telephone={telephone}
+        typeMarquage={ex.type_marquage || ''}
+        dateMax={ex.date_max || ''}
+        modele={modele}
+        tailles={d?.tailles}
+        images={task.task_images}
+      />
+
+      {task.instructions && (
+        <div className="rounded border border-gray-200 bg-surface/60 px-3 py-2 text-xs text-ink">
+          <span className="font-bold text-brand">Instructions : </span>
+          {task.instructions}
+        </div>
+      )}
+
+      {/* Informations techniques identiques au Traceur */}
+      <div className="grid grid-cols-2 gap-2 rounded border border-gray-300 bg-surface/50 p-3 text-xs sm:grid-cols-3">
+        <div>
+          <label className="text-[10px] font-bold text-brand">N°T/Ref (Patron)</label>
+          <Input disabled={readOnly} value={ntRef} onChange={(e) => setNtRef(e.target.value)} placeholder="Ex: P-2026-14" className="mt-0.5 !min-h-[40px] w-full text-xs" />
+        </div>
+        <div>
+          <label className="text-[10px] font-bold text-brand">Tissu (réf.)</label>
+          <Input disabled={readOnly} value={tissuRef} onChange={(e) => setTissuRef(e.target.value)} placeholder="ABS / Crêpe…" className="mt-0.5 !min-h-[40px] w-full text-xs" />
+        </div>
+        <div>
+          <label className="text-[10px] font-bold text-brand">Couleur</label>
+          <Input disabled={readOnly} value={tissuCouleur} onChange={(e) => setTissuCouleur(e.target.value)} placeholder="Marron / Noir…" className="mt-0.5 !min-h-[40px] w-full text-xs" />
+        </div>
+        <div>
+          <label className="text-[10px] font-bold text-brand">Laize (cm)</label>
+          <Input disabled={readOnly} type="number" step="0.5" value={laize} onChange={(e) => setLaize(e.target.value)} placeholder="150" className="mt-0.5 !min-h-[40px] w-full text-xs" />
+        </div>
+        <div>
+          <label className="text-[10px] font-bold text-brand">Tissu dispo (m)</label>
+          <Input disabled={readOnly} type="number" step="0.1" value={tissuDispo} onChange={(e) => setTissuDispo(e.target.value)} placeholder="m" className="mt-0.5 !min-h-[40px] w-full text-xs" />
+        </div>
+        <div className="col-span-2 sm:col-span-3">
+          <label className="text-[10px] font-bold text-brand">Travail effectué / Remarques Modéliste</label>
+          <textarea
+            disabled={readOnly}
+            rows={2}
+            value={travailFait}
+            onChange={(e) => setTravailFait(e.target.value)}
+            placeholder="Détails du patronnage, gradation, modifications, consignes pour le Traceur…"
+            className="mt-0.5 w-full rounded border border-gray-300 bg-white p-2 text-xs disabled:bg-gray-100"
+          />
+        </div>
+      </div>
+
+      {/* Fichier .plt joint (transmis directement au Traceur) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-dashed border-gray-300 bg-white px-3 py-2.5">
+        {pltUrl ? (
+          <a href={pltUrl} target="_blank" rel="noreferrer" download={pltNom || undefined} className="text-xs font-semibold text-brand underline">
+            📎 {pltNom || 'Télécharger le fichier .plt'}
+          </a>
+        ) : (
+          <span className="text-xs text-gray-400">Aucun fichier .plt joint</span>
+        )}
+        {!readOnly && (
+          <label className="cursor-pointer rounded border border-brand bg-red-50/40 px-3 py-2 text-xs font-semibold text-brand hover:bg-brand hover:text-white">
+            {uploading ? 'Envoi…' : pltUrl ? 'Remplacer fichier .plt' : '📎 Joindre fichier .plt'}
+            <input type="file" accept=".plt,.PLT,application/pdf,image/*" className="hidden" disabled={uploading} onChange={handlePltUpload} />
+          </label>
+        )}
+      </div>
+
+      {lockedByOther && !isDone && (
+        <p className="text-xs font-medium text-gray-500">
+          Cette fiche est prise en charge par <strong>{auteurNom || 'un autre modéliste'}</strong>.
+        </p>
+      )}
+
+      {!readOnly && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {task.statut === 'a_faire' && (
+            <Btn variant="orange" disabled={saving} onClick={() => saveFiche('en_cours')} className="flex-1">
+              ▶ Démarrer
+            </Btn>
+          )}
+          <Btn variant="ghost" disabled={saving} onClick={() => saveFiche()} className="text-xs">
+            💾 Enregistrer
+          </Btn>
+          <Btn variant="green" disabled={saving} onClick={() => saveFiche('termine')} className="flex-1">
+            ✔ Terminer → Traceur
+          </Btn>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+export default function Modeliste() {
+  const { session, profile, hasAnyRole } = useAuth();
+  const [tab, setTab] = useState<'jour' | 'historique'>('jour');
+  const [date, setDate] = useState(() => todayDateStr());
+  const [search, setSearch] = useState('');
+  const [authorFilter, setAuthorFilter] = useState('all');
+
+  const { data: tasks = [], isLoading } = useTachesJour(date);
+  const { data: historique = [], isLoading: loadingHisto } = useTachesHistorique('modeliste');
+  const modelisteTasks = tasks.filter((t) => t.role_cible === 'modeliste');
+  const isManager = hasAnyRole(['admin', 'responsable']);
+
+  const authors = useMemo(() => {
+    const names = new Set<string>();
+    for (const t of historique) {
+      const nom = t.tache_details?.extras?.modeliste_nom || t.assigne?.full_name;
+      if (nom) names.add(nom);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [historique]);
+
+  const filteredHisto = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return historique.filter((t) => {
+      const ex = t.tache_details?.extras ?? {};
+      const auteur = ex.modeliste_nom || t.assigne?.full_name || '';
+      if (authorFilter !== 'all' && auteur !== authorFilter) return false;
+      if (!q) return true;
+      const hay = [
+        t.titre,
+        t.modele,
+        t.date,
+        auteur,
+        ex.client_nom,
+        t.commandes?.clients?.nom,
+        ex.commande_ref,
+        t.commandes?.reference,
+        ex.of_numero,
+        t.ordres_production?.numero,
+        ex.nt_ref,
+        ex.travail_modeliste,
+        ex.fichier_plt_nom,
+      ].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+  }, [historique, search, authorFilter]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageTitle
+        right={
+          tab === 'jour' ? (
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />
+          ) : (
+            <span className="text-xs font-semibold text-gray-500">{filteredHisto.length} terminé(s)</span>
+          )
+        }
+      >
+        Fiche Modéliste
+      </PageTitle>
+
+      <Seg
+        value={tab}
+        onChange={setTab}
+        options={[
+          { v: 'jour', label: `Travail du jour (${modelisteTasks.length})` },
+          { v: 'historique', label: `Historique (${historique.length})` },
+        ]}
+      />
+
+      {tab === 'jour' ? (
+        isLoading ? (
+          <Spinner />
+        ) : !modelisteTasks.length ? (
+          <Empty text="Aucune fiche Modéliste prévue pour cette date." />
+        ) : (
+          modelisteTasks.map((t) => (
+            <FicheModelisteCard
+              key={t.id}
+              task={t}
+              userId={session?.user.id ?? ''}
+              userName={profile?.full_name ?? 'Modéliste'}
+              isManager={isManager}
+            />
+          ))
+        )
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap gap-2">
+            <Input
+              type="search"
+              placeholder="Rechercher (modéliste, client, modèle, réf, .plt…)"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="!min-h-[42px] flex-1 text-xs"
+            />
+            {authors.length > 0 && (
+              <Select
+                value={authorFilter}
+                onChange={(e) => setAuthorFilter(e.target.value)}
+                className="!min-h-[42px] text-xs"
+                aria-label="Filtrer par modéliste"
+              >
+                <option value="all">Tous les modélistes</option>
+                {authors.map((a) => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </Select>
+            )}
+          </div>
+          {loadingHisto ? (
+            <Spinner />
+          ) : !filteredHisto.length ? (
+            <Empty text="Aucun travail terminé dans l'historique." />
+          ) : (
+            filteredHisto.map((t) => {
+              const d = t.tache_details;
+              const ex = d?.extras ?? {};
+              const client = ex.client_nom || t.commandes?.clients?.nom || 'Stock';
+              const cmdRef = ex.commande_ref || t.commandes?.reference || '';
+              const ofNum = ex.of_numero || t.ordres_production?.numero || '';
+              const auteur = ex.modeliste_nom || t.assigne?.full_name || 'Non précisé';
+              return (
+                <Card key={t.id} className="flex flex-col gap-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-serif text-sm font-bold text-ink">{t.titre}</div>
+                      <div className="text-gray-500">
+                        {client} · {t.modele || '—'}
+                        {cmdRef ? ` · Cmd ${cmdRef}` : ''}
+                        {ofNum ? ` · OF ${ofNum}` : ''}
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded border border-green-500 bg-green-100 px-2 py-0.5 text-[11px] font-semibold text-green-800">
+                      ✔ {t.finished_at ? formatDateTime(t.finished_at) : t.date}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">
+                      👤 Modéliste : {auteur}
+                    </span>
+                    {ex.nt_ref && <span className="text-gray-600">Réf : <strong>{ex.nt_ref}</strong></span>}
+                    {d?.tissu_ref && <span className="text-gray-600">Tissu : <strong>{d.tissu_ref} {d.tissu_couleur}</strong></span>}
+                    {d?.laize_cm != null && <span className="text-gray-600">Laize : <strong>{d.laize_cm} cm</strong></span>}
+                    {d?.quantite_prevue ? <span className="text-gray-600">Qté : <strong>{d.quantite_prevue} pcs</strong></span> : null}
+                  </div>
+
+                  {ex.travail_modeliste && (
+                    <p className="rounded bg-surface p-2 text-ink">{ex.travail_modeliste}</p>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    {ex.fichier_plt_url ? (
+                      <a
+                        href={ex.fichier_plt_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        download={ex.fichier_plt_nom || undefined}
+                        className="font-semibold text-brand underline"
+                      >
+                        📎 {ex.fichier_plt_nom || 'Télécharger fichier .plt'}
+                      </a>
+                    ) : (
+                      <span className="text-gray-400">Sans fichier .plt</span>
+                    )}
+                    <span className="text-[11px] font-medium text-blue-700">→ Transmis au Traceur</span>
+                  </div>
+                </Card>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

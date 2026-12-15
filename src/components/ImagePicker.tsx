@@ -33,14 +33,25 @@ export async function compressImage(file: File, maxDim = 1200): Promise<Blob> {
   });
 }
 
-/** Upload un fichier (image compressée ou PDF de tracé) dans le bucket task-images. */
+/** Upload un fichier (image compressée, PDF ou fichier .plt) dans le bucket task-images. */
 export async function uploadToTaskImages(file: File, folder = 'tasks'): Promise<string> {
-  const isPdf = file.type === 'application/pdf';
-  const payload = isPdf ? file : await compressImage(file, 1200);
-  const ext = isPdf ? 'pdf' : 'jpg';
+  const lowerName = file.name.toLowerCase();
+  const isImage = file.type.startsWith('image/');
+  const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+  const isPlt = lowerName.endsWith('.plt');
+  const payload = isImage ? await compressImage(file, 1200) : file;
+  const rawExt = lowerName.includes('.') ? lowerName.split('.').pop()?.replace(/[^a-z0-9]/g, '') : '';
+  const ext = isImage ? 'jpg' : isPdf ? 'pdf' : isPlt ? 'plt' : (rawExt || 'bin');
+  const contentType = isImage
+    ? 'image/jpeg'
+    : isPdf
+      ? 'application/pdf'
+      : isPlt
+        ? 'application/octet-stream'
+        : (file.type || 'application/octet-stream');
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const { error } = await supabase.storage.from('task-images').upload(path, payload, {
-    contentType: isPdf ? 'application/pdf' : 'image/jpeg',
+    contentType,
     upsert: false,
   });
   if (error) throw new Error(error.message);

@@ -46,6 +46,7 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
     d?.tissu_dispo_m != null ||
     d?.tailles?.length ||
     ex.fichier_trace_url ||
+    ex.fichier_plt_url ||
     (task.task_images?.length ?? 0) > 1,
   );
 
@@ -111,9 +112,14 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
                   {!!d.tailles?.length && <span>Tailles : <strong>{formatTailles(d.tailles)}</strong></span>}
                 </div>
               )}
+              {ex.fichier_plt_url && (
+                <a href={ex.fichier_plt_url} target="_blank" rel="noreferrer" download={ex.fichier_plt_nom || undefined} className="font-semibold text-blue-700 underline">
+                  📎 {ex.fichier_plt_nom || 'Télécharger le fichier .plt (Modéliste)'}
+                </a>
+              )}
               {ex.fichier_trace_url && (
-                <a href={ex.fichier_trace_url} target="_blank" rel="noreferrer" className="font-semibold text-brand underline">
-                  📎 Ouvrir le fichier de tracé
+                <a href={ex.fichier_trace_url} target="_blank" rel="noreferrer" download={ex.fichier_trace_nom || undefined} className="font-semibold text-brand underline">
+                  📎 {ex.fichier_trace_nom || 'Ouvrir le fichier de tracé'}
                 </a>
               )}
               {(task.task_images?.length ?? 0) > 1 && (

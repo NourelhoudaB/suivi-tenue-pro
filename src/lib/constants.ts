@@ -7,6 +7,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   admin: 'Administrateur',
   responsable: 'Responsable',
   commercial: 'Commercial',
+  modeliste: 'Modéliste',
   traceur: 'Traceur',
   matelassage: 'Matelassage',
   coupe: 'Coupe',
@@ -16,7 +17,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
 };
 
 export const PRODUCTION_ROLES: ProductionRole[] = [
-  'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'magasin_expedition',
+  'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'magasin_expedition',
 ];
 
 export const STAGES: Etape[] = ['matelassage', 'coupe', 'etiquetage', 'semi_fini'];

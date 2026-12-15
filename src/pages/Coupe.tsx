@@ -16,11 +16,11 @@ interface Row {
 }
 
 function Item({ r, manager, canMove, onMove }: { r: Row; manager: boolean; canMove: { up: boolean; down: boolean }; onMove: (d: number) => void }) {
-  const { profile } = useAuth();
+  const { profile, hasRole } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
   const row = usePatched('ordres_production', { id: r.id, priority: r.priority });
-  const mine = r.assigned_to === profile?.id;
+  const mine = r.assigned_to === profile?.id || (!r.assigned_to && hasRole('coupe'));
   const setPrio = async (p: Priorite) => {
     try { await updateRow('ordres_production', r.id, { priority: p }); qc.invalidateQueries({ queryKey: ['file_coupe'] }); }
     catch (e) { toast((e as Error).message, 'err'); }

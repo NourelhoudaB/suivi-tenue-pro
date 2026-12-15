@@ -10,7 +10,8 @@ const MA_JOURNEE: NavItem = { to: '/ma-journee', label: 'Ma journée', icon: 'ca
 export const NAV: Record<AppRole, NavItem[]> = {
   admin: [A, { to: '/plan-du-jour', label: 'Ordres jour', icon: 'calendar' }, { to: '/bilan', label: 'Comptes rendus', icon: 'report' }, ALERTES],
   responsable: [A, { to: '/plan-du-jour', label: 'Ordres jour', icon: 'calendar' }, { to: '/bilan', label: 'Comptes rendus', icon: 'report' }, ALERTES],
-  commercial: [A, { to: '/a-expedier', label: 'À expédier', icon: 'truck' }, { to: '/besoin', label: 'Besoin', icon: 'calc' }, ALERTES],
+  commercial: [A, { to: '/nouvelle-commande', label: '+ Commande', icon: 'box' }, { to: '/a-expedier', label: 'À expédier', icon: 'truck' }, { to: '/besoin', label: 'Besoin', icon: 'calc' }, ALERTES],
+  modeliste: [A, MA_JOURNEE, { to: '/etape/modeliste', label: 'Modéliste', icon: 'layers' }, ALERTES],
   traceur: [A, MA_JOURNEE, { to: '/etape/traceur', label: 'Fiche Tracé', icon: 'layers' }, ALERTES],
   matelassage: [A, MA_JOURNEE, { to: '/etape/matelassage', label: 'Poste', icon: 'layers' }, ALERTES],
   coupe: [A, MA_JOURNEE, { to: '/etape/coupe', label: 'File coupe', icon: 'layers' }, ALERTES],
@@ -28,10 +29,11 @@ export const ROUTE_ROLES: Record<string, AppRole[]> = {
   ordres: ['admin', 'responsable'],
   tableau: ['admin', 'responsable'],
   equipe: ['admin'],
-  taches: ['traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'responsable', 'admin'],
+  taches: ['modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'responsable', 'admin'],
   planDuJour: ['admin', 'responsable'],
-  maJournee: ['admin', 'responsable', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'magasin_expedition'],
+  maJournee: ['admin', 'responsable', 'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'magasin_expedition'],
   bilan: ['admin', 'responsable'],
   workflow: ['admin', 'responsable'],
   reclamations: ['admin', 'responsable', 'etiquetage', 'commercial', 'magasin_expedition'],
+  nouvelleCommande: ['admin', 'responsable', 'commercial'],
 };

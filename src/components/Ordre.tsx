@@ -12,12 +12,17 @@ export const ORDRE_SELECT = '*, commandes(reference, clients(nom)), modeles(code
 export function StatusActions({ id, status, extra, finishLabel = 'Terminer ✔', canFinish = true, disabled }: {
   id: string; status: Statut; extra?: Record<string, unknown>; finishLabel?: string; canFinish?: boolean; disabled?: boolean;
 }) {
+  const { session, hasAnyRole } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
   const row = usePatched('ordres_production', { id, status });
   const go = async (s: Statut) => {
     try {
-      const r = await updateRow('ordres_production', id, { status: s, ...(s === 'termine' ? extra : {}) });
+      const patch: Record<string, unknown> = { status: s, ...(s === 'termine' ? extra : {}) };
+      if (s === 'en_cours' && session?.user.id && !hasAnyRole(['admin', 'responsable'])) {
+        patch.assigned_to = session.user.id;
+      }
+      const r = await updateRow('ordres_production', id, patch);
       if (r.queued) toast('Enregistré hors ligne – synchronisation au retour du réseau');
       qc.invalidateQueries({ predicate: (q) => ['ordres', 'file_coupe', 'taches', 'bundles', 'dashboard'].includes(String(q.queryKey[0])) });
     } catch (e) { toast((e as Error).message, 'err'); }

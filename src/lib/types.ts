@@ -1,8 +1,8 @@
 export type AppRole =
-  | 'admin' | 'responsable' | 'commercial' | 'traceur' | 'matelassage' | 'coupe'
+  | 'admin' | 'responsable' | 'commercial' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
   | 'etiquetage' | 'semi_fini' | 'magasin_expedition';
 export type Etape = 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini';
-export type ProductionRole = 'traceur' | 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini' | 'magasin_expedition';
+export type ProductionRole = 'modeliste' | 'traceur' | 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini' | 'magasin_expedition';
 export type Statut = 'a_faire' | 'en_cours' | 'termine' | 'bloque';
 export type StatutTacheJour = 'a_faire' | 'en_cours' | 'termine' | 'bloque' | 'non_fait';
 export type OrigineTache = 'manuelle' | 'automatique';

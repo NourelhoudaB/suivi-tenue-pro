@@ -71,7 +71,10 @@ export function computeNextChainedTask(
   const origine_note = `Créée après ${ROLE_LABELS[task.role_cible]}${cmdRef ? ` de la commande ${cmdRef}` : ''}`;
   const det = task.tache_details;
   const extras: Record<string, string> = { ...(det?.extras ?? {}) };
-  if (task.role_cible === 'traceur') {
+  if (task.role_cible === 'modeliste') {
+    extras.ref_modeliste_tache_id = task.id;
+    extras.ref_modeliste_titre = task.titre;
+  } else if (task.role_cible === 'traceur') {
     extras.ref_trace_tache_id = task.id;
     extras.ref_trace_titre = task.titre;
   }
@@ -232,6 +235,24 @@ export function useTachesJour(date: string) {
         .order('created_at', { ascending: true });
       if (error) throw error;
       return sortTachesJour((data ?? []) as unknown as TacheJour[]);
+    },
+  });
+}
+
+export function useTachesHistorique(role: AppRole) {
+  return useQuery({
+    queryKey: ['taches_jour', 'historique', role],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('taches_jour')
+        .select(TACHE_JOUR_SELECT)
+        .eq('role_cible', role)
+        .eq('statut', 'termine')
+        .order('finished_at', { ascending: false, nullsFirst: false })
+        .order('date', { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      return (data ?? []) as unknown as TacheJour[];
     },
   });
 }

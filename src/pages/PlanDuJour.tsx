@@ -13,15 +13,102 @@ import {
 } from '../lib/constants';
 import type { AppRole, Priorite, ProductionRole, TacheJour, TacheModele, TypeTravail } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
-import ImagePicker, { ImageThumbs, uploadToTaskImages, type PickedImage } from '../components/ImagePicker';
+import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
+
+interface ComboOption {
+  id: string;
+  label: string;
+  sub?: string;
+}
+
+/** Champ double mode : saisie libre OU sélection dans une liste pop-up. */
+function ComboField({
+  label,
+  placeholder,
+  value,
+  options,
+  onChangeText,
+  onSelectOption,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  options: ComboOption[];
+  onChangeText: (text: string) => void;
+  onSelectOption: (opt: ComboOption) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const filtered = useMemo(() => {
+    const q = value.trim().toLowerCase();
+    if (!q) return options.slice(0, 25);
+    return options.filter((o) => `${o.label} ${o.sub ?? ''}`.toLowerCase().includes(q)).slice(0, 25);
+  }, [options, value]);
+
+  return (
+    <div className="relative">
+      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">{label}</label>
+      <div className="flex">
+        <Input
+          value={value}
+          placeholder={placeholder}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 160)}
+          onChange={(e) => {
+            onChangeText(e.target.value);
+            setOpen(true);
+          }}
+          className="!min-h-[42px] w-full rounded-r-none text-xs"
+        />
+        <button
+          type="button"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setOpen((v) => !v);
+          }}
+          className="flex min-h-[42px] w-10 shrink-0 items-center justify-center rounded-r border border-l-0 border-gray-300 bg-surface text-xs font-bold text-ink hover:border-brand"
+          aria-label={`Choisir ${label}`}
+        >
+          ▾
+        </button>
+      </div>
+      {open && (
+        <div className="absolute left-0 right-0 z-30 mt-1 max-h-52 overflow-y-auto rounded border border-gray-300 bg-white shadow-lg">
+          {filtered.length === 0 ? (
+            <div className="px-3 py-2 text-xs text-gray-500">
+              Aucune correspondance — la valeur saisie sera enregistrée directement.
+            </div>
+          ) : (
+            filtered.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onSelectOption(opt);
+                  setOpen(false);
+                }}
+                className="flex w-full items-center justify-between gap-2 border-b border-gray-100 px-3 py-2 text-left text-xs hover:bg-surface last:border-0"
+              >
+                <span className="font-semibold text-ink">{opt.label}</span>
+                {opt.sub && <span className="truncate text-[11px] text-gray-500">{opt.sub}</span>}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface FormState {
   id?: string;
   role_cible: ProductionRole;
   assigne_a: string;
   commande_id: string;
+  commande_ref: string;
   ordre_id: string;
+  of_numero: string;
   modele: string;
   titre: string;
   instructions: string;
@@ -38,26 +125,22 @@ interface FormState {
   lot: string;
   tailles_txt: string;
   quantite_prevue: string;
-  rendement: string;
-  conso_estimee: string;
-  remarques_trace: string;
-  fichier_trace_url: string;
   ref_trace_tache_id: string;
   priorite_coupe: string;
   nb_bundles: string;
   consignes_etiquette: string;
   consignes_transfert: string;
+  existing_extras: Record<string, string>;
   images: PickedImage[];
 }
 
-const emptyForm = (role: ProductionRole = 'traceur'): FormState => ({
-  role_cible: role, assigne_a: '', commande_id: '', ordre_id: '', modele: '',
+const emptyForm = (role: ProductionRole = 'modeliste'): FormState => ({
+  role_cible: role, assigne_a: '', commande_id: '', commande_ref: '', ordre_id: '', of_numero: '', modele: '',
   titre: '', instructions: '', priorite: 'normale', type_travail: 'fabrication', echeance: '',
   tissu_ref: '', tissu_couleur: '', tissu_dispo_m: '', laize_cm: '', nb_plis: '',
   fournisseur: '', longueur_matelas: '', lot: '', tailles_txt: '', quantite_prevue: '',
-  rendement: '', conso_estimee: '', remarques_trace: '', fichier_trace_url: '',
   ref_trace_tache_id: '', priorite_coupe: '', nb_bundles: '', consignes_etiquette: '',
-  consignes_transfert: '', images: [],
+  consignes_transfert: '', existing_extras: {}, images: [],
 });
 
 function taskToForm(t: TacheJour): FormState {
@@ -65,10 +148,12 @@ function taskToForm(t: TacheJour): FormState {
   const ex = d?.extras ?? {};
   return {
     id: t.id,
-    role_cible: (PRODUCTION_ROLES.includes(t.role_cible as ProductionRole) ? t.role_cible : 'traceur') as ProductionRole,
+    role_cible: (PRODUCTION_ROLES.includes(t.role_cible as ProductionRole) ? t.role_cible : 'modeliste') as ProductionRole,
     assigne_a: t.assigne_a ?? '',
     commande_id: t.commande_id ?? '',
+    commande_ref: ex.commande_ref || t.commandes?.reference || '',
     ordre_id: t.ordre_id ?? '',
+    of_numero: ex.of_numero || t.ordres_production?.numero || '',
     modele: t.modele,
     titre: t.titre,
     instructions: t.instructions,
@@ -85,15 +170,12 @@ function taskToForm(t: TacheJour): FormState {
     lot: d?.lot ?? '',
     tailles_txt: formatTailles(d?.tailles),
     quantite_prevue: d?.quantite_prevue ? String(d.quantite_prevue) : '',
-    rendement: ex.rendement ?? '',
-    conso_estimee: ex.conso_estimee ?? '',
-    remarques_trace: ex.remarques_trace ?? '',
-    fichier_trace_url: ex.fichier_trace_url ?? '',
     ref_trace_tache_id: ex.ref_trace_tache_id ?? '',
     priorite_coupe: ex.priorite_coupe ?? '',
     nb_bundles: ex.nb_bundles ?? '',
     consignes_etiquette: ex.consignes_etiquette ?? '',
     consignes_transfert: ex.consignes_transfert ?? '',
+    existing_extras: { ...ex },
     images: (t.task_images ?? []).map((i) => ({ source: i.source, url: i.url, titre: i.titre, produit_url: i.produit_url })),
   };
 }
@@ -108,9 +190,8 @@ export default function PlanDuJour() {
   const [showTech, setShowTech] = useState(false);
   const [showExtra, setShowExtra] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [form, setForm] = useState<FormState>(() => emptyForm('traceur'));
+  const [form, setForm] = useState<FormState>(() => emptyForm('modeliste'));
   const [dragId, setDragId] = useState<string | null>(null);
-  const [uploadingTrace, setUploadingTrace] = useState(false);
 
   const { data: tasks = [], isLoading } = useTachesJour(date);
   const { data: profiles = [] } = useProfiles();
@@ -132,6 +213,15 @@ export default function PlanDuJour() {
     },
   });
 
+  const commandeOptions = useMemo<ComboOption[]>(
+    () => commandes.map((c) => ({ id: c.id, label: c.reference, sub: c.clients?.nom })),
+    [commandes],
+  );
+  const ordreOptions = useMemo<ComboOption[]>(
+    () => ordres.map((o) => ({ id: o.id, label: o.numero, sub: `${o.modeles?.nom || o.modeles?.code || ''} (${o.quantite} pcs)`.trim() })),
+    [ordres],
+  );
+
   const activeUsers = useMemo(() => profiles.filter((p) => p.actif), [profiles]);
   const traceurTasks = useMemo(() => tasks.filter((t) => t.role_cible === 'traceur'), [tasks]);
 
@@ -146,11 +236,12 @@ export default function PlanDuJour() {
 
   const saveTask = useMutation({
     mutationFn: async (f: FormState) => {
-      const extras: Record<string, string> = {};
-      if (f.rendement) extras.rendement = f.rendement;
-      if (f.conso_estimee) extras.conso_estimee = f.conso_estimee;
-      if (f.remarques_trace) extras.remarques_trace = f.remarques_trace;
-      if (f.fichier_trace_url) extras.fichier_trace_url = f.fichier_trace_url;
+      // Préserver les champs saisis par le Modéliste (.plt, travail_modeliste) et le Traceur (conso_estimee, rendement, remarques_trace, fichier_trace_url)
+      const extras: Record<string, string> = { ...f.existing_extras };
+      if (f.commande_ref.trim()) extras.commande_ref = f.commande_ref.trim();
+      else delete extras.commande_ref;
+      if (f.of_numero.trim()) extras.of_numero = f.of_numero.trim();
+      else delete extras.of_numero;
       if (f.ref_trace_tache_id) extras.ref_trace_tache_id = f.ref_trace_tache_id;
       if (f.priorite_coupe) extras.priorite_coupe = f.priorite_coupe;
       if (f.nb_bundles) extras.nb_bundles = f.nb_bundles;
@@ -224,7 +315,7 @@ export default function PlanDuJour() {
       setShowForm(false);
       setShowTech(false);
       setShowExtra(false);
-      setForm(emptyForm(roleTab === 'all' ? 'traceur' : roleTab));
+      setForm(emptyForm(roleTab === 'all' ? 'modeliste' : roleTab));
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -341,29 +432,13 @@ export default function PlanDuJour() {
     toast(`Modèle « ${tpl.nom} » chargé`, 'info');
   }
 
-  async function handleTraceFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingTrace(true);
-    try {
-      const url = await uploadToTaskImages(file, 'traces');
-      setForm((f) => ({ ...f, fichier_trace_url: url }));
-      toast('Fichier de tracé joint', 'ok');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Erreur import fichier', 'err');
-    } finally {
-      setUploadingTrace(false);
-      e.target.value = '';
-    }
-  }
-
   const roleUsers = activeUsers.filter((u) => u.role === form.role_cible);
 
   return (
     <div className="flex flex-col gap-4">
       <PageTitle
         right={
-          <Btn onClick={() => { setForm(emptyForm(roleTab === 'all' ? 'traceur' : roleTab)); setShowForm((s) => !s); }}>
+          <Btn onClick={() => { setForm(emptyForm(roleTab === 'all' ? 'modeliste' : roleTab)); setShowForm((s) => !s); }}>
             {showForm ? 'Fermer' : '+ Tâche'}
           </Btn>
         }
@@ -388,7 +463,7 @@ export default function PlanDuJour() {
         </div>
       </div>
 
-      {/* Formulaire simplifié à 3 blocs (Essentiel visible, Détails & Options repliables) */}
+      {/* Formulaire */}
       {showForm && (
         <Card className="border-2 border-brand">
           <form
@@ -419,7 +494,7 @@ export default function PlanDuJour() {
             </div>
 
             {/* 1. L'essentiel */}
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
               {PRODUCTION_ROLES.map((r) => (
                 <button
                   key={r} type="button"
@@ -437,6 +512,46 @@ export default function PlanDuJour() {
               onChange={(e) => setForm({ ...form, titre: e.target.value })}
               required
             />
+
+            {/* Commande & OF production : saisie directe OU liste pop-up */}
+            <div className="grid gap-2 sm:grid-cols-2">
+              <ComboField
+                label="Commande (saisir ou choisir)"
+                placeholder="Ex: CMD-2026-001 ou choisir…"
+                value={form.commande_ref}
+                options={commandeOptions}
+                onChangeText={(txt) => {
+                  const match = commandes.find((c) => c.reference.toLowerCase() === txt.trim().toLowerCase());
+                  setForm((f) => ({ ...f, commande_ref: txt, commande_id: match?.id ?? '' }));
+                }}
+                onSelectOption={(opt) => {
+                  setForm((f) => ({ ...f, commande_id: opt.id, commande_ref: opt.label }));
+                }}
+              />
+              <ComboField
+                label="OF Production (saisir ou choisir)"
+                placeholder="Ex: OP-0001 ou choisir…"
+                value={form.of_numero}
+                options={ordreOptions}
+                onChangeText={(txt) => {
+                  const match = ordres.find((o) => o.numero.toLowerCase() === txt.trim().toLowerCase());
+                  setForm((f) => ({ ...f, of_numero: txt, ordre_id: match?.id ?? '' }));
+                }}
+                onSelectOption={(opt) => {
+                  const o = ordres.find((x) => x.id === opt.id);
+                  const linkedCmd = commandes.find((c) => c.id === o?.commande_id);
+                  setForm((f) => ({
+                    ...f,
+                    ordre_id: opt.id,
+                    of_numero: opt.label,
+                    commande_id: o?.commande_id ?? f.commande_id,
+                    commande_ref: linkedCmd?.reference ?? f.commande_ref,
+                    modele: o?.modeles?.nom || o?.modeles?.code || f.modele,
+                    quantite_prevue: o ? String(o.quantite) : f.quantite_prevue,
+                  }));
+                }}
+              />
+            </div>
 
             <div className="grid grid-cols-2 gap-2">
               <Select value={form.assigne_a} onChange={(e) => setForm({ ...form, assigne_a: e.target.value })}>
@@ -471,20 +586,18 @@ export default function PlanDuJour() {
 
             {showTech && (
               <div className="grid gap-2 rounded border border-gray-200 p-3 sm:grid-cols-2">
-                {form.role_cible === 'traceur' && (
+                {(form.role_cible === 'modeliste' || form.role_cible === 'traceur') && (
                   <>
                     <Input placeholder="Tissu (référence)" value={form.tissu_ref} onChange={(e) => setForm({ ...form, tissu_ref: e.target.value })} />
                     <Input placeholder="Couleur" value={form.tissu_couleur} onChange={(e) => setForm({ ...form, tissu_couleur: e.target.value })} />
                     <Input type="number" step="0.1" placeholder="Tissu dispo (m)" value={form.tissu_dispo_m} onChange={(e) => setForm({ ...form, tissu_dispo_m: e.target.value })} />
                     <Input type="number" step="0.5" placeholder="Laize (cm)" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} />
-                    <Input placeholder="Tailles (ex: M:40, L:50)" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} />
-                    <Input placeholder="Conso estimée (m)" value={form.conso_estimee} onChange={(e) => setForm({ ...form, conso_estimee: e.target.value })} />
-                    <Input placeholder="Rendement (ex: 85%)" value={form.rendement} onChange={(e) => setForm({ ...form, rendement: e.target.value })} />
-                    <Input placeholder="Remarques tracé" value={form.remarques_trace} onChange={(e) => setForm({ ...form, remarques_trace: e.target.value })} />
-                    <label className="flex min-h-[44px] cursor-pointer items-center justify-center rounded border border-dashed border-gray-400 bg-white px-3 text-xs font-semibold sm:col-span-2">
-                      <span>{uploadingTrace ? 'Envoi…' : form.fichier_trace_url ? '✔ Fichier tracé joint' : '📎 Joindre fichier tracé (PDF / image)'}</span>
-                      <input type="file" accept="application/pdf,image/*" className="hidden" disabled={uploadingTrace} onChange={handleTraceFile} />
-                    </label>
+                    <Input placeholder="Tailles (ex: M:40, L:50)" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="sm:col-span-2" />
+                    {form.role_cible === 'traceur' && (
+                      <p className="text-[11px] text-gray-500 sm:col-span-2">
+                        La quantité estimée, le rendement, les remarques de tracé et le fichier de tracé sont renseignés directement par le Traceur.
+                      </p>
+                    )}
                   </>
                 )}
 
@@ -532,38 +645,18 @@ export default function PlanDuJour() {
               </div>
             )}
 
-            {/* 3. Commande, instructions & photo (repliable) */}
+            {/* 3. Modèle, instructions & photo (repliable) */}
             <button
               type="button" onClick={() => setShowExtra((v) => !v)}
               className="flex min-h-[42px] items-center justify-between rounded bg-surface px-3 text-xs font-semibold text-ink"
             >
-              <span>{showExtra ? '▾' : '▸'} Commande, instructions & photo {form.images.length ? `(${form.images.length})` : ''}</span>
+              <span>{showExtra ? '▾' : '▸'} Modèle, échéance, instructions & photo {form.images.length ? `(${form.images.length})` : ''}</span>
               <span className="text-gray-400">optionnel</span>
             </button>
 
             {showExtra && (
               <div className="flex flex-col gap-2 rounded border border-gray-200 p-3">
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <Select value={form.commande_id} onChange={(e) => setForm({ ...form, commande_id: e.target.value })}>
-                    <option value="">Commande liée…</option>
-                    {commandes.map((c) => <option key={c.id} value={c.id}>{c.reference}</option>)}
-                  </Select>
-                  <Select
-                    value={form.ordre_id}
-                    onChange={(e) => {
-                      const o = ordres.find((x) => x.id === e.target.value);
-                      setForm((f) => ({
-                        ...f,
-                        ordre_id: e.target.value,
-                        commande_id: o?.commande_id ?? f.commande_id,
-                        modele: o?.modeles?.nom || o?.modeles?.code || f.modele,
-                        quantite_prevue: o ? String(o.quantite) : f.quantite_prevue,
-                      }));
-                    }}
-                  >
-                    <option value="">Ordre de production…</option>
-                    {ordres.map((o) => <option key={o.id} value={o.id}>{o.numero} ({o.quantite} pcs)</option>)}
-                  </Select>
                   <Input placeholder="Modèle" value={form.modele} onChange={(e) => setForm({ ...form, modele: e.target.value })} />
                   <Input type="datetime-local" value={form.echeance} onChange={(e) => setForm({ ...form, echeance: e.target.value })} />
                 </div>
@@ -634,6 +727,9 @@ export default function PlanDuJour() {
           {filtered.map((t, idx) => {
             const open = expandedId === t.id;
             const d = t.tache_details;
+            const ex = d?.extras ?? {};
+            const cmdRef = ex.commande_ref || t.commandes?.reference || '';
+            const ofNum = ex.of_numero || t.ordres_production?.numero || '';
             return (
               <div
                 key={t.id}
@@ -660,6 +756,8 @@ export default function PlanDuJour() {
                     <div className="truncate text-xs text-gray-500">
                       {ROLE_LABELS[t.role_cible]} · {t.assigne?.full_name ?? 'À prendre'}
                       {d?.quantite_prevue ? ` · ${d.quantite_prevue} pcs` : ''}
+                      {cmdRef ? ` · ${cmdRef}` : ''}
+                      {ofNum ? ` · ${ofNum}` : ''}
                     </div>
                   </div>
                   <span className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-semibold ${STATUT_JOUR_CLASSES[t.statut]}`}>
@@ -671,12 +769,37 @@ export default function PlanDuJour() {
                   <div className="flex flex-col gap-2.5 border-t border-gray-100 bg-surface/60 px-3 py-3 text-xs">
                     {t.origine_note && <div className="font-medium text-blue-700">⚡ {t.origine_note}</div>}
                     {t.instructions && <div className="text-gray-700">{t.instructions}</div>}
-                    {d && (d.tissu_ref || d.laize_cm || d.nb_plis || d.fournisseur) && (
+                    {d && (d.tissu_ref || d.laize_cm || d.nb_plis || d.fournisseur || ex.conso_estimee || ex.rendement) && (
                       <div className="flex flex-wrap gap-2 text-gray-600">
                         {d.tissu_ref && <span>Tissu : <strong>{d.tissu_ref} {d.tissu_couleur}</strong></span>}
                         {d.laize_cm != null && <span>Laize : <strong>{d.laize_cm} cm</strong></span>}
                         {d.nb_plis != null && <span>Plis : <strong>{d.nb_plis}</strong></span>}
                         {d.fournisseur && <span>Fourn. : <strong>{d.fournisseur}</strong></span>}
+                        {ex.conso_estimee && <span>Qté estimée : <strong>{ex.conso_estimee} m</strong></span>}
+                        {ex.rendement && <span>Rendement : <strong>{ex.rendement}</strong></span>}
+                      </div>
+                    )}
+                    {(ex.modeliste_nom || ex.travail_modeliste) && (
+                      <div className="text-gray-700">
+                        <strong>Modéliste{ex.modeliste_nom ? ` (${ex.modeliste_nom})` : ''} :</strong>{' '}
+                        {ex.travail_modeliste || 'Travail enregistré'}
+                      </div>
+                    )}
+                    {ex.remarques_trace && (
+                      <div className="text-gray-700"><strong>Remarques tracé :</strong> {ex.remarques_trace}</div>
+                    )}
+                    {(ex.fichier_plt_url || ex.fichier_trace_url) && (
+                      <div className="flex flex-wrap gap-3">
+                        {ex.fichier_plt_url && (
+                          <a href={ex.fichier_plt_url} target="_blank" rel="noreferrer" download={ex.fichier_plt_nom || undefined} className="font-semibold text-blue-700 underline">
+                            📎 {ex.fichier_plt_nom || 'Fichier .plt (Modéliste)'}
+                          </a>
+                        )}
+                        {ex.fichier_trace_url && (
+                          <a href={ex.fichier_trace_url} target="_blank" rel="noreferrer" download={ex.fichier_trace_nom || undefined} className="font-semibold text-brand underline">
+                            📎 {ex.fichier_trace_nom || 'Fichier tracé (Traceur)'}
+                          </a>
+                        )}
                       </div>
                     )}
                     {!!t.task_images?.length && (

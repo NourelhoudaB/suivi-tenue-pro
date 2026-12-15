@@ -84,6 +84,22 @@ export default function Home() {
         <p className="text-xs text-gray-500">Suivi de commande et de production · Tenue Pro</p>
       </div>
 
+      {r === 'modeliste' && (
+        <>
+          <Link
+            to="/etape/modeliste"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Fiche Modéliste</div>
+              <div className="text-xs text-white/85">Fiches, fichiers .plt vers Traceur et historique</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Liste rapide et comptes rendus" />
+        </>
+      )}
+
       {r === 'traceur' && (
         <>
           <Link
@@ -193,9 +209,21 @@ export default function Home() {
 
       {r === 'commercial' && (
         <>
+          <Link
+            to="/nouvelle-commande"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">+ Nouvelle commande personnalisée</div>
+              <div className="text-xs text-white/85">Client, tailles, impression/broderie, logo et photo</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+
           <Section title="Expédition & Besoins">
             <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes restantes en temps réel" badge={toShip.data} />
             <RowLink to="/besoin" icon={<IconCalc />} title="Calcul besoin matière" sub="Consulter les besoins d'une commande" />
+            <RowLink to="/reclamations" icon={<IconReport />} title="Réclamations sous-traitant" sub="Consulter ou signaler une pièce manquante" />
             <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Importer le sheet commercial" />
           </Section>
         </>

@@ -11,11 +11,14 @@ import { FicheCommandeCard, type FicheHeaderData } from '../components/FicheTenu
 import { uploadToTaskImages } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
-function FicheTraceurCard({ task, userId }: { task: TacheJour; userId: string }) {
+function FicheTraceurCard({ task, userId, isTraceur }: { task: TacheJour; userId: string; isTraceur: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const d = task.tache_details;
   const ex = d?.extras ?? {};
+
+  const commandeRef = ex.commande_ref || task.commandes?.reference || '';
+  const ofNumero = ex.of_numero || task.ordres_production?.numero || '';
 
   const [header, setHeader] = useState<FicheHeaderData>({
     client: ex.client_nom || task.commandes?.clients?.nom || 'Stock',
@@ -35,10 +38,12 @@ function FicheTraceurCard({ task, userId }: { task: TacheJour; userId: string })
   const [conso, setConso] = useState(ex.conso_estimee ?? '');
   const [rendement, setRendement] = useState(ex.rendement ?? '');
   const [fichierUrl, setFichierUrl] = useState(ex.fichier_trace_url ?? '');
+  const [fichierNom, setFichierNom] = useState(ex.fichier_trace_nom ?? '');
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const isDone = task.statut === 'termine';
+  const traceurReadOnly = isDone || !isTraceur;
 
   async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
     setSaving(true);
@@ -50,11 +55,16 @@ function FicheTraceurCard({ task, userId }: { task: TacheJour; userId: string })
         nt_ref: header.nt_ref,
         date_entree: header.date_entree,
         date_sortie: nextStatut === 'termine' ? (header.date_sortie || todayDateStr()) : header.date_sortie,
-        rque: header.rque,
-        remarques_trace: header.rque,
-        conso_estimee: conso,
-        rendement,
-        fichier_trace_url: fichierUrl,
+        ...(isTraceur
+          ? {
+              rque: header.rque,
+              remarques_trace: header.rque,
+              conso_estimee: conso,
+              rendement,
+              fichier_trace_url: fichierUrl,
+              fichier_trace_nom: fichierNom,
+            }
+          : {}),
       };
       if (navigator.onLine) {
         const { error } = await supabase.from('tache_details').upsert({
@@ -80,7 +90,9 @@ function FicheTraceurCard({ task, userId }: { task: TacheJour; userId: string })
       toast(
         nextStatut === 'termine'
           ? 'Tracé terminé → Fiche Matelassage créée automatiquement ✔'
-          : 'Fiche Traceur enregistrée',
+          : nextStatut === 'en_cours'
+            ? 'Tracé démarré ▶'
+            : 'Fiche Traceur enregistrée',
         'ok',
       );
     } catch (e) {
@@ -97,7 +109,8 @@ function FicheTraceurCard({ task, userId }: { task: TacheJour; userId: string })
     try {
       const url = await uploadToTaskImages(file, 'traces');
       setFichierUrl(url);
-      toast('Fichier de tracé joint', 'ok');
+      setFichierNom(file.name);
+      toast(`Fichier de tracé ${file.name} joint ✔`, 'ok');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Erreur upload', 'err');
     } finally {
@@ -108,12 +121,42 @@ function FicheTraceurCard({ task, userId }: { task: TacheJour; userId: string })
 
   return (
     <Card className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
-        <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
+          <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+            {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
+            {ofNumero && <span className="rounded bg-surface px-2 py-0.5 text-brand">OF : {ofNumero}</span>}
+            {task.origine === 'automatique' && task.origine_note && (
+              <span className="text-blue-700">⚡ {task.origine_note}</span>
+            )}
+          </div>
+        </div>
+        <span className={`shrink-0 rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
           {STATUT_JOUR_LABELS[task.statut]}
         </span>
       </div>
+
+      {/* Fichier .plt & travail transmis directement par le Modéliste */}
+      {(ex.fichier_plt_url || ex.travail_modeliste || ex.modeliste_nom) && (
+        <div className="flex flex-col gap-1.5 rounded border border-blue-200 bg-blue-50/70 p-3 text-xs">
+          <div className="font-bold text-blue-900">
+            📐 Reçu du Modéliste{ex.modeliste_nom ? ` : ${ex.modeliste_nom}` : ''}
+          </div>
+          {ex.travail_modeliste && <p className="text-ink">{ex.travail_modeliste}</p>}
+          {ex.fichier_plt_url && (
+            <a
+              href={ex.fichier_plt_url}
+              target="_blank"
+              rel="noreferrer"
+              download={ex.fichier_plt_nom || undefined}
+              className="w-fit rounded border border-blue-300 bg-white px-2.5 py-1 font-semibold text-blue-800 hover:border-brand hover:text-brand"
+            >
+              ⬇ Télécharger {ex.fichier_plt_nom || 'fichier .plt'}
+            </a>
+          )}
+        </div>
+      )}
 
       {/* Bloc Commande | Quantité | Photo (identique aux fiches Tenue Pro) */}
       <FicheCommandeCard
@@ -149,31 +192,33 @@ function FicheTraceurCard({ task, userId }: { task: TacheJour; userId: string })
           <Input disabled={isDone} type="number" step="0.1" value={tissuDispo} onChange={(e) => setTissuDispo(e.target.value)} placeholder="m" className="mt-0.5 !min-h-[40px] w-full text-xs" />
         </div>
         <div>
-          <label className="text-[10px] font-bold text-brand">Conso / Rendement</label>
+          <label className="text-[10px] font-bold text-brand">Qté estimée (m) / Rendement (%)</label>
           <div className="mt-0.5 flex gap-1">
-            <Input disabled={isDone} value={conso} onChange={(e) => setConso(e.target.value)} placeholder="m" className="!min-h-[40px] w-1/2 text-xs" />
-            <Input disabled={isDone} value={rendement} onChange={(e) => setRendement(e.target.value)} placeholder="%" className="!min-h-[40px] w-1/2 text-xs" />
+            <Input disabled={traceurReadOnly} value={conso} onChange={(e) => setConso(e.target.value)} placeholder="m" className="!min-h-[40px] w-1/2 text-xs" />
+            <Input disabled={traceurReadOnly} value={rendement} onChange={(e) => setRendement(e.target.value)} placeholder="%" className="!min-h-[40px] w-1/2 text-xs" />
           </div>
         </div>
         <div className="col-span-2 sm:col-span-3">
-          <label className="text-[10px] font-bold text-brand">Rque (Remarques de tracé)</label>
-          <Input disabled={isDone} value={header.rque} onChange={(e) => setHeader({ ...header, rque: e.target.value })} placeholder="Remarques pour le matelassage…" className="mt-0.5 !min-h-[40px] w-full text-xs" />
+          <label className="text-[10px] font-bold text-brand">
+            Rque (Remarques de tracé){!isTraceur && <span className="ml-1 font-normal text-gray-500">(saisie réservée au Traceur)</span>}
+          </label>
+          <Input disabled={traceurReadOnly} value={header.rque} onChange={(e) => setHeader({ ...header, rque: e.target.value })} placeholder="Remarques pour le matelassage…" className="mt-0.5 !min-h-[40px] w-full text-xs" />
         </div>
       </div>
 
-      {/* Fichier de tracé (PDF / image) */}
+      {/* Fichier de tracé (joint par le Traceur uniquement) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {fichierUrl ? (
-          <a href={fichierUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-brand underline">
-            📎 Ouvrir le fichier de tracé
+          <a href={fichierUrl} target="_blank" rel="noreferrer" download={fichierNom || undefined} className="text-xs font-semibold text-brand underline">
+            📎 {fichierNom || 'Ouvrir le fichier de tracé'}
           </a>
         ) : (
           <span className="text-xs text-gray-400">Aucun fichier de tracé joint</span>
         )}
-        {!isDone && (
+        {!traceurReadOnly && (
           <label className="cursor-pointer rounded border border-dashed border-gray-400 px-3 py-2 text-xs font-semibold text-ink hover:border-brand">
-            {uploading ? 'Envoi…' : fichierUrl ? 'Remplacer PDF/Image' : '📎 Joindre tracé (PDF/Image)'}
-            <input type="file" accept="application/pdf,image/*" className="hidden" disabled={uploading} onChange={handleTraceUpload} />
+            {uploading ? 'Envoi…' : fichierUrl ? 'Remplacer fichier tracé' : '📎 Joindre fichier de tracé (.plt / PDF / Image)'}
+            <input type="file" accept=".plt,.PLT,application/pdf,image/*" className="hidden" disabled={uploading} onChange={handleTraceUpload} />
           </label>
         )}
       </div>
@@ -198,10 +243,11 @@ function FicheTraceurCard({ task, userId }: { task: TacheJour; userId: string })
 }
 
 export default function Traceur() {
-  const { session } = useAuth();
+  const { session, hasRole } = useAuth();
   const [date, setDate] = useState(() => todayDateStr());
   const { data: tasks = [], isLoading } = useTachesJour(date);
   const traceurTasks = tasks.filter((t) => t.role_cible === 'traceur');
+  const isTraceur = hasRole('traceur');
 
   return (
     <div className="flex flex-col gap-4">
@@ -214,7 +260,9 @@ export default function Traceur() {
       ) : !traceurTasks.length ? (
         <Empty text="Aucune fiche de tracé prévue pour cette date." />
       ) : (
-        traceurTasks.map((t) => <FicheTraceurCard key={t.id} task={t} userId={session?.user.id ?? ''} />)
+        traceurTasks.map((t) => (
+          <FicheTraceurCard key={t.id} task={t} userId={session?.user.id ?? ''} isTraceur={isTraceur} />
+        ))
       )}
     </div>
   );
