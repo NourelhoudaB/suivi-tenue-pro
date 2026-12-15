@@ -130,7 +130,9 @@ export default function Home() {
           </Link>
 
           <Section title="Mon poste & mes tâches">
-            <RowLink to={`/etape/${r}`} icon={<IconLayers />} title={`Ouvrir mon poste · ${STAGE_LABELS[r as Etape]}`} sub="Voir et traiter les ordres de production assignés" />
+            {r !== 'etiquetage' && (
+              <RowLink to={`/etape/${r}`} icon={<IconLayers />} title={`Ouvrir mon poste · ${STAGE_LABELS[r as Etape]}`} sub="Voir et traiter les ordres de production assignés" />
+            )}
             <Counters />
             <RowLink to="/taches" icon={<IconCheck />} title="Liste de mes tâches" sub="Historique et ordres en cours" />
             {r === 'etiquetage' && (

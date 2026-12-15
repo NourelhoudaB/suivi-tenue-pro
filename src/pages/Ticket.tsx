@@ -35,7 +35,7 @@ export default function Ticket() {
   return (
     <div>
       <div className="no-print mb-4 flex gap-2">
-        <Link to="/etape/etiquetage" className="flex min-h-[48px] items-center rounded border px-4">← Retour</Link>
+        <Link to="/ordres" className="flex min-h-[48px] items-center rounded border px-4">← Retour</Link>
         <Btn onClick={() => window.print()}>🖨 Imprimer ({bundles.length})</Btn>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 print:grid-cols-2">
