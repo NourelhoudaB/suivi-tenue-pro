@@ -309,7 +309,7 @@ function SemiFiniTaskCard({ task, userId }: { task: TacheJour; userId: string })
   );
 }
 
-export default function SemiFini() {
+export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
   const { session } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
@@ -415,17 +415,27 @@ export default function SemiFini() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle
-        right={
-          tab === 'stock' ? (
-            <Btn onClick={() => setShowAdd((v) => !v)} className="!min-h-[42px] text-xs">
-              {showAdd ? 'Fermer' : '+ Article'}
+      {!embedded ? (
+        <PageTitle
+          right={
+            tab === 'stock' ? (
+              <Btn onClick={() => setShowAdd((v) => !v)} className="!min-h-[42px] text-xs">
+                {showAdd ? 'Fermer' : '+ Article'}
+              </Btn>
+            ) : undefined
+          }
+        >
+          Semi-fini
+        </PageTitle>
+      ) : (
+        tab === 'stock' && (
+          <div className="flex justify-end">
+            <Btn onClick={() => setShowAdd((v) => !v)} className="!min-h-[40px] text-xs">
+              {showAdd ? 'Fermer' : '+ Article stock semi-fini'}
             </Btn>
-          ) : undefined
-        }
-      >
-        Semi-fini
-      </PageTitle>
+          </div>
+        )
+      )}
 
       <Seg
         value={tab}
@@ -586,4 +596,8 @@ export default function SemiFini() {
       )}
     </div>
   );
+}
+
+export default function SemiFini() {
+  return <SemiFiniPanel />;
 }

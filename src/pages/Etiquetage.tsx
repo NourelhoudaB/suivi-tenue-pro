@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
@@ -7,9 +7,10 @@ import { todayDateStr, useTachesJour } from '../lib/planJour';
 import { DESTINATIONS_ETIQUETAGE, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
 import type { TacheJour } from '../lib/types';
-import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
+import { Btn, Card, Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
 import { FicheCommandeCard } from '../components/FicheTenuePro';
 import { parseCoupeLignes } from './Coupe';
+import { SemiFiniPanel } from './SemiFini';
 import { useToast } from '../components/Toast';
 
 function FicheEtiquetageCard({ task, userId }: { task: TacheJour; userId: string }) {
@@ -236,22 +237,51 @@ function FicheEtiquetageCard({ task, userId }: { task: TacheJour; userId: string
 
 export default function Etiquetage() {
   const { session } = useAuth();
+  const [tab, setTab] = useState<'fiches' | 'semi_fini'>('fiches');
   const [date, setDate] = useState(() => todayDateStr());
   const { data: tasks = [], isLoading } = useTachesJour(date);
   const etiqTasks = tasks.filter((t) => t.role_cible === 'etiquetage');
 
+  const { data: sfCount = 0 } = useQuery({
+    queryKey: ['semi_fini_stock', 'count'],
+    queryFn: async () => {
+      const { count, error } = await supabase.from('semi_fini_stock').select('id', { count: 'exact', head: true });
+      if (error) return 0;
+      return count ?? 0;
+    },
+  });
+
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle right={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />}>
-        Étiquetage
+      <PageTitle
+        right={
+          tab === 'fiches' ? (
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />
+          ) : undefined
+        }
+      >
+        Étiquetage & Semi-fini
       </PageTitle>
 
-      {isLoading ? (
-        <Spinner />
-      ) : !etiqTasks.length ? (
-        <Empty text="Aucune fiche Étiquetage prévue pour cette date." />
+      <Seg
+        value={tab}
+        onChange={setTab}
+        options={[
+          { v: 'fiches', label: `Fiches Étiquetage (${etiqTasks.length})` },
+          { v: 'semi_fini', label: `Stock Semi-fini (${sfCount})` },
+        ]}
+      />
+
+      {tab === 'fiches' ? (
+        isLoading ? (
+          <Spinner />
+        ) : !etiqTasks.length ? (
+          <Empty text="Aucune fiche Étiquetage prévue pour cette date." />
+        ) : (
+          etiqTasks.map((t) => <FicheEtiquetageCard key={t.id} task={t} userId={session?.user.id ?? ''} />)
+        )
       ) : (
-        etiqTasks.map((t) => <FicheEtiquetageCard key={t.id} task={t} userId={session?.user.id ?? ''} />)
+        <SemiFiniPanel embedded />
       )}
     </div>
   );

@@ -162,6 +162,12 @@ export default function Home() {
 
           <Section title="Suivi & retours">
             <RowLink
+              to="/nouvelle-commande"
+              icon={<IconLayers />}
+              title="Commandes personnalisées"
+              sub="Liste des commandes par commercial et saisie multi-articles"
+            />
+            <RowLink
               to="/bilan"
               icon={<IconReport />}
               title="Comptes rendus"

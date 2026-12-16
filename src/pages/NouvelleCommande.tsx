@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { todayDateStr } from '../lib/planJour';
-import { Btn, Card, Input, PageTitle, Seg } from '../components/ui';
+import { formatDate } from '../lib/format';
+import { Btn, Card, Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
 import ImagePicker, { type PickedImage } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
@@ -10,6 +11,7 @@ type TypeMarquage = 'Impression' | 'Broderie' | 'Impression + Broderie' | 'Sans 
 
 const TAILLES_RAPIDES = ['S', 'M', 'L', 'XL', '2XL', '3XL', 'T1', 'T2', 'T3', 'Standard'];
 const EMPLACEMENTS = ['Cœur / Poitrine', 'Dos', 'Manche G', 'Manche D', 'Col', 'Poche'];
+const LAST_COMMERCIAL_KEY = 'stp_last_commercial_nom';
 
 interface OrderLineDraft {
   taille: string;
@@ -17,32 +19,97 @@ interface OrderLineDraft {
   quantite: number;
 }
 
+interface ArticleDraft {
+  key: string;
+  modeleNom: string;
+  taille: string;
+  couleur: string;
+  qte: number;
+  lines: OrderLineDraft[];
+  marquage: TypeMarquage;
+  emplacements: string[];
+  texteLogo: string;
+  dimensionsLogo: string;
+  notesPerso: string;
+  images: PickedImage[];
+}
+
+function createEmptyArticle(): ArticleDraft {
+  return {
+    key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    modeleNom: '',
+    taille: 'M',
+    couleur: 'Noir',
+    qte: 5,
+    lines: [],
+    marquage: 'Impression',
+    emplacements: ['Cœur / Poitrine'],
+    texteLogo: '',
+    dimensionsLogo: '',
+    notesPerso: '',
+    images: [],
+  };
+}
+
+function getArticleLines(a: ArticleDraft): OrderLineDraft[] {
+  if (a.lines.length > 0) return a.lines;
+  return [{ taille: a.taille.trim() || 'U', couleur: a.couleur.trim() || 'Standard', quantite: Math.max(1, a.qte) }];
+}
+
+function getArticleTotal(a: ArticleDraft): number {
+  return a.lines.length > 0 ? a.lines.reduce((s, l) => s + l.quantite, 0) : Math.max(1, a.qte);
+}
+
+function buildArticleResume(a: ArticleDraft): string {
+  return [
+    a.marquage,
+    a.marquage !== 'Sans marquage' && a.emplacements.length ? `Emplacement : ${a.emplacements.join(', ')}` : '',
+    a.texteLogo.trim() ? `Texte/Logo : ${a.texteLogo.trim()}` : '',
+    a.dimensionsLogo.trim() ? `Dim : ${a.dimensionsLogo.trim()}` : '',
+    a.notesPerso.trim() ? a.notesPerso.trim() : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+interface CommandeRow {
+  id: string;
+  reference: string;
+  date_commande: string;
+  date_livraison: string | null;
+  statut: string;
+  notes: string | null;
+  commercial_nom: string | null;
+  created_at: string;
+  clients?: { nom: string; telephone: string | null };
+  commande_lignes?: {
+    id: string;
+    taille: string;
+    couleur: string;
+    quantite: number;
+    modeles?: { nom: string };
+  }[];
+}
+
 export default function NouvelleCommande() {
   const qc = useQueryClient();
   const toast = useToast();
+  const [tab, setTab] = useState<'form' | 'liste'>('form');
 
-  // 1. Client & délai
+  // 1. Client, Commercial & délai
   const [clientNom, setClientNom] = useState('');
   const [clientTel, setClientTel] = useState('');
+  const [commercialNom, setCommercialNom] = useState(() => localStorage.getItem(LAST_COMMERCIAL_KEY) ?? '');
   const [dateLivraison, setDateLivraison] = useState('');
   const [noteUrgence, setNoteUrgence] = useState('');
   const [ofNumero, setOfNumero] = useState('');
-  const [destRole, setDestRole] = useState<'modeliste' | 'traceur'>('modeliste');
 
-  // 2. Article & lignes quantités
-  const [modeleNom, setModeleNom] = useState('');
-  const [taille, setTaille] = useState('M');
-  const [couleur, setCouleur] = useState('Noir');
-  const [qte, setQte] = useState(5);
-  const [lines, setLines] = useState<OrderLineDraft[]>([]);
+  // 2. Articles multiples (chacun avec ses propres tailles/couleurs/personnalisation/photos)
+  const [articles, setArticles] = useState<ArticleDraft[]>(() => [createEmptyArticle()]);
 
-  // 3. Personnalisation spécifique
-  const [marquage, setMarquage] = useState<TypeMarquage>('Impression');
-  const [emplacements, setEmplacements] = useState<string[]>(['Cœur / Poitrine']);
-  const [texteLogo, setTexteLogo] = useState('');
-  const [dimensionsLogo, setDimensionsLogo] = useState('');
-  const [notesPerso, setNotesPerso] = useState('');
-  const [images, setImages] = useState<PickedImage[]>([]);
+  // Filtres onglet Liste
+  const [search, setSearch] = useState('');
+  const [commercialFilter, setCommercialFilter] = useState<string>('all');
 
   const { data: clients = [] } = useQuery({
     queryKey: ['clients', 'list'],
@@ -52,41 +119,84 @@ export default function NouvelleCommande() {
     },
   });
 
-  const { data: recentOrders = [] } = useQuery({
-    queryKey: ['commandes', 'recentes'],
+  const { data: orders = [], isLoading: loadingOrders } = useQuery({
+    queryKey: ['commandes', 'personnalisees'],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_livraison, notes, clients(nom), commande_lignes(taille, couleur, quantite, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, created_at, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, modeles(nom))')
         .order('created_at', { ascending: false })
-        .limit(8);
-      return (data ?? []) as unknown as {
-        id: string;
-        reference: string;
-        date_livraison: string | null;
-        notes: string | null;
-        clients?: { nom: string };
-        commande_lignes?: { taille: string; couleur: string; quantite: number; modeles?: { nom: string } }[];
-      }[];
+        .limit(100);
+      if (error) throw error;
+      return (data ?? []) as unknown as CommandeRow[];
     },
   });
 
-  function toggleEmplacement(emp: string) {
-    setEmplacements((prev) => (prev.includes(emp) ? prev.filter((x) => x !== emp) : [...prev, emp]));
+  const commerciauxList = useMemo(() => {
+    const set = new Set<string>();
+    for (const o of orders) {
+      const name = (o.commercial_nom ?? '').trim();
+      if (name) set.add(name);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [orders]);
+
+  const filteredOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return orders.filter((o) => {
+      const comm = (o.commercial_nom ?? '').trim();
+      if (commercialFilter !== 'all' && comm.toLowerCase() !== commercialFilter.toLowerCase()) return false;
+      if (!q) return true;
+      const articlesTxt = (o.commande_lignes ?? []).map((l) => `${l.modeles?.nom ?? ''} ${l.taille} ${l.couleur}`).join(' ');
+      return `${o.reference} ${o.clients?.nom ?? ''} ${comm} ${o.notes ?? ''} ${articlesTxt}`.toLowerCase().includes(q);
+    });
+  }, [orders, search, commercialFilter]);
+
+  function updateArticle(idx: number, patch: Partial<ArticleDraft>) {
+    setArticles((prev) => prev.map((a, i) => (i === idx ? { ...a, ...patch } : a)));
   }
 
-  function addLine() {
-    if (!taille.trim()) return;
-    setLines((prev) => [...prev, { taille: taille.trim(), couleur: couleur.trim() || 'Standard', quantite: Math.max(1, qte) }]);
+  function toggleArticleEmplacement(idx: number, emp: string) {
+    setArticles((prev) =>
+      prev.map((a, i) => {
+        if (i !== idx) return a;
+        const exists = a.emplacements.includes(emp);
+        return { ...a, emplacements: exists ? a.emplacements.filter((x) => x !== emp) : [...a.emplacements, emp] };
+      }),
+    );
+  }
+
+  function addArticleLine(idx: number) {
+    setArticles((prev) =>
+      prev.map((a, i) => {
+        if (i !== idx || !a.taille.trim()) return a;
+        return {
+          ...a,
+          lines: [...a.lines, { taille: a.taille.trim(), couleur: a.couleur.trim() || 'Standard', quantite: Math.max(1, a.qte) }],
+        };
+      }),
+    );
+  }
+
+  function removeArticleLine(idx: number, lineIdx: number) {
+    setArticles((prev) =>
+      prev.map((a, i) => (i === idx ? { ...a, lines: a.lines.filter((_, li) => li !== lineIdx) } : a)),
+    );
   }
 
   const submit = useMutation({
     mutationFn: async () => {
       if (!clientNom.trim()) throw new Error('Indiquez le nom du client');
-      if (!modeleNom.trim()) throw new Error('Indiquez le modèle / article');
-      const finalLines = lines.length
-        ? lines
-        : [{ taille: taille.trim() || 'U', couleur: couleur.trim() || 'Standard', quantite: Math.max(1, qte) }];
+      if (!commercialNom.trim()) throw new Error('Indiquez le nom du commercial');
+      if (articles.length === 0) throw new Error('Ajoutez au moins un article');
+      for (let i = 0; i < articles.length; i++) {
+        if (!articles[i].modeleNom.trim()) {
+          throw new Error(`Indiquez le modèle / article pour l'article #${i + 1}`);
+        }
+      }
+
+      const commName = commercialNom.trim();
+      localStorage.setItem(LAST_COMMERCIAL_KEY, commName);
 
       // 1. Client (existant ou nouveau)
       let clientId = clients.find((c) => c.nom.toLowerCase() === clientNom.trim().toLowerCase())?.id;
@@ -102,45 +212,18 @@ export default function NouvelleCommande() {
         await supabase.from('clients').update({ telephone: clientTel.trim() }).eq('id', clientId);
       }
 
-      // 2. Modèle (existant ou nouveau)
-      const code = modeleNom
-        .trim()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-        .slice(0, 24) || 'MOD';
-
-      let modeleId: string;
-      const { data: existingMod } = await supabase.from('modeles').select('id').eq('code', code).maybeSingle();
-      if (existingMod?.id) {
-        modeleId = existingMod.id;
-      } else {
-        const { data: mIns, error: mErr } = await supabase
-          .from('modeles')
-          .insert({ code, nom: modeleNom.trim() })
-          .select('id')
-          .single();
-        if (mErr) throw mErr;
-        modeleId = mIns.id;
-      }
-
-      // 3. Résumé personnalisation
-      const persoParts = [
-        marquage,
-        marquage !== 'Sans marquage' && emplacements.length ? `Emplacement : ${emplacements.join(', ')}` : '',
-        texteLogo.trim() ? `Texte/Logo : ${texteLogo.trim()}` : '',
-        dimensionsLogo.trim() ? `Dim : ${dimensionsLogo.trim()}` : '',
-        notesPerso.trim() ? notesPerso.trim() : '',
-        noteUrgence.trim() ? `Urgence : ${noteUrgence.trim()}` : '',
-      ].filter(Boolean);
-      const resumePerso = persoParts.join(' · ');
+      // 2. Résumé global de la commande (regroupant tous les articles et leurs détails)
+      const orderNotesParts = articles.map((a) => {
+        const r = buildArticleResume(a);
+        return `${a.modeleNom.trim()}${r ? ` (${r})` : ''}`;
+      });
+      if (noteUrgence.trim()) orderNotesParts.push(`Urgence : ${noteUrgence.trim()}`);
+      const orderNotes = orderNotesParts.join(' | ');
 
       const today = todayDateStr();
       const ref = `CMD-${today.replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
 
-      // 4. Créer la commande + lignes
+      // 3. Créer la commande
       const { data: cmd, error: cmdErr } = await supabase
         .from('commandes')
         .insert({
@@ -149,266 +232,500 @@ export default function NouvelleCommande() {
           date_commande: today,
           date_livraison: dateLivraison || null,
           statut: 'a_faire',
-          notes: resumePerso,
+          notes: orderNotes,
+          commercial_nom: commName,
         })
         .select('id')
         .single();
       if (cmdErr) throw cmdErr;
 
-      const { error: lErr } = await supabase.from('commande_lignes').insert(
-        finalLines.map((l) => ({
-          commande_id: cmd.id,
-          modele_id: modeleId,
-          taille: l.taille,
-          couleur: l.couleur,
-          quantite: l.quantite,
-        })),
-      );
-      if (lErr) throw lErr;
+      // 4. Pour chaque article : modèle + lignes commande + tâche production + détails + photos
+      for (const a of articles) {
+        const nomArticle = a.modeleNom.trim();
+        const finalLines = getArticleLines(a);
+        const code =
+          nomArticle
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, '-')
+            .replace(/^-|-$/g, '')
+            .slice(0, 24) || 'MOD';
 
-      // 5. Créer la fiche initiale (Modéliste ou Traceur)
-      const totalQte = finalLines.reduce((s, l) => s + l.quantite, 0);
-      const couleurs = [...new Set(finalLines.map((l) => l.couleur))].join(' / ');
-      const { data: tache, error: tErr } = await supabase
-        .from('taches_jour')
-        .insert({
-          date: today,
-          role_cible: destRole,
-          commande_id: cmd.id,
-          modele: modeleNom.trim(),
-          titre: `${modeleNom.trim()} – ${clientNom.trim()}`,
-          instructions: resumePerso,
-          priorite: noteUrgence.trim() ? 'haute' : 'normale',
-          statut: 'a_faire',
-          origine: 'manuelle',
-          type_travail: 'fabrication',
-        })
-        .select('id')
-        .single();
-      if (tErr) throw tErr;
+        let modeleId: string;
+        const { data: existingMod } = await supabase.from('modeles').select('id').eq('code', code).maybeSingle();
+        if (existingMod?.id) {
+          modeleId = existingMod.id;
+        } else {
+          const { data: mIns, error: mErr } = await supabase
+            .from('modeles')
+            .insert({ code, nom: nomArticle })
+            .select('id')
+            .single();
+          if (mErr) throw mErr;
+          modeleId = mIns.id;
+        }
 
-      if (tache?.id) {
-        const { error: detErr } = await supabase.from('tache_details').insert({
-          tache_id: tache.id,
-          tissu_couleur: couleurs,
-          tailles: finalLines.map((l) => ({ taille: `${l.taille} (${l.couleur})`, quantite: l.quantite })),
-          quantite_prevue: totalQte,
-          extras: {
-            client_nom: clientNom.trim(),
-            client_tel: clientTel.trim(),
-            commande_ref: ref,
-            ...(ofNumero.trim() ? { of_numero: ofNumero.trim() } : {}),
-            type_marquage: marquage,
-            emplacements: emplacements.join(', '),
-            texte_logo: texteLogo.trim(),
-            dimensions_logo: dimensionsLogo.trim(),
-            date_max: noteUrgence.trim() || (dateLivraison ? `Livraison ${dateLivraison.split('-').reverse().join('/')}` : ''),
-            rque: notesPerso.trim(),
-          },
-        });
-        if (detErr) throw detErr;
-        if (images.length) {
-          const { error: imgErr } = await supabase.from('task_images').insert(
-            images.map((im) => ({
-              tache_id: tache.id,
-              commande_id: cmd.id,
-              source: im.source,
-              url: im.url,
-              titre: im.titre,
-              produit_url: im.produit_url ?? null,
-            })),
-          );
-          if (imgErr) throw imgErr;
+        const { error: lErr } = await supabase.from('commande_lignes').insert(
+          finalLines.map((l) => ({
+            commande_id: cmd.id,
+            modele_id: modeleId,
+            taille: l.taille,
+            couleur: l.couleur,
+            quantite: l.quantite,
+          })),
+        );
+        if (lErr) throw lErr;
+
+        const articleResume = [buildArticleResume(a), noteUrgence.trim() ? `Urgence : ${noteUrgence.trim()}` : '']
+          .filter(Boolean)
+          .join(' · ');
+        const totalQte = finalLines.reduce((s, l) => s + l.quantite, 0);
+        const couleurs = [...new Set(finalLines.map((l) => l.couleur))].join(' / ');
+
+        const { data: tache, error: tErr } = await supabase
+          .from('taches_jour')
+          .insert({
+            date: today,
+            role_cible: 'modeliste',
+            commande_id: cmd.id,
+            modele: nomArticle,
+            titre: `${nomArticle} – ${clientNom.trim()}`,
+            instructions: articleResume,
+            priorite: noteUrgence.trim() ? 'haute' : 'normale',
+            statut: 'a_faire',
+            origine: 'manuelle',
+            type_travail: 'fabrication',
+          })
+          .select('id')
+          .single();
+        if (tErr) throw tErr;
+
+        if (tache?.id) {
+          const { error: detErr } = await supabase.from('tache_details').insert({
+            tache_id: tache.id,
+            tissu_couleur: couleurs,
+            tailles: finalLines.map((l) => ({ taille: `${l.taille} (${l.couleur})`, quantite: l.quantite })),
+            quantite_prevue: totalQte,
+            extras: {
+              client_nom: clientNom.trim(),
+              client_tel: clientTel.trim(),
+              commercial_nom: commName,
+              commande_ref: ref,
+              ...(ofNumero.trim() ? { of_numero: ofNumero.trim() } : {}),
+              type_marquage: a.marquage,
+              emplacements: a.marquage !== 'Sans marquage' ? a.emplacements.join(', ') : '',
+              texte_logo: a.texteLogo.trim(),
+              dimensions_logo: a.dimensionsLogo.trim(),
+              date_max: noteUrgence.trim() || (dateLivraison ? `Livraison ${dateLivraison.split('-').reverse().join('/')}` : ''),
+              rque: a.notesPerso.trim(),
+            },
+          });
+          if (detErr) throw detErr;
+
+          if (a.images.length) {
+            const { error: imgErr } = await supabase.from('task_images').insert(
+              a.images.map((im) => ({
+                tache_id: tache.id,
+                commande_id: cmd.id,
+                source: im.source,
+                url: im.url,
+                titre: im.titre,
+                produit_url: im.produit_url ?? null,
+              })),
+            );
+            if (imgErr) throw imgErr;
+          }
         }
       }
 
-      return ref;
+      return { ref, nbArticles: articles.length };
     },
-    onSuccess: (ref) => {
+    onSuccess: ({ ref, nbArticles }) => {
       qc.invalidateQueries({ queryKey: ['commandes'] });
       qc.invalidateQueries({ queryKey: ['a_expedier'] });
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['clients'] });
-      toast(`Commande ${ref} enregistrée ✔`, 'ok');
+      toast(`Commande ${ref} (${nbArticles} article${nbArticles > 1 ? 's' : ''}) enregistrée ✔`, 'ok');
       setClientNom('');
       setClientTel('');
       setDateLivraison('');
       setNoteUrgence('');
       setOfNumero('');
-      setModeleNom('');
-      setLines([]);
-      setTexteLogo('');
-      setDimensionsLogo('');
-      setNotesPerso('');
-      setImages([]);
+      setArticles([createEmptyArticle()]);
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
-  const totalQte = lines.reduce((s, l) => s + l.quantite, 0);
+  const totalCommandeQte = articles.reduce((s, a) => s + getArticleTotal(a), 0);
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle>Nouvelle commande</PageTitle>
+      <PageTitle>Commandes personnalisées</PageTitle>
 
-      <Card className="flex flex-col gap-4">
-        {/* 1. Client & délai */}
-        <div className="flex flex-col gap-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-brand">1 · Client & délai</h2>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <div>
-              <Input
-                list="clients-datalist"
-                placeholder="Nom du client *"
-                value={clientNom}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setClientNom(val);
-                  const found = clients.find((c) => c.nom.toLowerCase() === val.trim().toLowerCase());
-                  if (found?.telephone && !clientTel) setClientTel(found.telephone);
-                }}
-                className="w-full"
-              />
-              <datalist id="clients-datalist">
-                {clients.map((c) => <option key={c.id} value={c.nom} />)}
-              </datalist>
-            </div>
-            <Input placeholder="Téléphone client" value={clientTel} onChange={(e) => setClientTel(e.target.value)} />
-            <Input type="date" value={dateLivraison} onChange={(e) => setDateLivraison(e.target.value)} title="Date livraison prévue" />
-            <Input placeholder="Note délai (ex: Date max 14 déc.)" value={noteUrgence} onChange={(e) => setNoteUrgence(e.target.value)} />
-            <Input placeholder="N° OF Production (optionnel)" value={ofNumero} onChange={(e) => setOfNumero(e.target.value)} />
-            <div className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-gray-600">Envoyer d'abord vers :</span>
-              <Seg
-                value={destRole}
-                onChange={setDestRole}
-                options={[
-                  { v: 'modeliste', label: 'Modéliste' },
-                  { v: 'traceur', label: 'Traceur' },
-                ]}
-              />
-            </div>
-          </div>
-        </div>
+      <Seg
+        value={tab}
+        onChange={setTab}
+        options={[
+          { v: 'form', label: '+ Nouvelle commande' },
+          { v: 'liste', label: `Liste commandes (${orders.length})` },
+        ]}
+      />
 
-        {/* 2. Article & quantités */}
-        <div className="flex flex-col gap-2 border-t border-gray-100 pt-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-brand">2 · Article & quantités</h2>
-          <Input
-            placeholder="Modèle / Article * (ex: Hoodie MR, Veste premium…)"
-            value={modeleNom}
-            onChange={(e) => setModeleNom(e.target.value)}
-          />
-
-          <div className="rounded border border-gray-200 bg-surface p-2.5">
-            <div className="mb-2 flex flex-wrap gap-1">
-              {TAILLES_RAPIDES.map((t) => (
-                <button
-                  key={t} type="button" onClick={() => setTaille(t)}
-                  className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${taille === t ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'}`}
-                >{t}</button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input value={taille} onChange={(e) => setTaille(e.target.value)} placeholder="Taille" className="!min-h-[42px] w-20 text-xs" />
-              <Input value={couleur} onChange={(e) => setCouleur(e.target.value)} placeholder="Couleur" className="!min-h-[42px] flex-1 text-xs" />
-              <div className="flex items-center gap-1">
-                <button type="button" onClick={() => setQte((v) => Math.max(1, v - 1))} className="h-10 w-10 rounded border bg-white font-bold">−</button>
-                <input
-                  type="number" min={1} value={qte}
-                  onChange={(e) => setQte(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                  className="h-10 w-14 rounded border bg-white text-center text-sm font-bold"
-                />
-                <button type="button" onClick={() => setQte((v) => v + 1)} className="h-10 w-10 rounded border bg-white font-bold">+</button>
-              </div>
-              <Btn type="button" variant="ghost" onClick={addLine} className="!min-h-[42px] text-xs">+ Ligne</Btn>
-            </div>
-
-            {lines.length > 0 && (
-              <div className="mt-2 flex flex-col gap-1">
-                {lines.map((l, i) => (
-                  <div key={i} className="flex items-center justify-between rounded bg-white px-2.5 py-1.5 text-xs">
-                    <span><strong>{l.quantite} / {l.taille}</strong> — {l.couleur}</span>
-                    <button type="button" onClick={() => setLines((p) => p.filter((_, idx) => idx !== i))} className="font-bold text-brand">✕</button>
-                  </div>
-                ))}
-                <div className="pt-1 text-right text-xs font-bold text-ink">Total : {totalQte} pièce(s)</div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* 3. Personnalisation spécifique */}
-        <div className="flex flex-col gap-2.5 border-t border-gray-100 pt-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-brand">3 · Personnalisation spécifique</h2>
-          <Seg
-            value={marquage}
-            onChange={setMarquage}
-            options={(['Impression', 'Broderie', 'Impression + Broderie', 'Sans marquage'] as TypeMarquage[]).map((m) => ({
-              v: m, label: m,
-            }))}
-          />
-
-          {marquage !== 'Sans marquage' && (
-            <>
+      {tab === 'form' ? (
+        <div className="flex flex-col gap-4">
+          {/* 1. Client, Commercial & délai */}
+          <Card className="flex flex-col gap-3">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-brand">1 · Client, Commercial & délai</h2>
+            <div className="grid gap-2 sm:grid-cols-2">
               <div>
-                <div className="mb-1 text-xs font-semibold text-gray-600">Emplacement(s)</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {EMPLACEMENTS.map((emp) => {
-                    const active = emplacements.includes(emp);
-                    return (
-                      <button
-                        key={emp} type="button" onClick={() => toggleEmplacement(emp)}
-                        className={`rounded-full border px-3 py-1 text-xs font-semibold ${active ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'}`}
-                      >{active ? '✔ ' : ''}{emp}</button>
-                    );
-                  })}
-                </div>
+                <Input
+                  list="clients-datalist"
+                  placeholder="Nom du client *"
+                  value={clientNom}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setClientNom(val);
+                    const found = clients.find((c) => c.nom.toLowerCase() === val.trim().toLowerCase());
+                    if (found?.telephone && !clientTel) setClientTel(found.telephone);
+                  }}
+                  className="w-full"
+                />
+                <datalist id="clients-datalist">
+                  {clients.map((c) => <option key={c.id} value={c.nom} />)}
+                </datalist>
               </div>
-
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Input placeholder="Texte / Nom du logo à personnaliser" value={texteLogo} onChange={(e) => setTexteLogo(e.target.value)} />
-                <Input placeholder="Dimensions / Couleurs fil (ex: Dos 25cm, Or)" value={dimensionsLogo} onChange={(e) => setDimensionsLogo(e.target.value)} />
+              <Input placeholder="Téléphone client" value={clientTel} onChange={(e) => setClientTel(e.target.value)} />
+              <div>
+                <Input
+                  list="commerciaux-datalist"
+                  placeholder="Nom du commercial *"
+                  value={commercialNom}
+                  onChange={(e) => setCommercialNom(e.target.value)}
+                  className="w-full"
+                />
+                <datalist id="commerciaux-datalist">
+                  {commerciauxList.map((name) => <option key={name} value={name} />)}
+                </datalist>
               </div>
-            </>
-          )}
+              <Input type="date" value={dateLivraison} onChange={(e) => setDateLivraison(e.target.value)} title="Date livraison prévue" />
+              <Input placeholder="Note délai (ex: Date max 14 déc.)" value={noteUrgence} onChange={(e) => setNoteUrgence(e.target.value)} />
+              <Input placeholder="N° OF Production (optionnel)" value={ofNumero} onChange={(e) => setOfNumero(e.target.value)} />
+            </div>
+          </Card>
 
-          <textarea
-            rows={2}
-            placeholder="Détails spécifiques (tissu spécial, coupe, finitions, emballage…)"
-            value={notesPerso}
-            onChange={(e) => setNotesPerso(e.target.value)}
-            className="rounded border border-gray-300 p-2.5 text-sm"
-          />
-
-          <ImagePicker
-            images={images}
-            onChange={setImages}
-            onSelectProductTitle={(title) => setModeleNom((prev) => prev || title)}
-          />
-        </div>
-
-        <Btn disabled={submit.isPending} onClick={() => submit.mutate()} block>
-          {submit.isPending ? 'Enregistrement…' : '✔ Enregistrer la commande personnalisée'}
-        </Btn>
-      </Card>
-
-      {/* Dernières commandes créées */}
-      {recentOrders.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">Dernières commandes</h2>
-          {recentOrders.map((c) => {
-            const total = (c.commande_lignes ?? []).reduce((s, l) => s + l.quantite, 0);
+          {/* 2. Articles & détails spécifiques (multi-articles) */}
+          {articles.map((art, idx) => {
+            const artTotal = art.lines.reduce((s, l) => s + l.quantite, 0);
             return (
-              <Card key={c.id} className="p-3 text-xs">
+              <Card key={art.key} className="flex flex-col gap-3 border-l-4 border-brand">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-ink">{c.clients?.nom ?? 'Client'} · {c.reference}</span>
-                  <span className="font-bold text-brand">{total} pcs</span>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-brand">
+                    Article #{idx + 1}{art.modeleNom.trim() ? ` · ${art.modeleNom.trim()}` : ''}
+                  </h2>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-surface px-2 py-0.5 text-xs font-bold text-ink">
+                      {getArticleTotal(art)} pcs
+                    </span>
+                    {articles.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setArticles((p) => p.filter((_, i) => i !== idx))}
+                        className="rounded border border-red-200 px-2 py-0.5 text-xs font-semibold text-brand hover:bg-red-50"
+                      >
+                        Supprimer
+                      </button>
+                    )}
+                  </div>
                 </div>
-                {c.notes && <p className="mt-1 text-gray-600">{c.notes}</p>}
+
+                <Input
+                  placeholder="Modèle / Article * (ex: Hoodie MR, Veste premium…)"
+                  value={art.modeleNom}
+                  onChange={(e) => updateArticle(idx, { modeleNom: e.target.value })}
+                />
+
+                {/* Tailles, couleurs & quantités de cet article */}
+                <div className="rounded border border-gray-200 bg-surface p-2.5">
+                  <div className="mb-2 flex flex-wrap gap-1">
+                    {TAILLES_RAPIDES.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => updateArticle(idx, { taille: t })}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                          art.taille === t ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={art.taille}
+                      onChange={(e) => updateArticle(idx, { taille: e.target.value })}
+                      placeholder="Taille"
+                      className="!min-h-[42px] w-20 text-xs"
+                    />
+                    <Input
+                      value={art.couleur}
+                      onChange={(e) => updateArticle(idx, { couleur: e.target.value })}
+                      placeholder="Couleur"
+                      className="!min-h-[42px] flex-1 text-xs"
+                    />
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => updateArticle(idx, { qte: Math.max(1, art.qte - 1) })}
+                        className="h-10 w-10 rounded border bg-white font-bold"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        value={art.qte}
+                        onChange={(e) => updateArticle(idx, { qte: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                        className="h-10 w-14 rounded border bg-white text-center text-sm font-bold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => updateArticle(idx, { qte: art.qte + 1 })}
+                        className="h-10 w-10 rounded border bg-white font-bold"
+                      >
+                        +
+                      </button>
+                    </div>
+                    <Btn type="button" variant="ghost" onClick={() => addArticleLine(idx)} className="!min-h-[42px] text-xs">
+                      + Ligne
+                    </Btn>
+                  </div>
+
+                  {art.lines.length > 0 && (
+                    <div className="mt-2 flex flex-col gap-1">
+                      {art.lines.map((l, li) => (
+                        <div key={li} className="flex items-center justify-between rounded bg-white px-2.5 py-1.5 text-xs">
+                          <span>
+                            <strong>
+                              {l.quantite} / {l.taille}
+                            </strong>{' '}
+                            — {l.couleur}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeArticleLine(idx, li)}
+                            className="font-bold text-brand"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                      <div className="pt-1 text-right text-xs font-bold text-ink">Sous-total : {artTotal} pièce(s)</div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Personnalisation spécifique de cet article */}
+                <div className="flex flex-col gap-2.5 border-t border-gray-100 pt-2.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                    Détails & personnalisation de l'article #{idx + 1}
+                  </div>
+                  <Seg
+                    value={art.marquage}
+                    onChange={(v) => updateArticle(idx, { marquage: v })}
+                    options={(['Impression', 'Broderie', 'Impression + Broderie', 'Sans marquage'] as TypeMarquage[]).map((m) => ({
+                      v: m,
+                      label: m,
+                    }))}
+                  />
+
+                  {art.marquage !== 'Sans marquage' && (
+                    <>
+                      <div>
+                        <div className="mb-1 text-xs font-semibold text-gray-600">Emplacement(s)</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {EMPLACEMENTS.map((emp) => {
+                            const active = art.emplacements.includes(emp);
+                            return (
+                              <button
+                                key={emp}
+                                type="button"
+                                onClick={() => toggleArticleEmplacement(idx, emp)}
+                                className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                                  active ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'
+                                }`}
+                              >
+                                {active ? '✔ ' : ''}
+                                {emp}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <Input
+                          placeholder="Texte / Nom du logo à personnaliser"
+                          value={art.texteLogo}
+                          onChange={(e) => updateArticle(idx, { texteLogo: e.target.value })}
+                        />
+                        <Input
+                          placeholder="Dimensions / Couleurs fil (ex: Dos 25cm, Or)"
+                          value={art.dimensionsLogo}
+                          onChange={(e) => updateArticle(idx, { dimensionsLogo: e.target.value })}
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <textarea
+                    rows={2}
+                    placeholder="Détails spécifiques de cet article (tissu spécial, coupe, finitions, emballage…)"
+                    value={art.notesPerso}
+                    onChange={(e) => updateArticle(idx, { notesPerso: e.target.value })}
+                    className="rounded border border-gray-300 p-2.5 text-sm"
+                  />
+
+                  <ImagePicker
+                    images={art.images}
+                    onChange={(imgs) => updateArticle(idx, { images: imgs })}
+                    onSelectProductTitle={(title) =>
+                      updateArticle(idx, { modeleNom: art.modeleNom || title })
+                    }
+                  />
+                </div>
               </Card>
             );
           })}
+
+          <Btn
+            type="button"
+            variant="ghost"
+            onClick={() => setArticles((p) => [...p, createEmptyArticle()])}
+            className="border-dashed border-brand text-brand"
+            block
+          >
+            + Ajouter un autre article à cette commande
+          </Btn>
+
+          <Card className="flex flex-col gap-2 bg-surface">
+            <div className="flex items-center justify-between text-xs font-semibold text-ink">
+              <span>
+                Récapitulatif : <strong>{articles.length}</strong> article{articles.length > 1 ? 's' : ''}
+              </span>
+              <span className="text-sm font-bold text-brand">Total : {totalCommandeQte} pièce(s)</span>
+            </div>
+            <Btn disabled={submit.isPending} onClick={() => submit.mutate()} block>
+              {submit.isPending ? 'Enregistrement…' : '✔ Enregistrer la commande personnalisée'}
+            </Btn>
+          </Card>
+        </div>
+      ) : (
+        /* Onglet 2 : Liste des commandes personnalisées avec nom du commercial */
+        <div className="flex flex-col gap-3">
+          <Input
+            type="search"
+            placeholder="Rechercher client, commercial, référence, article…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="!min-h-[42px] text-xs"
+          />
+
+          {commerciauxList.length > 0 && (
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setCommercialFilter('all')}
+                className={`min-h-[36px] shrink-0 rounded-full border px-3 text-xs font-semibold ${
+                  commercialFilter === 'all' ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
+                }`}
+              >
+                Tous ({orders.length})
+              </button>
+              {commerciauxList.map((name) => {
+                const cnt = orders.filter((o) => (o.commercial_nom ?? '').trim().toLowerCase() === name.toLowerCase()).length;
+                const active = commercialFilter.toLowerCase() === name.toLowerCase();
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => setCommercialFilter(name)}
+                    className={`min-h-[36px] shrink-0 rounded-full border px-3 text-xs font-semibold ${
+                      active ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
+                    }`}
+                  >
+                    👤 {name} ({cnt})
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {loadingOrders ? (
+            <Spinner />
+          ) : !filteredOrders.length ? (
+            <Empty text="Aucune commande personnalisée enregistrée." />
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {filteredOrders.map((c) => {
+                const linesList = c.commande_lignes ?? [];
+                const total = linesList.reduce((s, l) => s + l.quantite, 0);
+                // Regrouper par article
+                const byArticle = new Map<string, { taille: string; couleur: string; quantite: number }[]>();
+                for (const l of linesList) {
+                  const key = l.modeles?.nom ?? 'Article';
+                  byArticle.set(key, [...(byArticle.get(key) ?? []), l]);
+                }
+
+                return (
+                  <Card key={c.id} className="flex flex-col gap-2 p-3 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-serif text-sm font-bold text-ink">
+                          {c.clients?.nom ?? 'Client'}
+                          <span className="ml-1.5 font-sans text-xs font-normal text-gray-500">· {c.reference}</span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                            👤 Commercial : {c.commercial_nom?.trim() || 'Non précisé'}
+                          </span>
+                          <span className="text-[11px] text-gray-500">📅 {formatDate(c.date_commande)}</span>
+                          {c.date_livraison && (
+                            <span className="rounded bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                              Livraison : {formatDate(c.date_livraison)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded bg-red-50 px-2.5 py-1 text-xs font-bold text-brand">
+                        {total} pcs
+                      </span>
+                    </div>
+
+                    {byArticle.size > 0 && (
+                      <div className="flex flex-col gap-1.5 rounded bg-surface p-2">
+                        {[...byArticle.entries()].map(([artName, artLines]) => (
+                          <div key={artName} className="flex flex-col gap-0.5">
+                            <div className="font-bold text-ink">{artName}</div>
+                            <div className="flex flex-wrap gap-1">
+                              {artLines.map((l, i) => (
+                                <span key={i} className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px]">
+                                  <strong>{l.quantite}</strong> × {l.taille} ({l.couleur})
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {c.notes && <p className="text-gray-600">{c.notes}</p>}
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

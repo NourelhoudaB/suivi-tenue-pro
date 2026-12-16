@@ -61,8 +61,15 @@ function FicheCoupeCard({ task, userId }: { task: TacheJour; userId: string }) {
   }
 
   async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
-    if (nextStatut === 'termine' && totalCoupees <= 0) {
-      return toast('Indiquez les pièces coupées par article et taille avant de terminer', 'err');
+    const filledLignes = lignes.filter((l) => (parseInt(l.quantite, 10) || 0) > 0);
+    if (nextStatut === 'termine') {
+      if (totalCoupees <= 0) {
+        return toast('Indiquez les pièces coupées par article et taille avant de terminer', 'err');
+      }
+      const missingInfo = filledLignes.some((l) => !l.article.trim() || !l.taille.trim());
+      if (missingInfo) {
+        return toast('Précisez l\'article et la taille pour chaque quantité coupée', 'err');
+      }
     }
     setSaving(true);
     try {
@@ -235,7 +242,28 @@ function FicheCoupeCard({ task, userId }: { task: TacheJour; userId: string }) {
           </table>
         </div>
         {!isDone && (
-          <div className="border-t border-gray-200 bg-surface/50 px-3 py-1.5 text-right">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-surface/50 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 text-[10px] font-bold text-gray-500">Ajout rapide :</span>
+              {(['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', 'U'] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() =>
+                    setLignes((p) => {
+                      const emptyIdx = p.findIndex((x) => !x.taille.trim() && !x.quantite.trim());
+                      if (emptyIdx >= 0) {
+                        return p.map((x, idx) => (idx === emptyIdx ? { ...x, article: x.article || modele, taille: sz } : x));
+                      }
+                      return [...p, { article: modele, taille: sz, quantite: '' }];
+                    })
+                  }
+                  className="rounded border border-gray-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-brand hover:text-brand"
+                >
+                  +{sz}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={() => setLignes((p) => [...p, { article: modele, taille: '', quantite: '' }])}

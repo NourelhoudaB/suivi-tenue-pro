@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/supabase';
@@ -150,6 +151,13 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
             <Btn variant="orange" disabled={busy} onClick={() => setStatus('en_cours')} className="flex-1">
               ▶ Démarrer
             </Btn>
+          ) : task.role_cible === 'coupe' ? (
+            <Link
+              to="/etape/coupe"
+              className="flex min-h-[48px] flex-1 items-center justify-center rounded bg-green-600 px-4 text-center text-sm font-semibold text-white hover:bg-green-700"
+            >
+              ✂ Saisir tailles & qtés coupées
+            </Link>
           ) : (
             <Btn variant="green" disabled={busy} onClick={() => onOpenCr(task, 'termine')} className="flex-1">
               ✔ Terminer
