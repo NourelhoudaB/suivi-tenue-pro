@@ -10,9 +10,9 @@ import { useToast } from './Toast';
 export function BundlePicker({ b, onChanged }: { b: Bundle; onChanged?: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const { profile } = useAuth();
+  const { hasAnyRole } = useAuth();
   const row = usePatched('bundles', b);
-  const can = !!profile && ['admin', 'responsable', 'semi_fini'].includes(profile.role);
+  const can = hasAnyRole(['admin', 'responsable', 'etiquetage', 'semi_fini']);
   const change = async (s: SousStatut) => {
     try {
       const r = await updateRow('bundles', b.id, { sous_statut: s });

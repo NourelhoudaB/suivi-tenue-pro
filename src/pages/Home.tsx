@@ -68,7 +68,7 @@ function useToShipCount() {
 }
 
 export default function Home() {
-  const { profile } = useAuth();
+  const { profile, hasRole } = useAuth();
   const toShip = useToShipCount();
   const { data: notifs } = useNotifications();
   const [showMore, setShowMore] = useState(false);
@@ -215,7 +215,7 @@ export default function Home() {
         </>
       )}
 
-      {r === 'commercial' && (
+      {hasRole('commercial') && r !== 'admin' && r !== 'responsable' && (
         <>
           <Link
             to="/nouvelle-commande"

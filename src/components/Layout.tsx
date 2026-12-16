@@ -16,7 +16,7 @@ const ICONS: Record<NavIcon, typeof IconHome> = {
 };
 
 export default function Layout() {
-  const { profile, signOut } = useAuth();
+  const { profile, hasRole, signOut } = useAuth();
   const online = useOnline();
   const pending = usePendingOps().length;
   const { data: notifs } = useNotifications();
@@ -24,7 +24,11 @@ export default function Layout() {
   useOfflineSync();
   useLateAlerts();
   const unread = notifs?.filter((n) => !n.lu).length ?? 0;
-  const items = profile ? NAV[profile.role] : [];
+  const baseItems = profile ? NAV[profile.role] : [];
+  const items =
+    profile && hasRole('commercial') && !baseItems.some((i) => i.to === '/nouvelle-commande')
+      ? [...baseItems.slice(0, -1), { to: '/nouvelle-commande', label: '+ Commande', icon: 'box' as const }, baseItems[baseItems.length - 1]]
+      : baseItems;
 
   return (
     <div className="flex min-h-screen flex-col bg-white">

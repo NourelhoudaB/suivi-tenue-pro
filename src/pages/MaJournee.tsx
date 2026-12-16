@@ -182,7 +182,7 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
 }
 
 export default function MaJournee() {
-  const { session, profile } = useAuth();
+  const { session, profile, hasRole, hasAnyRole } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
   const today = todayDateStr();
@@ -201,9 +201,9 @@ export default function MaJournee() {
   const uid = session?.user.id ?? '';
   const myTasks = useMemo(() => {
     if (!profile) return [];
-    if (profile.role === 'admin' || profile.role === 'responsable') return allTasks;
-    return allTasks.filter((t) => t.assigne_a === uid || (!t.assigne_a && t.role_cible === profile.role));
-  }, [allTasks, profile, uid]);
+    if (hasAnyRole(['admin', 'responsable'])) return allTasks;
+    return allTasks.filter((t) => t.assigne_a === uid || (!t.assigne_a && hasRole(t.role_cible)));
+  }, [allTasks, profile, uid, hasRole, hasAnyRole]);
 
   const doneCount = myTasks.filter((t) => t.statut === 'termine').length;
   const pct = myTasks.length ? Math.round((doneCount / myTasks.length) * 100) : 0;
