@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
-import { todayDateStr } from '../lib/planJour';
+import { todayDateStr, useCatalogueProduits } from '../lib/planJour';
 import { formatDate } from '../lib/format';
 import type { ProduitFiniStock, ReservationStock, StatutReservation } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
@@ -20,6 +20,120 @@ const STATUT_RES_CLASSES: Record<StatutReservation, string> = {
   livree: 'bg-green-100 text-green-800 border-green-400',
   annulee: 'bg-gray-100 text-gray-500 border-gray-300',
 };
+
+const COULEURS_TENUE_PRO = [
+  'Noir', 'Blanc', 'Bleu marine', 'Bleu ciel', 'Gris', 'Beige',
+  'Bordeaux', 'Burgundy', 'Vert', 'Marron', 'Rose', 'Rouge', 'Kaki',
+];
+
+const TAILLES_TENUE_PRO = [
+  'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL',
+  'T1', 'T2', 'T3', '36', '38', '40', '42', '44', '46', '48', '50', 'Standard',
+];
+
+interface SearchOption {
+  id: string;
+  label: string;
+  sub?: string;
+  img?: string;
+  pfId?: string;
+  couleur?: string;
+  taille?: string;
+  dispo?: number;
+}
+
+/** Liste déroulante avec saisie libre et recherche par lettres en temps réel. */
+function SearchableCombo({
+  label,
+  placeholder,
+  value,
+  options,
+  onChangeText,
+  onSelect,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  options: SearchOption[];
+  onChangeText: (text: string) => void;
+  onSelect: (opt: SearchOption) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  const filtered = useMemo(() => {
+    const q = value.trim().toLowerCase();
+    if (!q) return options.slice(0, 40);
+    return options
+      .filter((o) => `${o.label} ${o.sub ?? ''}`.toLowerCase().includes(q))
+      .slice(0, 40);
+  }, [options, value]);
+
+  return (
+    <div className="relative">
+      <label className="mb-1 block text-xs font-semibold text-gray-700">{label}</label>
+      <div className="flex">
+        <Input
+          value={value}
+          placeholder={placeholder}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 160)}
+          onChange={(e) => {
+            onChangeText(e.target.value);
+            setOpen(true);
+          }}
+          className="!min-h-[42px] w-full rounded-r-none text-sm"
+        />
+        <button
+          type="button"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setOpen((v) => !v);
+          }}
+          className="flex min-h-[42px] w-10 shrink-0 items-center justify-center rounded-r border border-l-0 border-gray-300 bg-surface text-xs font-bold text-ink hover:border-brand"
+          aria-label={`Ouvrir la liste ${label}`}
+        >
+          ▾
+        </button>
+      </div>
+      {open && (
+        <div className="absolute left-0 right-0 z-30 mt-1 max-h-60 overflow-y-auto rounded border border-gray-300 bg-white shadow-lg">
+          {filtered.length === 0 ? (
+            <div className="px-3 py-2 text-xs text-gray-500">
+              Aucune correspondance — votre saisie sera enregistrée directement.
+            </div>
+          ) : (
+            filtered.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={opt.dispo !== undefined && opt.dispo <= 0}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onSelect(opt);
+                  setOpen(false);
+                }}
+                className="flex w-full items-center gap-2.5 border-b border-gray-100 px-3 py-2 text-left text-xs hover:bg-surface disabled:opacity-45 last:border-0"
+              >
+                {opt.img && (
+                  <img src={opt.img} alt="" className="h-8 w-8 shrink-0 rounded border object-cover" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold text-ink">{opt.label}</div>
+                  {opt.sub && <div className="truncate text-[11px] text-gray-500">{opt.sub}</div>}
+                </div>
+                {opt.dispo !== undefined && (
+                  <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${opt.dispo > 0 ? 'bg-green-100 text-green-800' : 'bg-red-50 text-brand'}`}>
+                    {opt.dispo} dispo
+                  </span>
+                )}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function ReservationsStockPanel({
   dateFilter,
@@ -70,6 +184,8 @@ export function ReservationsStockPanel({
     },
   });
 
+  const { data: catalogue = [] } = useCatalogueProduits();
+
   const { data: commandes = [] } = useQuery({
     queryKey: ['commandes', 'mini'],
     queryFn: async () => {
@@ -83,6 +199,41 @@ export function ReservationsStockPanel({
   });
 
   const selectedPf = produitsFinis.find((p) => p.id === produitFiniId);
+
+  const produitOptions = useMemo<SearchOption[]>(() => {
+    const pfOpts: SearchOption[] = produitsFinis.map((p) => ({
+      id: `pf-${p.id}`,
+      label: p.article,
+      sub: [p.couleur, p.taille ? `T.${p.taille}` : '', p.emplacement ? `📍 ${p.emplacement}` : 'Stock produits finis'].filter(Boolean).join(' · '),
+      pfId: p.id,
+      couleur: p.couleur,
+      taille: p.taille,
+      dispo: p.quantite_dispo,
+    }));
+    const catOpts: SearchOption[] = catalogue.map((c) => ({
+      id: `cat-${c.id}`,
+      label: c.titre,
+      sub: c.collection ? `Catalogue Tenue Pro · ${c.collection}` : 'Catalogue Tenue Pro',
+      img: c.image_url || undefined,
+    }));
+    return [...pfOpts, ...catOpts];
+  }, [produitsFinis, catalogue]);
+
+  const couleurOptions = useMemo<SearchOption[]>(() => {
+    const set = new Set<string>([
+      ...COULEURS_TENUE_PRO,
+      ...produitsFinis.map((p) => p.couleur.trim()).filter(Boolean),
+    ]);
+    return [...set].map((c) => ({ id: `col-${c}`, label: c }));
+  }, [produitsFinis]);
+
+  const tailleOptions = useMemo<SearchOption[]>(() => {
+    const set = new Set<string>([
+      ...TAILLES_TENUE_PRO,
+      ...produitsFinis.map((p) => p.taille.trim()).filter(Boolean),
+    ]);
+    return [...set].map((t) => ({ id: `t-${t}`, label: t }));
+  }, [produitsFinis]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -181,50 +332,33 @@ export function ReservationsStockPanel({
         <Card className="flex flex-col gap-3 border-2 border-brand p-4">
           <div className="font-serif text-sm font-bold text-ink">Nouvelle réservation depuis le stock</div>
 
-          {/* Sélection depuis le catalogue produits finis (déduction automatique) */}
-          {produitsFinis.length > 0 && (
-            <div className="rounded border border-blue-200 bg-blue-50/50 p-3">
-              <label className="mb-1 block text-xs font-bold text-blue-900">
-                Sélectionner dans le stock produits finis (déduction automatique)
-              </label>
-              <Select
-                value={produitFiniId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setProduitFiniId(id);
-                  const found = produitsFinis.find((p) => p.id === id);
-                  if (found) {
-                    setArticle(found.article);
-                    setCouleur(found.couleur);
-                    setTaille(found.taille);
-                  }
-                }}
-                className="!min-h-[42px] w-full text-sm"
-              >
-                <option value="">— Saisie libre ou choisir un produit en stock —</option>
-                {produitsFinis.map((p) => (
-                  <option key={p.id} value={p.id} disabled={p.quantite_dispo <= 0}>
-                    {p.article} {p.couleur ? `· ${p.couleur}` : ''} {p.taille ? `· T.${p.taille}` : ''} — {p.quantite_dispo} dispo{p.emplacement ? ` (${p.emplacement})` : ''}
-                  </option>
-                ))}
-              </Select>
-              {selectedPf && (
-                <p className="mt-1 text-xs font-semibold text-blue-800">
-                  ✔ Stock disponible : <strong>{selectedPf.quantite_dispo} pcs</strong> — sera déduit automatiquement à la confirmation.
-                </p>
-              )}
-            </div>
-          )}
-
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-gray-700">Produit existant *</label>
-              <Input
-                placeholder="Ex: Polo, Veste, Chemise…"
+              <SearchableCombo
+                label="Produit existant (Tenue Pro) *"
+                placeholder="Rechercher ou saisir (ex: Blouse, Veste, Polo…)"
                 value={article}
-                onChange={(e) => setArticle(e.target.value)}
-                className="!min-h-[42px] w-full text-sm"
+                options={produitOptions}
+                onChangeText={(txt) => {
+                  setArticle(txt);
+                  if (produitFiniId) setProduitFiniId('');
+                }}
+                onSelect={(opt) => {
+                  setArticle(opt.label);
+                  if (opt.pfId) {
+                    setProduitFiniId(opt.pfId);
+                    if (opt.couleur) setCouleur(opt.couleur);
+                    if (opt.taille) setTaille(opt.taille);
+                  } else {
+                    setProduitFiniId('');
+                  }
+                }}
               />
+              {selectedPf && (
+                <p className="mt-1 text-xs font-semibold text-blue-800">
+                  ✔ Stock lié : <strong>{selectedPf.quantite_dispo} dispo</strong> (déduction auto)
+                </p>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700">Commande associée</label>
@@ -241,25 +375,23 @@ export function ReservationsStockPanel({
                 ))}
               </Select>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-gray-700">Couleur</label>
-              <Input
-                placeholder="Ex: Noir, Bleu marine…"
-                value={couleur}
-                onChange={(e) => setCouleur(e.target.value)}
-                className="!min-h-[42px] w-full text-sm"
-              />
-            </div>
+            <SearchableCombo
+              label="Couleur"
+              placeholder="Rechercher ou saisir (ex: Noir, Blanc…)"
+              value={couleur}
+              options={couleurOptions}
+              onChangeText={setCouleur}
+              onSelect={(opt) => setCouleur(opt.label)}
+            />
             <div className="grid grid-cols-[1fr_92px] gap-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-700">Taille(s)</label>
-                <Input
-                  placeholder="Ex: M, L, XL"
-                  value={taille}
-                  onChange={(e) => setTaille(e.target.value)}
-                  className="!min-h-[42px] w-full text-sm"
-                />
-              </div>
+              <SearchableCombo
+                label="Taille(s)"
+                placeholder="Ex: M, L, XL…"
+                value={taille}
+                options={tailleOptions}
+                onChangeText={setTaille}
+                onSelect={(opt) => setTaille(opt.label)}
+              />
               <div>
                 <label className="mb-1 block text-xs font-semibold text-gray-700">Quantité</label>
                 <Input
@@ -405,12 +537,20 @@ export function ReservationsStockPanel({
 function CatalogueProduitsFinis() {
   const qc = useQueryClient();
   const toast = useToast();
+  const { data: catalogue = [] } = useCatalogueProduits();
   const [article, setArticle] = useState('');
   const [couleur, setCouleur] = useState('');
   const [taille, setTaille] = useState('');
   const [quantite, setQuantite] = useState('10');
   const [seuil, setSeuil] = useState('5');
   const [emplacement, setEmplacement] = useState('');
+
+  const catOptions = useMemo<SearchOption[]>(
+    () => catalogue.map((c) => ({ id: c.id, label: c.titre, sub: c.collection || 'Tenue Pro', img: c.image_url || undefined })),
+    [catalogue],
+  );
+  const colOptions = useMemo<SearchOption[]>(() => COULEURS_TENUE_PRO.map((c) => ({ id: c, label: c })), []);
+  const tOptions = useMemo<SearchOption[]>(() => TAILLES_TENUE_PRO.map((t) => ({ id: t, label: t })), []);
 
   const { data: items = [], isLoading } = useQuery({
     queryKey: ['produits_finis_stock'],
@@ -507,29 +647,41 @@ function CatalogueProduitsFinis() {
       <Card className="flex flex-col gap-3 p-4">
         <h2 className="font-serif text-base font-bold text-ink">+ Ajouter un produit fini en stock</h2>
         <div className="grid gap-2.5 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-gray-700">Produit *</label>
-            <Input placeholder="Ex: Polo, Veste, T-shirt…" value={article} onChange={(e) => setArticle(e.target.value)} className="!min-h-[40px] w-full text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-gray-700">Couleur</label>
-            <Input placeholder="Ex: Noir, Blanc…" value={couleur} onChange={(e) => setCouleur(e.target.value)} className="!min-h-[40px] w-full text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-gray-700">Taille</label>
-            <Input placeholder="Ex: M, L, XL" value={taille} onChange={(e) => setTaille(e.target.value)} className="!min-h-[40px] w-full text-sm" />
-          </div>
+          <SearchableCombo
+            label="Produit (Tenue Pro) *"
+            placeholder="Rechercher ou saisir…"
+            value={article}
+            options={catOptions}
+            onChangeText={setArticle}
+            onSelect={(opt) => setArticle(opt.label)}
+          />
+          <SearchableCombo
+            label="Couleur"
+            placeholder="Ex: Noir, Blanc…"
+            value={couleur}
+            options={colOptions}
+            onChangeText={setCouleur}
+            onSelect={(opt) => setCouleur(opt.label)}
+          />
+          <SearchableCombo
+            label="Taille"
+            placeholder="Ex: M, L, XL…"
+            value={taille}
+            options={tOptions}
+            onChangeText={setTaille}
+            onSelect={(opt) => setTaille(opt.label)}
+          />
           <div>
             <label className="mb-1 block text-xs font-semibold text-gray-700">Quantité dispo</label>
-            <Input type="number" min={0} value={quantite} onChange={(e) => setQuantite(e.target.value)} className="!min-h-[40px] w-full text-sm font-bold" />
+            <Input type="number" min={0} value={quantite} onChange={(e) => setQuantite(e.target.value)} className="!min-h-[42px] w-full text-sm font-bold" />
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-gray-700">Seuil alerte</label>
-            <Input type="number" min={0} value={seuil} onChange={(e) => setSeuil(e.target.value)} className="!min-h-[40px] w-full text-sm" />
+            <Input type="number" min={0} value={seuil} onChange={(e) => setSeuil(e.target.value)} className="!min-h-[42px] w-full text-sm" />
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-gray-700">Emplacement</label>
-            <Input placeholder="Ex: Rayon A2" value={emplacement} onChange={(e) => setEmplacement(e.target.value)} className="!min-h-[40px] w-full text-sm" />
+            <Input placeholder="Ex: Rayon A2" value={emplacement} onChange={(e) => setEmplacement(e.target.value)} className="!min-h-[42px] w-full text-sm" />
           </div>
         </div>
         <Btn disabled={addItem.isPending} onClick={() => addItem.mutate()} block>
