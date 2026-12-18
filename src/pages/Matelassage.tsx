@@ -9,7 +9,7 @@ import type { Etape, Ordre, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ORDRE_SELECT } from '../components/Ordre';
 import {
-  FicheCommandeCard, FichePapierTable, parseFicheRows,
+  FicheCommandeCard, FichePapierTable, parseFicheRows, PrintFicheBtn,
   type FicheHeaderData, type FicheMatelassageRow,
 } from '../components/FicheTenuePro';
 import { useToast } from '../components/Toast';
@@ -120,7 +120,7 @@ function FicheMatelassageCard({
   }
 
   return (
-    <Card className="flex flex-col gap-3">
+    <Card id={`fiche-${task.id}`} className="fiche-card flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
@@ -133,9 +133,12 @@ function FicheMatelassageCard({
             )}
           </div>
         </div>
-        <span className={`shrink-0 rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
-          {STATUT_JOUR_LABELS[task.statut]}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <PrintFicheBtn cardId={`fiche-${task.id}`} />
+          <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+            {STATUT_JOUR_LABELS[task.statut]}
+          </span>
+        </div>
       </div>
 
       {/* Tous les tracés appartenant à la même commande */}
@@ -195,7 +198,7 @@ function FicheMatelassageCard({
       />
 
       {!isDone && (
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="no-print flex flex-wrap gap-2 pt-1">
           {task.statut === 'a_faire' && (
             <Btn variant="orange" disabled={saving} onClick={() => saveFiche('en_cours')} className="flex-1">
               ▶ Démarrer

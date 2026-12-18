@@ -9,7 +9,7 @@ import { formatDate, formatTaskDuration, isLate } from '../lib/format';
 import type { Priorite, Statut, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, PrioTag, Seg, Spinner, StatusBadge } from '../components/ui';
 import { StatusActions } from '../components/Ordre';
-import { FicheCommandeCard } from '../components/FicheTenuePro';
+import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { useToast } from '../components/Toast';
 
 export interface CoupeLigne {
@@ -131,7 +131,7 @@ function FicheCoupeCard({ task, userId }: { task: TacheJour; userId: string }) {
   }
 
   return (
-    <Card className="flex flex-col gap-3">
+    <Card id={`fiche-${task.id}`} className="fiche-card flex flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
@@ -148,9 +148,12 @@ function FicheCoupeCard({ task, userId }: { task: TacheJour; userId: string }) {
             )}
           </div>
         </div>
-        <span className={`shrink-0 rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
-          {STATUT_JOUR_LABELS[task.statut]}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <PrintFicheBtn cardId={`fiche-${task.id}`} />
+          <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+            {STATUT_JOUR_LABELS[task.statut]}
+          </span>
+        </div>
       </div>
 
       {/* Infos commande + Personnalisation (Broderie / Impression & Places) */}

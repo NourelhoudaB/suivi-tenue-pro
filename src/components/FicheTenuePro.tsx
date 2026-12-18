@@ -290,11 +290,46 @@ export function FichePapierTable({
           {totalMetrage > 0 && <span>Métrage : <strong>{totalMetrage.toFixed(1)} m</strong></span>}
         </div>
         {!readOnly && (
-          <button type="button" onClick={addRow} className="rounded border border-brand bg-white px-2.5 py-1 text-xs font-semibold text-brand">
+          <button type="button" onClick={addRow} className="no-print rounded border border-brand bg-white px-2.5 py-1 text-xs font-semibold text-brand">
             + Ligne
           </button>
         )}
       </div>
     </div>
+  );
+}
+
+/** Imprime une seule fiche (par id DOM) ou la page entière si aucun id n'est fourni. */
+export function printFiche(cardId?: string) {
+  if (!cardId) {
+    window.print();
+    return;
+  }
+  const el = document.getElementById(cardId);
+  if (!el) {
+    window.print();
+    return;
+  }
+  document.body.classList.add('printing-single-fiche');
+  el.classList.add('print-target');
+  const cleanup = () => {
+    document.body.classList.remove('printing-single-fiche');
+    el.classList.remove('print-target');
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  window.print();
+  setTimeout(cleanup, 1500);
+}
+
+export function PrintFicheBtn({ cardId, label = '🖨 Imprimer' }: { cardId?: string; label?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={() => printFiche(cardId)}
+      className="no-print inline-flex min-h-[34px] items-center gap-1 rounded border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-ink hover:border-brand hover:text-brand"
+    >
+      {label}
+    </button>
   );
 }

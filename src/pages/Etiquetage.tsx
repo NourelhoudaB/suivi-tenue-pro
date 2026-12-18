@@ -8,7 +8,7 @@ import { DESTINATIONS_ETIQUETAGE, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from
 import { formatTaskDuration } from '../lib/format';
 import type { TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
-import { FicheCommandeCard } from '../components/FicheTenuePro';
+import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { parseCoupeLignes } from './Coupe';
 import { SemiFiniPanel } from './SemiFini';
 import { useToast } from '../components/Toast';
@@ -112,7 +112,7 @@ function FicheEtiquetageCard({
   }
 
   return (
-    <Card className="flex flex-col gap-3">
+    <Card id={`fiche-${task.id}`} className="fiche-card flex flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
@@ -129,9 +129,12 @@ function FicheEtiquetageCard({
             )}
           </div>
         </div>
-        <span className={`shrink-0 rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
-          {STATUT_JOUR_LABELS[task.statut]}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <PrintFicheBtn cardId={`fiche-${task.id}`} />
+          <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+            {STATUT_JOUR_LABELS[task.statut]}
+          </span>
+        </div>
       </div>
 
       {/* Détails commande + Personnalisation (Broderie / Impression & Places) */}
@@ -276,7 +279,7 @@ function FicheEtiquetageCard({
       </div>
 
       {!isDone && (
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="no-print flex flex-wrap gap-2 pt-1">
           {task.statut === 'a_faire' && (
             <Btn variant="orange" disabled={saving} onClick={() => saveFiche('en_cours')} className="flex-1">
               ▶ Démarrer

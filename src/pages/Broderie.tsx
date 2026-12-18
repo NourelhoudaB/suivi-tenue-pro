@@ -8,7 +8,7 @@ import { hasBroderie, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/con
 import { formatTaskDuration } from '../lib/format';
 import type { TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
-import { FicheCommandeCard } from '../components/FicheTenuePro';
+import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { useToast } from '../components/Toast';
 
 type Provenance = 'etiquetage' | 'stock';
@@ -89,7 +89,7 @@ function FicheBroderieCard({ task, userId }: { task: TacheJour; userId: string }
   }
 
   return (
-    <Card className="flex flex-col gap-3">
+    <Card id={`fiche-${task.id}`} className="fiche-card flex flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
@@ -102,9 +102,12 @@ function FicheBroderieCard({ task, userId }: { task: TacheJour; userId: string }
             )}
           </div>
         </div>
-        <span className={`shrink-0 rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
-          {STATUT_JOUR_LABELS[task.statut]}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <PrintFicheBtn cardId={`fiche-${task.id}`} />
+          <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+            {STATUT_JOUR_LABELS[task.statut]}
+          </span>
+        </div>
       </div>
 
       {/* Infos Wilcom reçues du Responsable Picage */}
@@ -173,7 +176,7 @@ function FicheBroderieCard({ task, userId }: { task: TacheJour; userId: string }
 
       {/* Boutons Démarrer / Terminer avec calcul automatique du temps */}
       {!isDone && (
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="no-print flex flex-wrap gap-2 pt-1">
           {task.statut === 'a_faire' && (
             <Btn variant="orange" disabled={saving} onClick={() => saveFiche('en_cours')} className="flex-1">
               ▶ Démarrer

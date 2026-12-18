@@ -12,5 +12,8 @@
 @media print {
   header, nav, .no-print { display: none !important; }
   main { padding: 0 !important; max-width: none !important; }
-  .ticket { break-inside: avoid; page-break-inside: avoid; }
+  .ticket, .fiche-card { break-inside: avoid; page-break-inside: avoid; }
+  body.printing-single-fiche .fiche-card:not(.print-target) { display: none !important; }
+  body.printing-single-fiche .print-hide-on-single { display: none !important; }
+  input, select, textarea { border-color: #d1d5db !important; box-shadow: none !important; }
 }

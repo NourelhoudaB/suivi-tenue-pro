@@ -47,8 +47,8 @@ export function Btn({ variant = 'primary', block, className = '', ...rest }: Btn
   );
 }
 
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded border border-gray-200 bg-white p-4 shadow-sm ${className}`}>{children}</div>;
+export function Card({ id, children, className = '' }: { id?: string; children: ReactNode; className?: string }) {
+  return <div id={id} className={`rounded border border-gray-200 bg-white p-4 shadow-sm ${className}`}>{children}</div>;
 }
 
 export function PageTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
