@@ -445,18 +445,18 @@ export default function NouvelleCommande() {
       {tab === 'form' ? (
         <div className="flex flex-col gap-5">
           {/* Étape 1 : Client, Commercial & Délais */}
-          <Card className="flex flex-col gap-3.5 p-4">
-            <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">1</span>
-                <h2 className="font-serif text-sm font-bold text-ink">Informations commande</h2>
+          <Card className="flex flex-col gap-4 p-5">
+            <div className="flex items-center justify-between gap-2 border-b border-gray-200 pb-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">1</span>
+                <h2 className="font-serif text-base font-bold text-ink">Informations commande</h2>
               </div>
-              <span className="text-[11px] text-gray-400">* champs obligatoires</span>
+              <span className="text-xs text-gray-500">* champs obligatoires</span>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3.5 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-700">Nom du client *</label>
+                <label className="mb-1.5 block text-xs font-semibold text-gray-700">Nom du client *</label>
                 <Input
                   list="clients-datalist"
                   placeholder="Ex: Hôtel Atlas…"
@@ -467,40 +467,40 @@ export default function NouvelleCommande() {
                     const found = clients.find((c) => c.nom.toLowerCase() === val.trim().toLowerCase());
                     if (found?.telephone && !clientTel) setClientTel(found.telephone);
                   }}
-                  className="!min-h-[42px] w-full text-sm"
+                  className="!min-h-[44px] w-full text-sm"
                 />
                 <datalist id="clients-datalist">
                   {clients.filter((c) => c.nom.trim().toLowerCase() !== 'stock').map((c) => <option key={c.id} value={c.nom} />)}
                 </datalist>
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-700">Téléphone client</label>
-                <Input placeholder="Ex: 98 000 000" value={clientTel} onChange={(e) => setClientTel(e.target.value)} className="!min-h-[42px] w-full text-sm" />
+                <label className="mb-1.5 block text-xs font-semibold text-gray-700">Téléphone client</label>
+                <Input placeholder="Ex: 98 000 000" value={clientTel} onChange={(e) => setClientTel(e.target.value)} className="!min-h-[44px] w-full text-sm" />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-700">Commercial responsable *</label>
+                <label className="mb-1.5 block text-xs font-semibold text-gray-700">Commercial responsable *</label>
                 <Input
                   list="commerciaux-datalist"
                   placeholder="Nom du commercial"
                   value={commercialNom}
                   onChange={(e) => setCommercialNom(e.target.value)}
-                  className="!min-h-[42px] w-full text-sm"
+                  className="!min-h-[44px] w-full text-sm"
                 />
                 <datalist id="commerciaux-datalist">
                   {commerciauxList.map((name) => <option key={name} value={name} />)}
                 </datalist>
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-700">Date de livraison prévue</label>
-                <Input type="date" value={dateLivraison} onChange={(e) => setDateLivraison(e.target.value)} className="!min-h-[42px] w-full text-sm" />
+                <label className="mb-1.5 block text-xs font-semibold text-gray-700">Date de livraison prévue</label>
+                <Input type="date" value={dateLivraison} onChange={(e) => setDateLivraison(e.target.value)} className="!min-h-[44px] w-full text-sm" />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-700">Note délai / urgence</label>
-                <Input placeholder="Ex: Date max 14 déc." value={noteUrgence} onChange={(e) => setNoteUrgence(e.target.value)} className="!min-h-[42px] w-full text-sm" />
+                <label className="mb-1.5 block text-xs font-semibold text-gray-700">Note délai / urgence</label>
+                <Input placeholder="Ex: Date max 14 déc." value={noteUrgence} onChange={(e) => setNoteUrgence(e.target.value)} className="!min-h-[44px] w-full text-sm" />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-700">N° OF Production (optionnel)</label>
-                <Input placeholder="Ex: OF-2026-012" value={ofNumero} onChange={(e) => setOfNumero(e.target.value)} className="!min-h-[42px] w-full text-sm" />
+                <label className="mb-1.5 block text-xs font-semibold text-gray-700">N° OF Production (optionnel)</label>
+                <Input placeholder="Ex: OF-2026-012" value={ofNumero} onChange={(e) => setOfNumero(e.target.value)} className="!min-h-[44px] w-full text-sm" />
               </div>
             </div>
           </Card>
@@ -840,56 +840,56 @@ export default function NouvelleCommande() {
                 const parsedNotes = parseOrderNotes(c.notes);
 
                 return (
-                  <Card key={c.id} className="overflow-hidden border border-gray-200 p-0 text-xs shadow-sm">
+                  <Card key={c.id} className="overflow-hidden border border-gray-200 p-0 text-sm shadow-sm">
                     {/* Bandeau d'en-tête : Client, Référence, Total */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-ink px-4 py-2.5 text-white">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-ink px-4 py-3 text-white">
                       <div className="min-w-0">
-                        <div className="font-serif text-base font-bold leading-tight">
+                        <div className="font-serif text-lg font-bold capitalize leading-tight">
                           {c.clients?.nom ?? 'Client'}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-gray-300">
-                          Réf. : <span className="font-semibold text-white">{c.reference}</span>
+                        <div className="mt-0.5 text-xs text-gray-300">
+                          Référence : <span className="font-semibold text-white">{c.reference}</span>
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         {parsedNotes.urgence && (
-                          <span className="rounded bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-ink">
+                          <span className="rounded bg-amber-400 px-2.5 py-1 text-xs font-bold text-ink">
                             ⚡ {parsedNotes.urgence}
                           </span>
                         )}
-                        <span className="rounded-full bg-brand px-3 py-1 text-xs font-bold text-white">
+                        <span className="rounded-full bg-brand px-3.5 py-1 text-sm font-bold text-white">
                           {total} pcs
                         </span>
                       </div>
                     </div>
 
                     {/* Grille d'informations clés clairement libellées */}
-                    <div className="grid grid-cols-2 gap-2 border-b border-gray-100 bg-surface/70 px-4 py-2.5 sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-3 border-b border-gray-200 bg-surface px-4 py-3 sm:grid-cols-4">
                       <div>
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Commercial</div>
-                        <div className="mt-0.5 font-bold text-ink">{c.commercial_nom?.trim() || 'Non précisé'}</div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Commercial</div>
+                        <div className="mt-0.5 text-sm font-bold capitalize text-ink">{c.commercial_nom?.trim() || 'Non précisé'}</div>
                       </div>
                       <div>
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Téléphone</div>
-                        <div className="mt-0.5 font-semibold text-ink">{c.clients?.telephone || '—'}</div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Téléphone</div>
+                        <div className="mt-0.5 text-sm font-semibold text-ink">{c.clients?.telephone || '—'}</div>
                       </div>
                       <div>
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Date commande</div>
-                        <div className="mt-0.5 font-semibold text-ink">{formatDate(c.date_commande)}</div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Date commande</div>
+                        <div className="mt-0.5 text-sm font-semibold text-ink">{formatDate(c.date_commande)}</div>
                       </div>
                       <div>
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Livraison prévue</div>
-                        <div className={`mt-0.5 font-bold ${c.date_livraison ? 'text-amber-800' : 'text-gray-400'}`}>
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Livraison prévue</div>
+                        <div className={`mt-0.5 text-sm font-bold ${c.date_livraison ? 'text-amber-800' : 'text-gray-400'}`}>
                           {c.date_livraison ? formatDate(c.date_livraison) : 'Non définie'}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-col gap-3 p-4">
+                    <div className="flex flex-col gap-4 p-4">
                       {/* Tableau Articles & Tailles */}
                       {byArticle.size > 0 && (
-                        <div className="flex flex-col gap-1.5">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                        <div className="flex flex-col gap-2">
+                          <div className="text-xs font-bold uppercase tracking-wide text-gray-500">
                             Articles & quantités ({byArticle.size})
                           </div>
                           <div className="overflow-hidden rounded border border-gray-200">
@@ -898,20 +898,20 @@ export default function NouvelleCommande() {
                               return (
                                 <div
                                   key={artName}
-                                  className={`flex flex-col gap-1.5 px-3 py-2 sm:flex-row sm:items-center sm:justify-between ${
+                                  className={`flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between ${
                                     ai > 0 ? 'border-t border-gray-200' : ''
                                   } ${ai % 2 === 1 ? 'bg-surface/40' : 'bg-white'}`}
                                 >
                                   <div className="flex items-center gap-2">
-                                    <span className="font-bold text-ink">{artName}</span>
-                                    <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-semibold text-gray-600">
+                                    <span className="text-sm font-bold capitalize text-ink">{artName}</span>
+                                    <span className="rounded bg-surface px-2 py-0.5 text-xs font-semibold text-gray-700">
                                       {subTotal} pcs
                                     </span>
                                   </div>
-                                  <div className="flex flex-wrap gap-1">
+                                  <div className="flex flex-wrap gap-1.5">
                                     {artLines.map((l, i) => (
-                                      <span key={i} className="rounded border border-gray-200 bg-surface/60 px-2 py-0.5 text-[11px] text-ink">
-                                        <strong>{l.quantite}</strong> × {l.taille} <span className="text-gray-500">({l.couleur})</span>
+                                      <span key={i} className="rounded border border-gray-200 bg-surface/60 px-2.5 py-1 text-xs font-medium text-ink">
+                                        <strong>{l.quantite}</strong> × {l.taille} <span className="text-gray-600">({l.couleur})</span>
                                       </span>
                                     ))}
                                   </div>
@@ -924,31 +924,31 @@ export default function NouvelleCommande() {
 
                       {/* Détails personnalisation structurés */}
                       {parsedNotes.items.length > 0 && (
-                        <div className="flex flex-col gap-1.5">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                        <div className="flex flex-col gap-2">
+                          <div className="text-xs font-bold uppercase tracking-wide text-gray-500">
                             Personnalisation & détails
                           </div>
-                          <div className="flex flex-col gap-1.5">
+                          <div className="flex flex-col gap-2">
                             {parsedNotes.items.map((it, ii) => (
-                              <div key={ii} className="flex flex-col gap-1 rounded border border-gray-200 bg-surface/50 px-3 py-2">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-bold text-ink">{it.nom}</span>
+                              <div key={ii} className="flex flex-col gap-1.5 rounded border border-gray-200 bg-surface/50 px-3.5 py-2.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-bold capitalize text-ink">{it.nom}</span>
                                   {it.marquage && (
-                                    <span className="rounded bg-brand/10 px-2 py-0.5 text-[11px] font-bold text-brand">
+                                    <span className="rounded bg-brand/10 px-2.5 py-0.5 text-xs font-bold text-brand">
                                       🧵 {it.marquage}
                                     </span>
                                   )}
                                   {it.emplacement && (
-                                    <span className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink">
+                                    <span className="rounded border border-gray-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-ink">
                                       📍 {it.emplacement}
                                     </span>
                                   )}
                                 </div>
                                 {(it.logo || it.dim || it.autres.length > 0) && (
-                                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-600">
-                                    {it.logo && <span><strong>Logo :</strong> {it.logo}</span>}
-                                    {it.dim && <span><strong>Dim. :</strong> {it.dim}</span>}
-                                    {it.autres.length > 0 && <span><strong>Note :</strong> {it.autres.join(' · ')}</span>}
+                                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs leading-relaxed text-gray-700">
+                                    {it.logo && <span><strong className="text-ink">Logo :</strong> {it.logo}</span>}
+                                    {it.dim && <span><strong className="text-ink">Dimensions :</strong> {it.dim}</span>}
+                                    {it.autres.length > 0 && <span><strong className="text-ink">Remarque :</strong> {it.autres.join(' · ')}</span>}
                                   </div>
                                 )}
                               </div>
