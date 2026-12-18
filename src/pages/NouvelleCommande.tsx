@@ -388,15 +388,20 @@ export default function NouvelleCommande() {
       />
 
       {tab === 'form' ? (
-        <div className="flex flex-col gap-4">
-          {/* 1. Client, Commercial & délai */}
-          <Card className="flex flex-col gap-3">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-brand">1 · Client, Commercial & délai</h2>
-            <div className="grid gap-2 sm:grid-cols-2">
+        <div className="flex flex-col gap-5">
+          {/* Étape 1 : Client, Commercial & Délais */}
+          <Card className="flex flex-col gap-4 p-4">
+            <div className="flex items-center gap-2 border-b border-gray-100 pb-2.5">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">1</span>
+              <h2 className="font-serif text-sm font-bold text-ink">Client, Commercial & Délais</h2>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
               <div>
+                <label className="mb-1 block text-[11px] font-semibold text-gray-600">Nom du client *</label>
                 <Input
                   list="clients-datalist"
-                  placeholder="Nom du client *"
+                  placeholder="Ex: Hôtel Atlas…"
                   value={clientNom}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -410,11 +415,15 @@ export default function NouvelleCommande() {
                   {clients.filter((c) => c.nom.trim().toLowerCase() !== 'stock').map((c) => <option key={c.id} value={c.nom} />)}
                 </datalist>
               </div>
-              <Input placeholder="Téléphone client" value={clientTel} onChange={(e) => setClientTel(e.target.value)} />
               <div>
+                <label className="mb-1 block text-[11px] font-semibold text-gray-600">Téléphone client</label>
+                <Input placeholder="Ex: 98 000 000" value={clientTel} onChange={(e) => setClientTel(e.target.value)} className="w-full" />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-gray-600">Nom du commercial *</label>
                 <Input
                   list="commerciaux-datalist"
-                  placeholder="Nom du commercial *"
+                  placeholder="Commercial responsable"
                   value={commercialNom}
                   onChange={(e) => setCommercialNom(e.target.value)}
                   className="w-full"
@@ -423,223 +432,275 @@ export default function NouvelleCommande() {
                   {commerciauxList.map((name) => <option key={name} value={name} />)}
                 </datalist>
               </div>
-              <Input type="date" value={dateLivraison} onChange={(e) => setDateLivraison(e.target.value)} title="Date livraison prévue" />
-              <Input placeholder="Note délai (ex: Date max 14 déc.)" value={noteUrgence} onChange={(e) => setNoteUrgence(e.target.value)} />
-              <Input placeholder="N° OF Production (optionnel)" value={ofNumero} onChange={(e) => setOfNumero(e.target.value)} />
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-gray-600">Date de livraison prévue</label>
+                <Input type="date" value={dateLivraison} onChange={(e) => setDateLivraison(e.target.value)} className="w-full" />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-gray-600">Note délai / urgence</label>
+                <Input placeholder="Ex: Date max 14 déc." value={noteUrgence} onChange={(e) => setNoteUrgence(e.target.value)} className="w-full" />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-gray-600">N° OF Production (optionnel)</label>
+                <Input placeholder="Ex: OF-2026-012" value={ofNumero} onChange={(e) => setOfNumero(e.target.value)} className="w-full" />
+              </div>
             </div>
           </Card>
 
-          {/* 2. Articles & détails spécifiques (multi-articles) */}
-          {articles.map((art, idx) => {
-            const artTotal = art.lines.reduce((s, l) => s + l.quantite, 0);
-            return (
-              <Card key={art.key} className="flex flex-col gap-3 border-l-4 border-brand">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-brand">
-                    Article #{idx + 1}{art.modeleNom.trim() ? ` · ${art.modeleNom.trim()}` : ''}
-                  </h2>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded bg-surface px-2 py-0.5 text-xs font-bold text-ink">
-                      {getArticleTotal(art)} pcs
-                    </span>
-                    {articles.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => setArticles((p) => p.filter((_, i) => i !== idx))}
-                        className="rounded border border-red-200 px-2 py-0.5 text-xs font-semibold text-brand hover:bg-red-50"
-                      >
-                        Supprimer
-                      </button>
-                    )}
-                  </div>
-                </div>
+          {/* Étape 2 : Articles & Personnalisation */}
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">2</span>
+                <h2 className="font-serif text-sm font-bold text-ink">
+                  Articles de la commande ({articles.length})
+                </h2>
+              </div>
+              <span className="text-xs font-semibold text-gray-500">Total : {totalCommandeQte} pcs</span>
+            </div>
 
-                <Input
-                  placeholder="Modèle / Article * (ex: Hoodie MR, Veste premium…)"
-                  value={art.modeleNom}
-                  onChange={(e) => updateArticle(idx, { modeleNom: e.target.value })}
-                />
-
-                {/* Tailles, couleurs & quantités de cet article */}
-                <div className="rounded border border-gray-200 bg-surface p-2.5">
-                  <div className="mb-2 flex flex-wrap gap-1">
-                    {TAILLES_RAPIDES.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => updateArticle(idx, { taille: t })}
-                        className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                          art.taille === t ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Input
-                      value={art.taille}
-                      onChange={(e) => updateArticle(idx, { taille: e.target.value })}
-                      placeholder="Taille"
-                      className="!min-h-[42px] w-20 text-xs"
-                    />
-                    <Input
-                      value={art.couleur}
-                      onChange={(e) => updateArticle(idx, { couleur: e.target.value })}
-                      placeholder="Couleur"
-                      className="!min-h-[42px] flex-1 text-xs"
-                    />
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => updateArticle(idx, { qte: Math.max(1, art.qte - 1) })}
-                        className="h-10 w-10 rounded border bg-white font-bold"
-                      >
-                        −
-                      </button>
-                      <input
-                        type="number"
-                        min={1}
-                        value={art.qte}
-                        onChange={(e) => updateArticle(idx, { qte: Math.max(1, parseInt(e.target.value, 10) || 1) })}
-                        className="h-10 w-14 rounded border bg-white text-center text-sm font-bold"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => updateArticle(idx, { qte: art.qte + 1 })}
-                        className="h-10 w-10 rounded border bg-white font-bold"
-                      >
-                        +
-                      </button>
+            {articles.map((art, idx) => {
+              const artTotal = art.lines.reduce((s, l) => s + l.quantite, 0);
+              return (
+                <Card key={art.key} className="overflow-hidden border-l-4 border-brand p-0">
+                  {/* En-tête de l'article */}
+                  <div className="flex items-center justify-between gap-2 border-b border-gray-200 bg-surface px-4 py-2.5">
+                    <div className="min-w-0 font-serif text-sm font-bold text-ink">
+                      Article #{idx + 1}
+                      {art.modeleNom.trim() ? <span className="font-sans font-normal text-gray-600"> · {art.modeleNom.trim()}</span> : ''}
                     </div>
-                    <Btn type="button" variant="ghost" onClick={() => addArticleLine(idx)} className="!min-h-[42px] text-xs">
-                      + Ligne
-                    </Btn>
-                  </div>
-
-                  {art.lines.length > 0 && (
-                    <div className="mt-2 flex flex-col gap-1">
-                      {art.lines.map((l, li) => (
-                        <div key={li} className="flex items-center justify-between rounded bg-white px-2.5 py-1.5 text-xs">
-                          <span>
-                            <strong>
-                              {l.quantite} / {l.taille}
-                            </strong>{' '}
-                            — {l.couleur}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => removeArticleLine(idx, li)}
-                            className="font-bold text-brand"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      ))}
-                      <div className="pt-1 text-right text-xs font-bold text-ink">Sous-total : {artTotal} pièce(s)</div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-xs font-bold text-brand">
+                        {getArticleTotal(art)} pcs
+                      </span>
+                      {articles.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setArticles((p) => p.filter((_, i) => i !== idx))}
+                          className="rounded border border-red-200 bg-white px-2 py-0.5 text-xs font-semibold text-brand hover:bg-red-50"
+                        >
+                          Supprimer
+                        </button>
+                      )}
                     </div>
-                  )}
-                </div>
-
-                {/* Personnalisation spécifique de cet article */}
-                <div className="flex flex-col gap-2.5 border-t border-gray-100 pt-2.5">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                    Détails & personnalisation de l'article #{idx + 1}
                   </div>
-                  <Seg
-                    value={art.marquage}
-                    onChange={(v) => updateArticle(idx, { marquage: v })}
-                    options={(['DTF', 'Broderie', 'Broderie + DTF', 'Sans marquage'] as TypeMarquage[]).map((m) => ({
-                      v: m,
-                      label: m,
-                    }))}
-                  />
 
-                  <label className="flex items-center gap-2 text-xs font-semibold text-ink">
-                    <input
-                      type="checkbox"
-                      checked={art.produitFini}
-                      onChange={(e) => updateArticle(idx, { produitFini: e.target.checked })}
-                      className="h-4 w-4 accent-red-600"
-                    />
-                    Produit fini depuis stock (ex: polo, veste — sans passage par coupe)
-                  </label>
-
-                  {art.marquage !== 'Sans marquage' && (
-                    <>
+                  <div className="flex flex-col gap-4 p-4">
+                    {/* A. Modèle & Quantités */}
+                    <div className="flex flex-col gap-2.5">
                       <div>
-                        <div className="mb-1 text-xs font-semibold text-gray-600">Emplacement(s)</div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {EMPLACEMENTS.map((emp) => {
-                            const active = art.emplacements.includes(emp);
-                            return (
-                              <button
-                                key={emp}
-                                type="button"
-                                onClick={() => toggleArticleEmplacement(idx, emp)}
-                                className={`rounded-full border px-3 py-1 text-xs font-semibold ${
-                                  active ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'
-                                }`}
-                              >
-                                {active ? '✔ ' : ''}
-                                {emp}
-                              </button>
-                            );
-                          })}
+                        <label className="mb-1 block text-[11px] font-semibold text-gray-600">Modèle / Article *</label>
+                        <Input
+                          placeholder="Ex: Hoodie MR, Veste premium, Polo…"
+                          value={art.modeleNom}
+                          onChange={(e) => updateArticle(idx, { modeleNom: e.target.value })}
+                          className="w-full"
+                        />
+                      </div>
+
+                      <div className="rounded border border-gray-200 bg-surface/70 p-3">
+                        <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                          Tailles, couleurs & quantités
                         </div>
+                        <div className="mb-2.5 flex flex-wrap gap-1">
+                          {TAILLES_RAPIDES.map((t) => (
+                            <button
+                              key={t}
+                              type="button"
+                              onClick={() => updateArticle(idx, { taille: t })}
+                              className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                                art.taille === t ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'
+                              }`}
+                            >
+                              {t}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Input
+                            value={art.taille}
+                            onChange={(e) => updateArticle(idx, { taille: e.target.value })}
+                            placeholder="Taille"
+                            className="!min-h-[40px] w-20 text-xs"
+                          />
+                          <Input
+                            value={art.couleur}
+                            onChange={(e) => updateArticle(idx, { couleur: e.target.value })}
+                            placeholder="Couleur"
+                            className="!min-h-[40px] flex-1 text-xs"
+                          />
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => updateArticle(idx, { qte: Math.max(1, art.qte - 1) })}
+                              className="h-10 w-9 rounded border bg-white font-bold"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min={1}
+                              value={art.qte}
+                              onChange={(e) => updateArticle(idx, { qte: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                              className="h-10 w-14 rounded border bg-white text-center text-sm font-bold"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => updateArticle(idx, { qte: art.qte + 1 })}
+                              className="h-10 w-9 rounded border bg-white font-bold"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <Btn type="button" variant="ghost" onClick={() => addArticleLine(idx)} className="!min-h-[40px] text-xs">
+                            + Ligne
+                          </Btn>
+                        </div>
+
+                        {art.lines.length > 0 && (
+                          <div className="mt-2.5 flex flex-col gap-1 border-t border-gray-200 pt-2">
+                            {art.lines.map((l, li) => (
+                              <div key={li} className="flex items-center justify-between rounded border border-gray-100 bg-white px-2.5 py-1.5 text-xs">
+                                <span>
+                                  <strong>{l.quantite} × {l.taille}</strong> — {l.couleur}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => removeArticleLine(idx, li)}
+                                  className="font-bold text-brand"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            ))}
+                            <div className="pt-1 text-right text-xs font-bold text-ink">Sous-total : {artTotal} pièce(s)</div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* B. Personnalisation */}
+                    <div className="flex flex-col gap-2.5 border-t border-gray-100 pt-3">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                        Personnalisation & provenance
+                      </div>
+                      <Seg
+                        value={art.marquage}
+                        onChange={(v) => updateArticle(idx, { marquage: v })}
+                        options={(['DTF', 'Broderie', 'Broderie + DTF', 'Sans marquage'] as TypeMarquage[]).map((m) => ({
+                          v: m,
+                          label: m,
+                        }))}
+                      />
+
+                      <label className="flex items-center gap-2 rounded border border-gray-200 bg-surface/60 px-3 py-2 text-xs font-semibold text-ink">
+                        <input
+                          type="checkbox"
+                          checked={art.produitFini}
+                          onChange={(e) => updateArticle(idx, { produitFini: e.target.checked })}
+                          className="h-4 w-4 accent-red-600"
+                        />
+                        Produit fini depuis stock (ex: polo, veste — sans passage par coupe)
+                      </label>
+
+                      {art.marquage !== 'Sans marquage' && (
+                        <>
+                          <div>
+                            <div className="mb-1 text-[11px] font-semibold text-gray-600">Emplacement(s)</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {EMPLACEMENTS.map((emp) => {
+                                const active = art.emplacements.includes(emp);
+                                return (
+                                  <button
+                                    key={emp}
+                                    type="button"
+                                    onClick={() => toggleArticleEmplacement(idx, emp)}
+                                    className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                                      active ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'
+                                    }`}
+                                  >
+                                    {active ? '✔ ' : ''}
+                                    {emp}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="grid gap-2.5 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-gray-600">Texte / Nom du logo</label>
+                              <Input
+                                placeholder="Nom ou texte à personnaliser"
+                                value={art.texteLogo}
+                                onChange={(e) => updateArticle(idx, { texteLogo: e.target.value })}
+                                className="w-full"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-gray-600">Dimensions / Couleurs fil</label>
+                              <Input
+                                placeholder="Ex: Dos 25cm, Or"
+                                value={art.dimensionsLogo}
+                                onChange={(e) => updateArticle(idx, { dimensionsLogo: e.target.value })}
+                                className="w-full"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {/* C. Notes & Photos */}
+                    <div className="flex flex-col gap-2.5 border-t border-gray-100 pt-3">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-gray-600">Détails & remarques spécifiques</label>
+                        <textarea
+                          rows={2}
+                          placeholder="Tissu spécial, coupe, finitions, emballage…"
+                          value={art.notesPerso}
+                          onChange={(e) => updateArticle(idx, { notesPerso: e.target.value })}
+                          className="w-full rounded border border-gray-300 p-2.5 text-sm"
+                        />
                       </div>
 
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        <Input
-                          placeholder="Texte / Nom du logo à personnaliser"
-                          value={art.texteLogo}
-                          onChange={(e) => updateArticle(idx, { texteLogo: e.target.value })}
-                        />
-                        <Input
-                          placeholder="Dimensions / Couleurs fil (ex: Dos 25cm, Or)"
-                          value={art.dimensionsLogo}
-                          onChange={(e) => updateArticle(idx, { dimensionsLogo: e.target.value })}
-                        />
-                      </div>
-                    </>
-                  )}
+                      <ImagePicker
+                        images={art.images}
+                        onChange={(imgs) => updateArticle(idx, { images: imgs })}
+                        onSelectProductTitle={(title) =>
+                          updateArticle(idx, { modeleNom: art.modeleNom || title })
+                        }
+                      />
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
 
-                  <textarea
-                    rows={2}
-                    placeholder="Détails spécifiques de cet article (tissu spécial, coupe, finitions, emballage…)"
-                    value={art.notesPerso}
-                    onChange={(e) => updateArticle(idx, { notesPerso: e.target.value })}
-                    className="rounded border border-gray-300 p-2.5 text-sm"
-                  />
+            <Btn
+              type="button"
+              variant="ghost"
+              onClick={() => setArticles((p) => [...p, createEmptyArticle()])}
+              className="border-dashed border-brand text-brand"
+              block
+            >
+              + Ajouter un autre article à cette commande
+            </Btn>
+          </div>
 
-                  <ImagePicker
-                    images={art.images}
-                    onChange={(imgs) => updateArticle(idx, { images: imgs })}
-                    onSelectProductTitle={(title) =>
-                      updateArticle(idx, { modeleNom: art.modeleNom || title })
-                    }
-                  />
-                </div>
-              </Card>
-            );
-          })}
-
-          <Btn
-            type="button"
-            variant="ghost"
-            onClick={() => setArticles((p) => [...p, createEmptyArticle()])}
-            className="border-dashed border-brand text-brand"
-            block
-          >
-            + Ajouter un autre article à cette commande
-          </Btn>
-
-          <Card className="flex flex-col gap-2 bg-surface">
-            <div className="flex items-center justify-between text-xs font-semibold text-ink">
-              <span>
-                Récapitulatif : <strong>{articles.length}</strong> article{articles.length > 1 ? 's' : ''}
+          {/* Étape 3 : Récapitulatif & Enregistrement */}
+          <Card className="flex flex-col gap-3 border-2 border-gray-200 bg-surface p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-ink text-xs font-bold text-white">3</span>
+                <span className="font-semibold text-ink">
+                  Récapitulatif : <strong>{articles.length}</strong> article{articles.length > 1 ? 's' : ''}
+                  {clientNom.trim() ? ` · ${clientNom.trim()}` : ''}
+                </span>
+              </div>
+              <span className="rounded-full bg-brand px-3 py-1 text-xs font-bold text-white">
+                Total : {totalCommandeQte} pièce(s)
               </span>
-              <span className="text-sm font-bold text-brand">Total : {totalCommandeQte} pièce(s)</span>
             </div>
             <Btn disabled={submit.isPending} onClick={() => submit.mutate()} block>
               {submit.isPending ? 'Enregistrement…' : '✔ Enregistrer la commande personnalisée'}
@@ -647,56 +708,66 @@ export default function NouvelleCommande() {
           </Card>
         </div>
       ) : (
-        /* Onglet 2 : Liste des commandes personnalisées avec nom du commercial */
-        <div className="flex flex-col gap-3">
-          <Input
-            type="search"
-            placeholder="Rechercher client, commercial, référence, article…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="!min-h-[42px] text-xs"
-          />
-
-          {commerciauxList.length > 0 && (
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
-              <button
-                type="button"
-                onClick={() => setCommercialFilter('all')}
-                className={`min-h-[36px] shrink-0 rounded-full border px-3 text-xs font-semibold ${
-                  commercialFilter === 'all' ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
-                }`}
-              >
-                Tous ({orders.length})
-              </button>
-              {commerciauxList.map((name) => {
-                const cnt = orders.filter((o) => (o.commercial_nom ?? '').trim().toLowerCase() === name.toLowerCase()).length;
-                const active = commercialFilter.toLowerCase() === name.toLowerCase();
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => setCommercialFilter(name)}
-                    className={`min-h-[36px] shrink-0 rounded-full border px-3 text-xs font-semibold ${
-                      active ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
-                    }`}
-                  >
-                    👤 {name} ({cnt})
-                  </button>
-                );
-              })}
+        /* Onglet 2 : Liste organisée des commandes personnalisées */
+        <div className="flex flex-col gap-4">
+          <Card className="flex flex-col gap-3 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Input
+                type="search"
+                placeholder="Rechercher client, commercial, référence, article…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="!min-h-[40px] flex-1 text-xs"
+              />
+              <div className="flex shrink-0 items-center gap-2 rounded bg-surface px-3 py-2 text-xs font-semibold text-ink">
+                <span>{filteredOrders.length} cmd</span>
+                <span className="text-gray-300">|</span>
+                <span className="text-brand">
+                  {filteredOrders.reduce((sum, o) => sum + (o.commande_lignes ?? []).reduce((s, l) => s + l.quantite, 0), 0)} pcs
+                </span>
+              </div>
             </div>
-          )}
+
+            {commerciauxList.length > 0 && (
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setCommercialFilter('all')}
+                  className={`min-h-[34px] shrink-0 rounded-full border px-3 text-xs font-semibold ${
+                    commercialFilter === 'all' ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
+                  }`}
+                >
+                  Tous ({orders.length})
+                </button>
+                {commerciauxList.map((name) => {
+                  const cnt = orders.filter((o) => (o.commercial_nom ?? '').trim().toLowerCase() === name.toLowerCase()).length;
+                  const active = commercialFilter.toLowerCase() === name.toLowerCase();
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => setCommercialFilter(name)}
+                      className={`min-h-[34px] shrink-0 rounded-full border px-3 text-xs font-semibold ${
+                        active ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
+                      }`}
+                    >
+                      👤 {name} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
 
           {loadingOrders ? (
             <Spinner />
           ) : !filteredOrders.length ? (
             <Empty text="Aucune commande personnalisée enregistrée." />
           ) : (
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-3">
               {filteredOrders.map((c) => {
                 const linesList = c.commande_lignes ?? [];
                 const total = linesList.reduce((s, l) => s + l.quantite, 0);
-                // Regrouper par article
                 const byArticle = new Map<string, { taille: string; couleur: string; quantite: number }[]>();
                 for (const l of linesList) {
                   const key = l.modeles?.nom ?? 'Article';
@@ -704,48 +775,71 @@ export default function NouvelleCommande() {
                 }
 
                 return (
-                  <Card key={c.id} className="flex flex-col gap-2 p-3 text-xs">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
+                  <Card key={c.id} className="overflow-hidden p-0 text-xs">
+                    {/* En-tête de commande */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-surface px-3.5 py-2.5">
                       <div className="min-w-0">
                         <div className="font-serif text-sm font-bold text-ink">
                           {c.clients?.nom ?? 'Client'}
-                          <span className="ml-1.5 font-sans text-xs font-normal text-gray-500">· {c.reference}</span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                            👤 Commercial : {c.commercial_nom?.trim() || 'Non précisé'}
-                          </span>
-                          <span className="text-[11px] text-gray-500">📅 {formatDate(c.date_commande)}</span>
-                          {c.date_livraison && (
-                            <span className="rounded bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                              Livraison : {formatDate(c.date_livraison)}
-                            </span>
-                          )}
+                        <div className="text-[11px] font-medium text-gray-500">
+                          {c.reference} · 📅 {formatDate(c.date_commande)}
                         </div>
                       </div>
-                      <span className="shrink-0 rounded bg-red-50 px-2.5 py-1 text-xs font-bold text-brand">
-                        {total} pcs
-                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {c.date_livraison && (
+                          <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                            Livraison : {formatDate(c.date_livraison)}
+                          </span>
+                        )}
+                        <span className="rounded-full bg-brand px-2.5 py-0.5 text-xs font-bold text-white">
+                          {total} pcs
+                        </span>
+                      </div>
                     </div>
 
-                    {byArticle.size > 0 && (
-                      <div className="flex flex-col gap-1.5 rounded bg-surface p-2">
-                        {[...byArticle.entries()].map(([artName, artLines]) => (
-                          <div key={artName} className="flex flex-col gap-0.5">
-                            <div className="font-bold text-ink">{artName}</div>
-                            <div className="flex flex-wrap gap-1">
-                              {artLines.map((l, i) => (
-                                <span key={i} className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px]">
-                                  <strong>{l.quantite}</strong> × {l.taille} ({l.couleur})
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
+                    {/* Corps de commande */}
+                    <div className="flex flex-col gap-2.5 p-3.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                          👤 {c.commercial_nom?.trim() || 'Commercial non précisé'}
+                        </span>
+                        {c.clients?.telephone && (
+                          <span className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] text-gray-600">
+                            📞 {c.clients.telephone}
+                          </span>
+                        )}
                       </div>
-                    )}
 
-                    {c.notes && <p className="text-gray-600">{c.notes}</p>}
+                      {byArticle.size > 0 && (
+                        <div className="divide-y divide-gray-100 rounded border border-gray-200 bg-surface/50">
+                          {[...byArticle.entries()].map(([artName, artLines]) => {
+                            const subTotal = artLines.reduce((s, l) => s + l.quantite, 0);
+                            return (
+                              <div key={artName} className="flex flex-col gap-1.5 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="font-bold text-ink">
+                                  {artName}
+                                  <span className="ml-1.5 font-normal text-gray-500">({subTotal} pcs)</span>
+                                </div>
+                                <div className="flex flex-wrap gap-1">
+                                  {artLines.map((l, i) => (
+                                    <span key={i} className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px]">
+                                      <strong>{l.quantite}</strong> × {l.taille} ({l.couleur})
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {c.notes && (
+                        <p className="rounded border-l-2 border-gray-300 bg-gray-50 px-2.5 py-1.5 text-[11px] text-gray-600">
+                          {c.notes}
+                        </p>
+                      )}
+                    </div>
                   </Card>
                 );
               })}
