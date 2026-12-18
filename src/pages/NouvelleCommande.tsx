@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase';
 import { hasBroderie, hasDTF } from '../lib/constants';
 import { todayDateStr } from '../lib/planJour';
 import { formatDate } from '../lib/format';
-import { Btn, Card, Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
+import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import ImagePicker, { type PickedImage } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
@@ -378,14 +378,26 @@ export default function NouvelleCommande() {
     <div className="flex flex-col gap-4">
       <PageTitle>Commandes personnalisées</PageTitle>
 
-      <Seg
-        value={tab}
-        onChange={setTab}
-        options={[
-          { v: 'form', label: '+ Nouvelle commande' },
-          { v: 'liste', label: `Liste commandes (${orders.length})` },
-        ]}
-      />
+      <div className="grid grid-cols-2 gap-1.5 rounded bg-surface p-1">
+        <button
+          type="button"
+          onClick={() => setTab('form')}
+          className={`min-h-[44px] rounded px-2 text-xs font-semibold transition-colors sm:text-sm ${
+            tab === 'form' ? 'bg-brand text-white shadow-sm' : 'text-ink hover:bg-white'
+          }`}
+        >
+          + Nouvelle commande
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('liste')}
+          className={`min-h-[44px] rounded px-2 text-xs font-semibold transition-colors sm:text-sm ${
+            tab === 'liste' ? 'bg-brand text-white shadow-sm' : 'text-ink hover:bg-white'
+          }`}
+        >
+          Liste ({orders.length})
+        </button>
+      </div>
 
       {tab === 'form' ? (
         <div className="flex flex-col gap-5">
@@ -491,7 +503,7 @@ export default function NouvelleCommande() {
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-gray-600">Modèle / Article *</label>
                         <Input
-                          placeholder="Ex: Hoodie MR, Veste premium, Polo…"
+                          placeholder="Ex: Hoodie, Veste, Polo…"
                           value={art.modeleNom}
                           onChange={(e) => updateArticle(idx, { modeleNom: e.target.value })}
                           className="w-full"
@@ -502,38 +514,38 @@ export default function NouvelleCommande() {
                         <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">
                           Tailles, couleurs & quantités
                         </div>
-                        <div className="mb-2.5 flex flex-wrap gap-1">
+                        <div className="mb-3 flex flex-wrap gap-1.5">
                           {TAILLES_RAPIDES.map((t) => (
                             <button
                               key={t}
                               type="button"
                               onClick={() => updateArticle(idx, { taille: t })}
-                              className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                                art.taille === t ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'
+                              className={`min-h-[36px] min-w-[40px] rounded-full border px-3 text-xs font-semibold transition-colors ${
+                                art.taille === t ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink hover:border-brand'
                               }`}
                             >
                               {t}
                             </button>
                           ))}
                         </div>
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[88px_1fr_auto_auto] sm:items-center">
                           <Input
                             value={art.taille}
                             onChange={(e) => updateArticle(idx, { taille: e.target.value })}
                             placeholder="Taille"
-                            className="!min-h-[40px] w-20 text-xs"
+                            className="!min-h-[40px] w-full text-xs"
                           />
                           <Input
                             value={art.couleur}
                             onChange={(e) => updateArticle(idx, { couleur: e.target.value })}
                             placeholder="Couleur"
-                            className="!min-h-[40px] flex-1 text-xs"
+                            className="!min-h-[40px] w-full text-xs"
                           />
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center justify-center gap-1">
                             <button
                               type="button"
                               onClick={() => updateArticle(idx, { qte: Math.max(1, art.qte - 1) })}
-                              className="h-10 w-9 rounded border bg-white font-bold"
+                              className="h-10 w-10 rounded border border-gray-300 bg-white text-base font-bold text-ink hover:border-brand"
                             >
                               −
                             </button>
@@ -542,17 +554,17 @@ export default function NouvelleCommande() {
                               min={1}
                               value={art.qte}
                               onChange={(e) => updateArticle(idx, { qte: Math.max(1, parseInt(e.target.value, 10) || 1) })}
-                              className="h-10 w-14 rounded border bg-white text-center text-sm font-bold"
+                              className="h-10 w-14 rounded border border-gray-300 bg-white text-center text-sm font-bold [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                             />
                             <button
                               type="button"
                               onClick={() => updateArticle(idx, { qte: art.qte + 1 })}
-                              className="h-10 w-9 rounded border bg-white font-bold"
+                              className="h-10 w-10 rounded border border-gray-300 bg-white text-base font-bold text-ink hover:border-brand"
                             >
                               +
                             </button>
                           </div>
-                          <Btn type="button" variant="ghost" onClick={() => addArticleLine(idx)} className="!min-h-[40px] text-xs">
+                          <Btn type="button" variant="ghost" onClick={() => addArticleLine(idx)} className="!min-h-[40px] w-full text-xs sm:w-auto">
                             + Ligne
                           </Btn>
                         </div>
@@ -584,14 +596,20 @@ export default function NouvelleCommande() {
                       <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                         Personnalisation & provenance
                       </div>
-                      <Seg
-                        value={art.marquage}
-                        onChange={(v) => updateArticle(idx, { marquage: v })}
-                        options={(['DTF', 'Broderie', 'Broderie + DTF', 'Sans marquage'] as TypeMarquage[]).map((m) => ({
-                          v: m,
-                          label: m,
-                        }))}
-                      />
+                      <div className="grid grid-cols-2 gap-1.5 rounded bg-surface p-1 sm:grid-cols-4">
+                        {(['DTF', 'Broderie', 'Broderie + DTF', 'Sans marquage'] as TypeMarquage[]).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => updateArticle(idx, { marquage: m })}
+                            className={`min-h-[40px] rounded px-2 text-xs font-semibold transition-colors ${
+                              art.marquage === m ? 'bg-brand text-white shadow-sm' : 'bg-white text-ink hover:bg-gray-50'
+                            }`}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
 
                       <label className="flex items-center gap-2 rounded border border-gray-200 bg-surface/60 px-3 py-2 text-xs font-semibold text-ink">
                         <input
@@ -615,8 +633,8 @@ export default function NouvelleCommande() {
                                     key={emp}
                                     type="button"
                                     onClick={() => toggleArticleEmplacement(idx, emp)}
-                                    className={`rounded-full border px-3 py-1 text-xs font-semibold ${
-                                      active ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'
+                                    className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition-colors ${
+                                      active ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink hover:border-ink'
                                     }`}
                                   >
                                     {active ? '✔ ' : ''}
@@ -711,15 +729,15 @@ export default function NouvelleCommande() {
         /* Onglet 2 : Liste organisée des commandes personnalisées */
         <div className="flex flex-col gap-4">
           <Card className="flex flex-col gap-3 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <Input
                 type="search"
-                placeholder="Rechercher client, commercial, référence, article…"
+                placeholder="Rechercher client, commercial, référence…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="!min-h-[40px] flex-1 text-xs"
+                className="!min-h-[42px] w-full flex-1 text-xs"
               />
-              <div className="flex shrink-0 items-center gap-2 rounded bg-surface px-3 py-2 text-xs font-semibold text-ink">
+              <div className="flex shrink-0 items-center justify-center gap-2 rounded bg-surface px-3 py-2 text-xs font-semibold text-ink">
                 <span>{filteredOrders.length} cmd</span>
                 <span className="text-gray-300">|</span>
                 <span className="text-brand">
@@ -835,9 +853,11 @@ export default function NouvelleCommande() {
                       )}
 
                       {c.notes && (
-                        <p className="rounded border-l-2 border-gray-300 bg-gray-50 px-2.5 py-1.5 text-[11px] text-gray-600">
-                          {c.notes}
-                        </p>
+                        <div className="flex flex-col gap-1 rounded border-l-2 border-gray-300 bg-gray-50 px-2.5 py-2 text-[11px] text-gray-600">
+                          {c.notes.split(' | ').map((part, pi) => (
+                            <div key={pi} className="leading-snug">{part}</div>
+                          ))}
+                        </div>
                       )}
                     </div>
                   </Card>
