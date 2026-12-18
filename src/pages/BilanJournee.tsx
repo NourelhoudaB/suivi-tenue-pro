@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useProfiles } from '../lib/queries';
 import {
-  buildBilanCsv, buildWhatsAppSummary, computeBilanByDepartement, computeBilanStats,
+  buildBilanCsv, computeBilanByDepartement, computeBilanStats,
   shiftDate, todayDateStr, useTachesJour,
 } from '../lib/planJour';
 import { CommandesStatusTable } from './SuiviCommandes';
@@ -161,10 +161,6 @@ export default function BilanJournee() {
     URL.revokeObjectURL(url);
   }
 
-  function shareWhatsApp() {
-    window.open(`https://wa.me/?text=${encodeURIComponent(buildWhatsAppSummary(date, filtered))}`, '_blank', 'noopener,noreferrer');
-  }
-
   const displayed = tab === 'todo' ? nonRealisees : filtered;
 
   return (
@@ -188,7 +184,6 @@ export default function BilanJournee() {
         </div>
         <div className="flex gap-1.5">
           <button type="button" disabled={exportingPdf} onClick={exportPdf} className="min-h-[40px] rounded border border-gray-200 px-2.5 text-xs font-semibold">PDF</button>
-          <button type="button" onClick={shareWhatsApp} className="min-h-[40px] rounded bg-green-600 px-2.5 text-xs font-semibold text-white">WhatsApp</button>
           <button type="button" onClick={exportCsv} className="min-h-[40px] rounded border border-gray-200 px-2.5 text-xs font-semibold">CSV</button>
           <button type="button" disabled={archiverBilan.isPending} onClick={() => archiverBilan.mutate()} className="min-h-[40px] rounded border border-gray-200 px-2.5 text-xs font-semibold">💾</button>
         </div>

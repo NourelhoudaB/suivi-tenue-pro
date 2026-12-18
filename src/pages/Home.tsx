@@ -171,7 +171,7 @@ export default function Home() {
               to="/bilan"
               icon={<IconReport />}
               title="Comptes rendus"
-              sub="Bilan du jour, réalisations, photos, PDF & WhatsApp"
+              sub="Bilan du jour, réalisations, photos, PDF & CSV"
             />
             <RowLink
               to="/reclamations"
