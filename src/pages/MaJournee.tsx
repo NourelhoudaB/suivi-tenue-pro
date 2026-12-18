@@ -8,7 +8,7 @@ import {
   formatTailles, requiresCompteRendu, todayDateStr, useTachesJour,
 } from '../lib/planJour';
 import {
-  RAISONS_BLOCAGE, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS,
+  DESTINATION_LABELS, RAISONS_BLOCAGE, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS,
 } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
 import type { StatutTacheJour, TacheJour } from '../lib/types';
@@ -33,24 +33,41 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
   const isDone = task.statut === 'termine';
   const isBlocked = task.statut === 'bloque' || task.statut === 'non_fait';
 
-  // Résumé court (max 3 infos clés)
-  const keyFacts = [
-    d?.quantite_prevue ? `${d.quantite_prevue} pcs` : null,
-    d?.tissu_ref ? `${d.tissu_ref}${d.tissu_couleur ? ` ${d.tissu_couleur}` : ''}` : null,
-    d?.laize_cm != null ? `Laize ${d.laize_cm} cm` : d?.nb_plis != null ? `${d.nb_plis} plis` : null,
-  ].filter(Boolean).join(' · ');
+  const isStockRole = task.role_cible === 'responsable_stock';
 
-  const hasMoreDetails = Boolean(
-    task.instructions ||
-    task.origine_note ||
-    d?.fournisseur ||
-    d?.lot ||
-    d?.tissu_dispo_m != null ||
-    d?.tailles?.length ||
-    ex.fichier_trace_url ||
-    ex.fichier_plt_url ||
-    (task.task_images?.length ?? 0) > 1,
-  );
+  // Résumé court (max 3 infos clés, adapté au rôle)
+  const keyFacts = isStockRole
+    ? [
+        d?.quantite_prevue ? `${d.quantite_prevue} pcs` : null,
+        ex.client_nom || task.commandes?.clients?.nom || null,
+        ex.commande_ref || task.commandes?.reference || null,
+        ex.etiquetage_destination ? (DESTINATION_LABELS[ex.etiquetage_destination] ?? ex.etiquetage_destination) : null,
+      ].filter(Boolean).join(' · ')
+    : [
+        d?.quantite_prevue ? `${d.quantite_prevue} pcs` : null,
+        d?.tissu_ref ? `${d.tissu_ref}${d.tissu_couleur ? ` ${d.tissu_couleur}` : ''}` : null,
+        d?.laize_cm != null ? `Laize ${d.laize_cm} cm` : d?.nb_plis != null ? `${d.nb_plis} plis` : null,
+      ].filter(Boolean).join(' · ');
+
+  const hasMoreDetails = isStockRole
+    ? Boolean(
+        task.instructions ||
+        d?.tailles?.length ||
+        ex.consignes_transfert ||
+        ex.etiquetage_destination ||
+        (task.task_images?.length ?? 0) > 1,
+      )
+    : Boolean(
+        task.instructions ||
+        task.origine_note ||
+        d?.fournisseur ||
+        d?.lot ||
+        d?.tissu_dispo_m != null ||
+        d?.tailles?.length ||
+        ex.fichier_trace_url ||
+        ex.fichier_plt_url ||
+        (task.task_images?.length ?? 0) > 1,
+      );
 
   async function setStatus(next: StatutTacheJour) {
     setBusy(true);
@@ -116,25 +133,40 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
           {showDetails && (
             <div className="mt-2 flex flex-col gap-2 rounded bg-surface p-2.5 text-xs text-gray-700">
               {task.instructions && <p className="font-medium text-ink">{task.instructions}</p>}
-              {d && (
+              {isStockRole ? (
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-gray-600">
-                  {d.nb_plis != null && <span>Plis : <strong>{d.nb_plis}</strong></span>}
-                  {d.fournisseur && <span>Fournisseur : <strong>{d.fournisseur}</strong></span>}
-                  {d.tissu_dispo_m != null && <span>Dispo : <strong>{d.tissu_dispo_m} m</strong></span>}
-                  {d.longueur_matelas != null && <span>Matelas : <strong>{d.longueur_matelas} m</strong></span>}
-                  {d.lot && <span>Lot : <strong>{d.lot}</strong></span>}
-                  {!!d.tailles?.length && <span>Tailles : <strong>{formatTailles(d.tailles)}</strong></span>}
+                  {!!d?.tailles?.length && <span>Tailles : <strong>{formatTailles(d.tailles)}</strong></span>}
+                  {ex.etiquetage_destination && (
+                    <span>Destination : <strong>{DESTINATION_LABELS[ex.etiquetage_destination] ?? ex.etiquetage_destination}</strong></span>
+                  )}
+                  {ex.consignes_transfert && <span>Consignes livraison : <strong>{ex.consignes_transfert}</strong></span>}
+                  <Link to="/a-expedier" className="font-semibold text-brand underline">
+                    🚚 Ouvrir À expédier / Bon de livraison →
+                  </Link>
                 </div>
-              )}
-              {ex.fichier_plt_url && (
-                <a href={ex.fichier_plt_url} target="_blank" rel="noreferrer" download={ex.fichier_plt_nom || undefined} className="font-semibold text-blue-700 underline">
-                  📎 {ex.fichier_plt_nom || 'Télécharger le fichier .plt (Modéliste)'}
-                </a>
-              )}
-              {ex.fichier_trace_url && (
-                <a href={ex.fichier_trace_url} target="_blank" rel="noreferrer" download={ex.fichier_trace_nom || undefined} className="font-semibold text-brand underline">
-                  📎 {ex.fichier_trace_nom || 'Ouvrir le fichier de tracé'}
-                </a>
+              ) : (
+                <>
+                  {d && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-gray-600">
+                      {d.nb_plis != null && <span>Plis : <strong>{d.nb_plis}</strong></span>}
+                      {d.fournisseur && <span>Fournisseur : <strong>{d.fournisseur}</strong></span>}
+                      {d.tissu_dispo_m != null && <span>Dispo : <strong>{d.tissu_dispo_m} m</strong></span>}
+                      {d.longueur_matelas != null && <span>Matelas : <strong>{d.longueur_matelas} m</strong></span>}
+                      {d.lot && <span>Lot : <strong>{d.lot}</strong></span>}
+                      {!!d.tailles?.length && <span>Tailles : <strong>{formatTailles(d.tailles)}</strong></span>}
+                    </div>
+                  )}
+                  {ex.fichier_plt_url && (
+                    <a href={ex.fichier_plt_url} target="_blank" rel="noreferrer" download={ex.fichier_plt_nom || undefined} className="font-semibold text-blue-700 underline">
+                      📎 {ex.fichier_plt_nom || 'Télécharger le fichier .plt (Modéliste)'}
+                    </a>
+                  )}
+                  {ex.fichier_trace_url && (
+                    <a href={ex.fichier_trace_url} target="_blank" rel="noreferrer" download={ex.fichier_trace_nom || undefined} className="font-semibold text-brand underline">
+                      📎 {ex.fichier_trace_nom || 'Ouvrir le fichier de tracé'}
+                    </a>
+                  )}
+                </>
               )}
               {(task.task_images?.length ?? 0) > 1 && (
                 <ImageThumbs images={task.task_images!.map((i) => ({ source: i.source, url: i.url, titre: i.titre, produit_url: i.produit_url }))} />
