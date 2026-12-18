@@ -75,6 +75,49 @@ function buildArticleResume(a: ArticleDraft): string {
     .join(' · ');
 }
 
+interface ParsedNoteArticle {
+  nom: string;
+  marquage?: string;
+  emplacement?: string;
+  logo?: string;
+  dim?: string;
+  autres: string[];
+}
+
+function parseOrderNotes(notes: string | null): { urgence: string | null; items: ParsedNoteArticle[] } {
+  if (!notes) return { urgence: null, items: [] };
+  let urgence: string | null = null;
+  const items: ParsedNoteArticle[] = [];
+
+  for (const rawPart of notes.split(' | ').map((s) => s.trim()).filter(Boolean)) {
+    if (/^urgence\s*:/i.test(rawPart)) {
+      urgence = rawPart.replace(/^urgence\s*:\s*/i, '').trim();
+      continue;
+    }
+    const m = rawPart.match(/^(.+?)\s*\((.+)\)$/);
+    const nom = m ? m[1].trim() : rawPart;
+    const body = m ? m[2].trim() : '';
+    const item: ParsedNoteArticle = { nom, autres: [] };
+    if (body) {
+      for (const seg of body.split(' · ').map((s) => s.trim()).filter(Boolean)) {
+        if (/^(dtf|broderie|impression|sans marquage)/i.test(seg) && !item.marquage) {
+          item.marquage = seg;
+        } else if (/^emplacement\s*:/i.test(seg)) {
+          item.emplacement = seg.replace(/^emplacement\s*:\s*/i, '').trim();
+        } else if (/^texte\/logo\s*:/i.test(seg)) {
+          item.logo = seg.replace(/^texte\/logo\s*:\s*/i, '').trim();
+        } else if (/^dim\s*:/i.test(seg)) {
+          item.dim = seg.replace(/^dim\s*:\s*/i, '').trim();
+        } else {
+          item.autres.push(seg);
+        }
+      }
+    }
+    items.push(item);
+  }
+  return { urgence, items };
+}
+
 interface CommandeRow {
   id: string;
   reference: string;
@@ -402,15 +445,18 @@ export default function NouvelleCommande() {
       {tab === 'form' ? (
         <div className="flex flex-col gap-5">
           {/* Étape 1 : Client, Commercial & Délais */}
-          <Card className="flex flex-col gap-4 p-4">
-            <div className="flex items-center gap-2 border-b border-gray-100 pb-2.5">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">1</span>
-              <h2 className="font-serif text-sm font-bold text-ink">Client, Commercial & Délais</h2>
+          <Card className="flex flex-col gap-3.5 p-4">
+            <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">1</span>
+                <h2 className="font-serif text-sm font-bold text-ink">Informations commande</h2>
+              </div>
+              <span className="text-[11px] text-gray-400">* champs obligatoires</span>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-600">Nom du client *</label>
+                <label className="mb-1 block text-[11px] font-semibold text-gray-700">Nom du client *</label>
                 <Input
                   list="clients-datalist"
                   placeholder="Ex: Hôtel Atlas…"
@@ -421,40 +467,40 @@ export default function NouvelleCommande() {
                     const found = clients.find((c) => c.nom.toLowerCase() === val.trim().toLowerCase());
                     if (found?.telephone && !clientTel) setClientTel(found.telephone);
                   }}
-                  className="w-full"
+                  className="!min-h-[42px] w-full text-sm"
                 />
                 <datalist id="clients-datalist">
                   {clients.filter((c) => c.nom.trim().toLowerCase() !== 'stock').map((c) => <option key={c.id} value={c.nom} />)}
                 </datalist>
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-600">Téléphone client</label>
-                <Input placeholder="Ex: 98 000 000" value={clientTel} onChange={(e) => setClientTel(e.target.value)} className="w-full" />
+                <label className="mb-1 block text-[11px] font-semibold text-gray-700">Téléphone client</label>
+                <Input placeholder="Ex: 98 000 000" value={clientTel} onChange={(e) => setClientTel(e.target.value)} className="!min-h-[42px] w-full text-sm" />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-600">Nom du commercial *</label>
+                <label className="mb-1 block text-[11px] font-semibold text-gray-700">Commercial responsable *</label>
                 <Input
                   list="commerciaux-datalist"
-                  placeholder="Commercial responsable"
+                  placeholder="Nom du commercial"
                   value={commercialNom}
                   onChange={(e) => setCommercialNom(e.target.value)}
-                  className="w-full"
+                  className="!min-h-[42px] w-full text-sm"
                 />
                 <datalist id="commerciaux-datalist">
                   {commerciauxList.map((name) => <option key={name} value={name} />)}
                 </datalist>
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-600">Date de livraison prévue</label>
-                <Input type="date" value={dateLivraison} onChange={(e) => setDateLivraison(e.target.value)} className="w-full" />
+                <label className="mb-1 block text-[11px] font-semibold text-gray-700">Date de livraison prévue</label>
+                <Input type="date" value={dateLivraison} onChange={(e) => setDateLivraison(e.target.value)} className="!min-h-[42px] w-full text-sm" />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-600">Note délai / urgence</label>
-                <Input placeholder="Ex: Date max 14 déc." value={noteUrgence} onChange={(e) => setNoteUrgence(e.target.value)} className="w-full" />
+                <label className="mb-1 block text-[11px] font-semibold text-gray-700">Note délai / urgence</label>
+                <Input placeholder="Ex: Date max 14 déc." value={noteUrgence} onChange={(e) => setNoteUrgence(e.target.value)} className="!min-h-[42px] w-full text-sm" />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-gray-600">N° OF Production (optionnel)</label>
-                <Input placeholder="Ex: OF-2026-012" value={ofNumero} onChange={(e) => setOfNumero(e.target.value)} className="w-full" />
+                <label className="mb-1 block text-[11px] font-semibold text-gray-700">N° OF Production (optionnel)</label>
+                <Input placeholder="Ex: OF-2026-012" value={ofNumero} onChange={(e) => setOfNumero(e.target.value)} className="!min-h-[42px] w-full text-sm" />
               </div>
             </div>
           </Card>
@@ -782,7 +828,7 @@ export default function NouvelleCommande() {
           ) : !filteredOrders.length ? (
             <Empty text="Aucune commande personnalisée enregistrée." />
           ) : (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-3.5">
               {filteredOrders.map((c) => {
                 const linesList = c.commande_lignes ?? [];
                 const total = linesList.reduce((s, l) => s + l.quantite, 0);
@@ -791,72 +837,123 @@ export default function NouvelleCommande() {
                   const key = l.modeles?.nom ?? 'Article';
                   byArticle.set(key, [...(byArticle.get(key) ?? []), l]);
                 }
+                const parsedNotes = parseOrderNotes(c.notes);
 
                 return (
-                  <Card key={c.id} className="overflow-hidden p-0 text-xs">
-                    {/* En-tête de commande */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-surface px-3.5 py-2.5">
+                  <Card key={c.id} className="overflow-hidden border border-gray-200 p-0 text-xs shadow-sm">
+                    {/* Bandeau d'en-tête : Client, Référence, Total */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-ink px-4 py-2.5 text-white">
                       <div className="min-w-0">
-                        <div className="font-serif text-sm font-bold text-ink">
+                        <div className="font-serif text-base font-bold leading-tight">
                           {c.clients?.nom ?? 'Client'}
                         </div>
-                        <div className="text-[11px] font-medium text-gray-500">
-                          {c.reference} · 📅 {formatDate(c.date_commande)}
+                        <div className="mt-0.5 text-[11px] text-gray-300">
+                          Réf. : <span className="font-semibold text-white">{c.reference}</span>
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {c.date_livraison && (
-                          <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                            Livraison : {formatDate(c.date_livraison)}
+                      <div className="flex shrink-0 items-center gap-2">
+                        {parsedNotes.urgence && (
+                          <span className="rounded bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-ink">
+                            ⚡ {parsedNotes.urgence}
                           </span>
                         )}
-                        <span className="rounded-full bg-brand px-2.5 py-0.5 text-xs font-bold text-white">
+                        <span className="rounded-full bg-brand px-3 py-1 text-xs font-bold text-white">
                           {total} pcs
                         </span>
                       </div>
                     </div>
 
-                    {/* Corps de commande */}
-                    <div className="flex flex-col gap-2.5 p-3.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                          👤 {c.commercial_nom?.trim() || 'Commercial non précisé'}
-                        </span>
-                        {c.clients?.telephone && (
-                          <span className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] text-gray-600">
-                            📞 {c.clients.telephone}
-                          </span>
-                        )}
+                    {/* Grille d'informations clés clairement libellées */}
+                    <div className="grid grid-cols-2 gap-2 border-b border-gray-100 bg-surface/70 px-4 py-2.5 sm:grid-cols-4">
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Commercial</div>
+                        <div className="mt-0.5 font-bold text-ink">{c.commercial_nom?.trim() || 'Non précisé'}</div>
                       </div>
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Téléphone</div>
+                        <div className="mt-0.5 font-semibold text-ink">{c.clients?.telephone || '—'}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Date commande</div>
+                        <div className="mt-0.5 font-semibold text-ink">{formatDate(c.date_commande)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Livraison prévue</div>
+                        <div className={`mt-0.5 font-bold ${c.date_livraison ? 'text-amber-800' : 'text-gray-400'}`}>
+                          {c.date_livraison ? formatDate(c.date_livraison) : 'Non définie'}
+                        </div>
+                      </div>
+                    </div>
 
+                    <div className="flex flex-col gap-3 p-4">
+                      {/* Tableau Articles & Tailles */}
                       {byArticle.size > 0 && (
-                        <div className="divide-y divide-gray-100 rounded border border-gray-200 bg-surface/50">
-                          {[...byArticle.entries()].map(([artName, artLines]) => {
-                            const subTotal = artLines.reduce((s, l) => s + l.quantite, 0);
-                            return (
-                              <div key={artName} className="flex flex-col gap-1.5 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="font-bold text-ink">
-                                  {artName}
-                                  <span className="ml-1.5 font-normal text-gray-500">({subTotal} pcs)</span>
-                                </div>
-                                <div className="flex flex-wrap gap-1">
-                                  {artLines.map((l, i) => (
-                                    <span key={i} className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px]">
-                                      <strong>{l.quantite}</strong> × {l.taille} ({l.couleur})
+                        <div className="flex flex-col gap-1.5">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                            Articles & quantités ({byArticle.size})
+                          </div>
+                          <div className="overflow-hidden rounded border border-gray-200">
+                            {[...byArticle.entries()].map(([artName, artLines], ai) => {
+                              const subTotal = artLines.reduce((s, l) => s + l.quantite, 0);
+                              return (
+                                <div
+                                  key={artName}
+                                  className={`flex flex-col gap-1.5 px-3 py-2 sm:flex-row sm:items-center sm:justify-between ${
+                                    ai > 0 ? 'border-t border-gray-200' : ''
+                                  } ${ai % 2 === 1 ? 'bg-surface/40' : 'bg-white'}`}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-bold text-ink">{artName}</span>
+                                    <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-semibold text-gray-600">
+                                      {subTotal} pcs
                                     </span>
-                                  ))}
+                                  </div>
+                                  <div className="flex flex-wrap gap-1">
+                                    {artLines.map((l, i) => (
+                                      <span key={i} className="rounded border border-gray-200 bg-surface/60 px-2 py-0.5 text-[11px] text-ink">
+                                        <strong>{l.quantite}</strong> × {l.taille} <span className="text-gray-500">({l.couleur})</span>
+                                      </span>
+                                    ))}
+                                  </div>
                                 </div>
-                              </div>
-                            );
-                          })}
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
 
-                      {c.notes && (
-                        <div className="flex flex-col gap-1 rounded border-l-2 border-gray-300 bg-gray-50 px-2.5 py-2 text-[11px] text-gray-600">
-                          {c.notes.split(' | ').map((part, pi) => (
-                            <div key={pi} className="leading-snug">{part}</div>
-                          ))}
+                      {/* Détails personnalisation structurés */}
+                      {parsedNotes.items.length > 0 && (
+                        <div className="flex flex-col gap-1.5">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                            Personnalisation & détails
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            {parsedNotes.items.map((it, ii) => (
+                              <div key={ii} className="flex flex-col gap-1 rounded border border-gray-200 bg-surface/50 px-3 py-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-bold text-ink">{it.nom}</span>
+                                  {it.marquage && (
+                                    <span className="rounded bg-brand/10 px-2 py-0.5 text-[11px] font-bold text-brand">
+                                      🧵 {it.marquage}
+                                    </span>
+                                  )}
+                                  {it.emplacement && (
+                                    <span className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink">
+                                      📍 {it.emplacement}
+                                    </span>
+                                  )}
+                                </div>
+                                {(it.logo || it.dim || it.autres.length > 0) && (
+                                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-600">
+                                    {it.logo && <span><strong>Logo :</strong> {it.logo}</span>}
+                                    {it.dim && <span><strong>Dim. :</strong> {it.dim}</span>}
+                                    {it.autres.length > 0 && <span><strong>Note :</strong> {it.autres.join(' · ')}</span>}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>
