@@ -67,11 +67,32 @@ function useToShipCount() {
   });
 }
 
+function useStockDashboardKpis(enabled: boolean) {
+  return useQuery({
+    queryKey: ['stock_dashboard_kpis'],
+    enabled,
+    queryFn: async () => {
+      const [cmds, res, mats] = await Promise.all([
+        supabase.from('commandes').select('id', { count: 'exact', head: true }).neq('statut', 'termine'),
+        supabase.from('reservations_stock').select('id', { count: 'exact', head: true }).in('statut', ['reservee', 'preparee']),
+        supabase.from('stock_matieres').select('stock_dispo, seuil_alerte'),
+      ]);
+      const lowStock = (mats.data ?? []).filter((m) => Number(m.stock_dispo) <= Number(m.seuil_alerte)).length;
+      return {
+        commandesEnCours: cmds.count ?? 0,
+        reservationsActives: res.count ?? 0,
+        alertesStock: lowStock,
+      };
+    },
+  });
+}
+
 export default function Home() {
   const { profile, hasRole } = useAuth();
   const toShip = useToShipCount();
   const { data: notifs } = useNotifications();
   const [showMore, setShowMore] = useState(false);
+  const stockKpis = useStockDashboardKpis(profile?.role === 'responsable_stock');
   if (!profile) return null;
   const r = profile.role;
   const worker = (STAGES as string[]).includes(r);
@@ -242,14 +263,43 @@ export default function Home() {
       )}
 
       {r === 'responsable_stock' && (
-        <Section title="Stock & Suivi livraisons">
-          <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi de toutes les commandes" sub="Suivre l'état de chaque commande jusqu'à livraison" />
-          <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Réserver des produits existants du stock" />
-          <RowLink to="/besoin" icon={<IconCalc />} title="Calcul de besoin" sub="Calculer les besoins matière et vérifier les pénuries" />
-          <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier / Livraison" sub="Lignes en attente de livraison" badge={toShip.data} />
-          <RowLink to="/matieres" icon={<IconStock />} title="Stock matières" sub="Mettre à jour les quantités disponibles" />
-          <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Tâches du jour et réceptions" />
-        </Section>
+        <>
+          {/* KPIs en direct pour piloter stock & livraisons */}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Link to="/suivi-commandes" className="flex flex-col items-center justify-center rounded border border-gray-200 bg-white p-3 text-center transition-colors hover:border-brand">
+              <span className="text-2xl font-bold text-ink">{stockKpis.data?.commandesEnCours ?? '—'}</span>
+              <span className="mt-0.5 text-xs font-medium text-gray-600">Commandes en cours</span>
+            </Link>
+            <Link to="/a-expedier" className={`flex flex-col items-center justify-center rounded border p-3 text-center transition-colors hover:border-brand ${(toShip.data ?? 0) > 0 ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-white'}`}>
+              <span className={`text-2xl font-bold ${(toShip.data ?? 0) > 0 ? 'text-amber-800' : 'text-ink'}`}>{toShip.data ?? 0}</span>
+              <span className="mt-0.5 text-xs font-medium text-gray-600">Lignes à livrer</span>
+            </Link>
+            <Link to="/reservations" className="flex flex-col items-center justify-center rounded border border-gray-200 bg-white p-3 text-center transition-colors hover:border-brand">
+              <span className="text-2xl font-bold text-blue-800">{stockKpis.data?.reservationsActives ?? '—'}</span>
+              <span className="mt-0.5 text-xs font-medium text-gray-600">Réservations actives</span>
+            </Link>
+            <Link to="/matieres" className={`flex flex-col items-center justify-center rounded border p-3 text-center transition-colors hover:border-brand ${(stockKpis.data?.alertesStock ?? 0) > 0 ? 'border-brand bg-red-50' : 'border-gray-200 bg-white'}`}>
+              <span className={`text-2xl font-bold ${(stockKpis.data?.alertesStock ?? 0) > 0 ? 'text-brand' : 'text-green-700'}`}>{stockKpis.data?.alertesStock ?? 0}</span>
+              <span className="mt-0.5 text-xs font-medium text-gray-600">Alertes matières</span>
+            </Link>
+          </div>
+
+          <Section title="1 · Suivi & Livraison">
+            <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi de toutes les commandes" sub="État en direct, étapes et branches Broderie / DTF jusqu'à livraison" badge={stockKpis.data?.commandesEnCours} />
+            <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier / Livraison" sub="Valider les lignes prêtes et suivre les livraisons en retard" badge={toShip.data} />
+          </Section>
+
+          <Section title="2 · Stock, Réservations & Besoins">
+            <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Réserver et préparer les produits finis existants en stock" badge={stockKpis.data?.reservationsActives} />
+            <RowLink to="/besoin" icon={<IconCalc />} title="Calcul de besoin" sub="Calculer les besoins matière par commande et anticiper les pénuries" />
+            <RowLink to="/matieres" icon={<IconStock />} title="Stock matières" sub="Consulter et mettre à jour les quantités disponibles et seuils d'alerte" badge={stockKpis.data?.alertesStock} />
+          </Section>
+
+          <Section title="3 · Quotidien & Alertes">
+            <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Tâches du jour et réceptions atelier" />
+            <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Ruptures tissu, livraisons à risque et lots prêts" badge={unreadNotifs} />
+          </Section>
+        </>
       )}
 
       {r === 'responsable_impression' && (
