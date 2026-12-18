@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useProfiles } from '../lib/queries';
 import {
-  buildBilanCsv, buildWhatsAppSummary, computeBilanStats,
+  buildBilanCsv, buildWhatsAppSummary, computeBilanByDepartement, computeBilanStats,
   shiftDate, todayDateStr, useTachesJour,
 } from '../lib/planJour';
+import { CommandesStatusTable } from './SuiviCommandes';
 import { computeReclamationStats, useReclamations } from '../lib/reclamations';
 import { PRODUCTION_ROLES, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { calcDurationMinutes, formatMinutes, formatTaskDuration } from '../lib/format';
@@ -67,6 +68,7 @@ export default function BilanJournee() {
   }, [tasks, roleFilter, personFilter, orderSearch]);
 
   const stats = useMemo(() => computeBilanStats(filtered), [filtered]);
+  const bilanParDept = useMemo(() => computeBilanByDepartement(filtered), [filtered]);
   const nonRealisees = useMemo(() => filtered.filter((t) => t.statut !== 'termine'), [filtered]);
 
   const workerDurations = useMemo(() => {
@@ -222,6 +224,47 @@ export default function BilanJournee() {
           <div className="text-[11px] text-gray-500">Problèmes</div>
         </Card>
       </div>
+
+      {/* Bilan segmenté par département : réalisations & base d'objectifs atteignables */}
+      {bilanParDept.length > 0 && (
+        <Card className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif text-sm font-bold text-ink">📊 Bilan par département</h2>
+            <span className="text-[11px] text-gray-500">Réalisé par département (aide aux objectifs)</span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {bilanParDept.map((dept) => (
+              <div key={dept.role} className="flex flex-col gap-1 rounded border border-gray-200 bg-surface p-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-ink">{dept.label}</span>
+                  <span className="font-bold text-brand">{dept.tauxRealisation}%</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
+                  <div className="h-full rounded-full bg-brand" style={{ width: `${dept.tauxRealisation}%` }} />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-gray-600">
+                  <span>Tâches : <strong>{dept.terminees}/{dept.total}</strong> terminées</span>
+                  {dept.qtePrevue > 0 && (
+                    <span>Pièces : <strong>{dept.qteFaite}/{dept.qtePrevue}</strong></span>
+                  )}
+                  {dept.bloquees > 0 && (
+                    <span className="font-semibold text-brand">⚠ {dept.bloquees} blocage(s)</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {/* Compte rendu : tableau d'état des commandes (aide à la décision + assignation chaîne) */}
+      <Card className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between">
+          <h2 className="font-serif text-sm font-bold text-ink">📋 État actuel des commandes (Compte rendu)</h2>
+          <span className="text-[11px] text-gray-500">Étape en cours & assignation chaîne</span>
+        </div>
+        <CommandesStatusTable canAssignChaine compact />
+      </Card>
 
       {/* Durées par travailleur (tous les comptes) */}
       {workerDurations.length > 0 && (

@@ -160,7 +160,7 @@ export default function Matieres() {
     <div className="flex flex-col gap-4">
       <PageTitle>Matières & stock</PageTitle>
       <Seg value={tab} onChange={setTab} options={[{ v: 'stock', label: 'Stock' }, { v: 'conso', label: 'Consommations par modèle' }]} />
-      {tab === 'stock' ? <Stock canEdit={!!profile && ['admin', 'responsable', 'magasin_expedition'].includes(profile.role)} /> : <Consommations canEdit={manager} />}
+      {tab === 'stock' ? <Stock canEdit={!!profile && ['admin', 'responsable', 'responsable_stock'].includes(profile.role)} /> : <Consommations canEdit={manager} />}
     </div>
   );
 }

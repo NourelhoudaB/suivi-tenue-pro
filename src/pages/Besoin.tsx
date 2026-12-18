@@ -51,8 +51,8 @@ function OverrideEditor({ r, commandeId }: { r: BesoinResult; commandeId: string
 export default function Besoin() {
   const [params, setParams] = useSearchParams();
   const commandeId = params.get('commande') ?? '';
-  const { profile } = useAuth();
-  const manager = !!profile && ['admin', 'responsable'].includes(profile.role);
+  const { profile, hasAnyRole } = useAuth();
+  const manager = !!profile && hasAnyRole(['admin', 'responsable', 'responsable_stock', 'traceur']);
 
   const commandes = useQuery({
     queryKey: ['commandes', 'select'],

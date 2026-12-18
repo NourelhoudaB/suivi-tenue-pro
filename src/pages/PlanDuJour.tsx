@@ -8,9 +8,10 @@ import {
   useTacheModeles, useTachesJour,
 } from '../lib/planJour';
 import {
-  EMPLACEMENTS_PERSO, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
+  DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE, EMPLACEMENTS_PERSO, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
   STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_LABELS, TYPES_MARQUAGE,
 } from '../lib/constants';
+import { ReservationsStockPanel } from './ReservationsStock';
 import { formatTaskDuration } from '../lib/format';
 import type { AppRole, Priorite, ProductionRole, TacheJour, TacheModele, TypeTravail, UserRoleRow } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
@@ -276,6 +277,18 @@ export default function PlanDuJour() {
     }
     return counts;
   }, [tasks]);
+
+  const assignChaine = useMutation({
+    mutationFn: async ({ commandeId, chaine }: { commandeId: string; chaine: string | null }) => {
+      const { error } = await supabase.from('commandes').update({ chaine_production: chaine }).eq('id', commandeId);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      toast('Chaîne de production assignée ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
 
   const dispatchTask = useMutation({
     mutationFn: async ({ taskId, assigneeId }: { taskId: string; assigneeId: string | null }) => {
@@ -771,7 +784,7 @@ export default function PlanDuJour() {
                   </>
                 )}
 
-                {(form.role_cible === 'semi_fini' || form.role_cible === 'magasin_expedition') && (
+                {form.role_cible === 'responsable_stock' && (
                   <>
                     <Input placeholder="Tailles (ex: M:40, L:50)" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="sm:col-span-2" />
                     <Input placeholder="Consignes de transfert / expédition" value={form.consignes_transfert} onChange={(e) => setForm({ ...form, consignes_transfert: e.target.value })} className="sm:col-span-2" />
@@ -984,9 +997,24 @@ export default function PlanDuJour() {
                         {ex.etiquetage_en_cours && <span>En cours : <strong>{ex.etiquetage_en_cours}</strong></span>}
                         {ex.etiquetage_destination && (
                           <span className="font-bold text-green-700">
-                            ✔ C'est bon ({ex.etiquetage_destination.replace('_', ' ')}{ex.etiquetage_cest_bon_qte ? ` : ${ex.etiquetage_cest_bon_qte}` : ''})
+                            ✔ C'est bon ({DESTINATION_LABELS[ex.etiquetage_destination] ?? ex.etiquetage_destination.replace('_', ' ')}{ex.etiquetage_cest_bon_qte ? ` : ${ex.etiquetage_cest_bon_qte}` : ''})
                           </span>
                         )}
+                      </div>
+                    )}
+                    {t.commande_id && (
+                      <div className="flex flex-wrap items-center gap-2 rounded bg-white p-2">
+                        <span className="font-semibold text-gray-600">Chaîne production :</span>
+                        <Select
+                          defaultValue={ex.etiquetage_destination ?? ''}
+                          onChange={(e) => assignChaine.mutate({ commandeId: t.commande_id!, chaine: e.target.value || null })}
+                          className="!min-h-[34px] text-[11px]"
+                        >
+                          <option value="">— Choisir chaîne —</option>
+                          {DESTINATIONS_ETIQUETAGE.map((dest) => (
+                            <option key={dest.v} value={dest.v}>{dest.label}</option>
+                          ))}
+                        </Select>
                       </div>
                     )}
                     {(ex.fichier_plt_url || ex.fichier_trace_url) && (
@@ -1031,6 +1059,10 @@ export default function PlanDuJour() {
           })}
         </div>
       )}
+      {/* Réservation produit existant dans l'Ordre du jour */}
+      <Card className="p-3">
+        <ReservationsStockPanel dateFilter={date} embedded />
+      </Card>
     </div>
   );
 }

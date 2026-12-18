@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { hasBroderie, hasDTF } from '../lib/constants';
 import { todayDateStr } from '../lib/planJour';
 import { formatDate } from '../lib/format';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
 import ImagePicker, { type PickedImage } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
-type TypeMarquage = 'Impression' | 'Broderie' | 'Impression + Broderie' | 'Sans marquage';
+type TypeMarquage = 'DTF' | 'Broderie' | 'Broderie + DTF' | 'Sans marquage';
 
 const TAILLES_RAPIDES = ['S', 'M', 'L', 'XL', '2XL', '3XL', 'T1', 'T2', 'T3', 'Standard'];
 const EMPLACEMENTS = ['Cœur / Poitrine', 'Dos', 'Manche G', 'Manche D', 'Col', 'Poche'];
@@ -27,6 +28,7 @@ interface ArticleDraft {
   qte: number;
   lines: OrderLineDraft[];
   marquage: TypeMarquage;
+  produitFini: boolean;
   emplacements: string[];
   texteLogo: string;
   dimensionsLogo: string;
@@ -42,7 +44,8 @@ function createEmptyArticle(): ArticleDraft {
     couleur: 'Noir',
     qte: 5,
     lines: [],
-    marquage: 'Impression',
+    marquage: 'DTF',
+    produitFini: false,
     emplacements: ['Cœur / Poitrine'],
     texteLogo: '',
     dimensionsLogo: '',
@@ -187,6 +190,7 @@ export default function NouvelleCommande() {
   const submit = useMutation({
     mutationFn: async () => {
       if (!clientNom.trim()) throw new Error('Indiquez le nom du client');
+      if (clientNom.trim().toLowerCase() === 'stock') throw new Error('« Stock » n\'est pas un client valide');
       if (!commercialNom.trim()) throw new Error('Indiquez le nom du commercial');
       if (articles.length === 0) throw new Error('Ajoutez au moins un article');
       for (let i = 0; i < articles.length; i++) {
@@ -283,58 +287,69 @@ export default function NouvelleCommande() {
         const totalQte = finalLines.reduce((s, l) => s + l.quantite, 0);
         const couleurs = [...new Set(finalLines.map((l) => l.couleur))].join(' / ');
 
-        const { data: tache, error: tErr } = await supabase
-          .from('taches_jour')
-          .insert({
-            date: today,
-            role_cible: 'modeliste',
-            commande_id: cmd.id,
-            modele: nomArticle,
-            titre: `${nomArticle} – ${clientNom.trim()}`,
-            instructions: articleResume,
-            priorite: noteUrgence.trim() ? 'haute' : 'normale',
-            statut: 'a_faire',
-            origine: 'manuelle',
-            type_travail: 'fabrication',
-          })
-          .select('id')
-          .single();
-        if (tErr) throw tErr;
+        // Déterminer les rôles initiaux selon le type de personnalisation & produit fini
+        const targetRoles: ('modeliste' | 'responsable_picage' | 'responsable_impression')[] = [];
+        if (!a.produitFini) targetRoles.push('modeliste');
+        if (hasBroderie(a.marquage)) targetRoles.push('responsable_picage');
+        if (hasDTF(a.marquage)) targetRoles.push('responsable_impression');
+        if (targetRoles.length === 0) targetRoles.push('modeliste');
 
-        if (tache?.id) {
-          const { error: detErr } = await supabase.from('tache_details').insert({
-            tache_id: tache.id,
-            tissu_couleur: couleurs,
-            tailles: finalLines.map((l) => ({ taille: `${l.taille} (${l.couleur})`, quantite: l.quantite })),
-            quantite_prevue: totalQte,
-            extras: {
-              client_nom: clientNom.trim(),
-              client_tel: clientTel.trim(),
-              commercial_nom: commName,
-              commande_ref: ref,
-              ...(ofNumero.trim() ? { of_numero: ofNumero.trim() } : {}),
-              type_marquage: a.marquage,
-              emplacements: a.marquage !== 'Sans marquage' ? a.emplacements.join(', ') : '',
-              texte_logo: a.texteLogo.trim(),
-              dimensions_logo: a.dimensionsLogo.trim(),
-              date_max: noteUrgence.trim() || (dateLivraison ? `Livraison ${dateLivraison.split('-').reverse().join('/')}` : ''),
-              rque: a.notesPerso.trim(),
-            },
-          });
-          if (detErr) throw detErr;
+        for (const targetRole of targetRoles) {
+          const { data: tache, error: tErr } = await supabase
+            .from('taches_jour')
+            .insert({
+              date: today,
+              role_cible: targetRole,
+              commande_id: cmd.id,
+              modele: nomArticle,
+              titre: `${nomArticle} – ${clientNom.trim()}`,
+              instructions: articleResume,
+              priorite: noteUrgence.trim() ? 'haute' : 'normale',
+              statut: 'a_faire',
+              origine: 'manuelle',
+              type_travail: 'fabrication',
+            })
+            .select('id')
+            .single();
+          if (tErr) throw tErr;
 
-          if (a.images.length) {
-            const { error: imgErr } = await supabase.from('task_images').insert(
-              a.images.map((im) => ({
-                tache_id: tache.id,
-                commande_id: cmd.id,
-                source: im.source,
-                url: im.url,
-                titre: im.titre,
-                produit_url: im.produit_url ?? null,
-              })),
-            );
-            if (imgErr) throw imgErr;
+          if (tache?.id) {
+            const { error: detErr } = await supabase.from('tache_details').insert({
+              tache_id: tache.id,
+              tissu_couleur: couleurs,
+              tailles: finalLines.map((l) => ({ taille: `${l.taille} (${l.couleur})`, quantite: l.quantite })),
+              quantite_prevue: totalQte,
+              extras: {
+                client_nom: clientNom.trim(),
+                client_tel: clientTel.trim(),
+                commercial_nom: commName,
+                commande_ref: ref,
+                ...(ofNumero.trim() ? { of_numero: ofNumero.trim() } : {}),
+                type_marquage: a.marquage,
+                produit_fini: a.produitFini ? '1' : '',
+                broderie_provenance: a.produitFini ? 'stock' : 'etiquetage',
+                emplacements: a.marquage !== 'Sans marquage' ? a.emplacements.join(', ') : '',
+                texte_logo: a.texteLogo.trim(),
+                dimensions_logo: a.dimensionsLogo.trim(),
+                date_max: noteUrgence.trim() || (dateLivraison ? `Livraison ${dateLivraison.split('-').reverse().join('/')}` : ''),
+                rque: a.notesPerso.trim(),
+              },
+            });
+            if (detErr) throw detErr;
+
+            if (a.images.length) {
+              const { error: imgErr } = await supabase.from('task_images').insert(
+                a.images.map((im) => ({
+                  tache_id: tache.id,
+                  commande_id: cmd.id,
+                  source: im.source,
+                  url: im.url,
+                  titre: im.titre,
+                  produit_url: im.produit_url ?? null,
+                })),
+              );
+              if (imgErr) throw imgErr;
+            }
           }
         }
       }
@@ -392,7 +407,7 @@ export default function NouvelleCommande() {
                   className="w-full"
                 />
                 <datalist id="clients-datalist">
-                  {clients.map((c) => <option key={c.id} value={c.nom} />)}
+                  {clients.filter((c) => c.nom.trim().toLowerCase() !== 'stock').map((c) => <option key={c.id} value={c.nom} />)}
                 </datalist>
               </div>
               <Input placeholder="Téléphone client" value={clientTel} onChange={(e) => setClientTel(e.target.value)} />
@@ -534,11 +549,21 @@ export default function NouvelleCommande() {
                   <Seg
                     value={art.marquage}
                     onChange={(v) => updateArticle(idx, { marquage: v })}
-                    options={(['Impression', 'Broderie', 'Impression + Broderie', 'Sans marquage'] as TypeMarquage[]).map((m) => ({
+                    options={(['DTF', 'Broderie', 'Broderie + DTF', 'Sans marquage'] as TypeMarquage[]).map((m) => ({
                       v: m,
                       label: m,
                     }))}
                   />
+
+                  <label className="flex items-center gap-2 text-xs font-semibold text-ink">
+                    <input
+                      type="checkbox"
+                      checked={art.produitFini}
+                      onChange={(e) => updateArticle(idx, { produitFini: e.target.checked })}
+                      className="h-4 w-4 accent-red-600"
+                    />
+                    Produit fini depuis stock (ex: polo, veste — sans passage par coupe)
+                  </label>
 
                   {art.marquage !== 'Sans marquage' && (
                     <>

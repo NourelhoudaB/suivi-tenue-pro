@@ -30,9 +30,9 @@ export default function Reclamations() {
   const toast = useToast();
 
   const isManager = hasAnyRole(['admin', 'responsable']);
-  const canCreate = hasAnyRole(['admin', 'responsable', 'etiquetage', 'commercial', 'magasin_expedition']);
+  const canCreate = hasAnyRole(['admin', 'responsable', 'etiquetage', 'responsable_stock']);
   const canFollowUp = hasAnyRole(['admin', 'responsable', 'etiquetage']);
-  const canManageRestes = hasAnyRole(['admin', 'responsable', 'magasin_expedition', 'etiquetage']);
+  const canManageRestes = hasAnyRole(['admin', 'responsable', 'responsable_stock', 'etiquetage']);
 
   const [tab, setTab] = useState<'list' | 'analyse' | 'restes' | 'st'>('list');
   const [showNew, setShowNew] = useState(false);

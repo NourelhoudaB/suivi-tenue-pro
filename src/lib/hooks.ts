@@ -22,6 +22,7 @@ const MAP: Record<string, string[]> = {
   reclamation_lignes: ['reclamations'],
   restes_stock: ['restes_stock'],
   semi_fini_stock: ['semi_fini_stock'],
+  reservations_stock: ['reservations_stock'],
   sous_traitants: ['sous_traitants'],
   user_roles: ['user_roles'],
 };
@@ -79,7 +80,7 @@ export function useLateAlerts() {
   const { profile } = useAuth();
   useEffect(() => {
     if (!profile || !navigator.onLine) return;
-    if (!['admin', 'responsable', 'commercial', 'magasin_expedition'].includes(profile.role)) return;
+    if (!['admin', 'responsable', 'commercial', 'responsable_stock'].includes(profile.role)) return;
     if (sessionStorage.getItem('stp_late_alerts')) return;
     sessionStorage.setItem('stp_late_alerts', '1');
     supabase.rpc('generer_alertes_retard').then(() => qc.invalidateQueries({ queryKey: ['notifications'] }));

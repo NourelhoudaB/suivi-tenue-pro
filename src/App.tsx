@@ -31,6 +31,11 @@ const BilanJournee = lazy(() => import('./pages/BilanJournee'));
 const ReglesWorkflow = lazy(() => import('./pages/ReglesWorkflow'));
 const Reclamations = lazy(() => import('./pages/Reclamations'));
 const NouvelleCommande = lazy(() => import('./pages/NouvelleCommande'));
+const SuiviCommandes = lazy(() => import('./pages/SuiviCommandes'));
+const ReservationsStock = lazy(() => import('./pages/ReservationsStock'));
+const Impression = lazy(() => import('./pages/Impression'));
+const Picage = lazy(() => import('./pages/Picage'));
+const Broderie = lazy(() => import('./pages/Broderie'));
 
 function Protected({ children }: { children: ReactNode }) {
   const { session, profile, loading, signOut } = useAuth();
@@ -47,9 +52,10 @@ function Protected({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function Guard({ roles, children }: { roles: AppRole[]; children: ReactNode }) {
+function Guard({ roles, denyPrimary, children }: { roles: AppRole[]; denyPrimary?: AppRole[]; children: ReactNode }) {
   const { profile, hasAnyRole } = useAuth();
   if (!profile || !hasAnyRole(roles)) return <Navigate to="/" replace />;
+  if (denyPrimary && denyPrimary.includes(profile.role)) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 
@@ -63,15 +69,20 @@ export default function App() {
         <Route element={<Protected><Layout /></Protected>}>
           <Route index element={<Home />} />
           <Route path="import" element={<Guard roles={R.import}><ImportPage /></Guard>} />
-          <Route path="a-expedier" element={<Guard roles={R.aExpedier}><AExpedier /></Guard>} />
-          <Route path="besoin" element={<Guard roles={R.besoin}><Besoin /></Guard>} />
-          <Route path="matieres" element={<Guard roles={R.matieres}><Matieres /></Guard>} />
+          <Route path="a-expedier" element={<Guard roles={R.aExpedier} denyPrimary={['traceur']}><AExpedier /></Guard>} />
+          <Route path="besoin" element={<Guard roles={R.besoin} denyPrimary={['commercial']}><Besoin /></Guard>} />
+          <Route path="matieres" element={<Guard roles={R.matieres} denyPrimary={['traceur']}><Matieres /></Guard>} />
           <Route path="etape/modeliste" element={<Guard roles={['modeliste', 'responsable', 'admin']}><Modeliste /></Guard>} />
           <Route path="etape/traceur" element={<Guard roles={['traceur', 'responsable', 'admin']}><Traceur /></Guard>} />
           <Route path="etape/matelassage" element={<Guard roles={['matelassage', 'responsable', 'admin']}><Matelassage /></Guard>} />
           <Route path="etape/coupe" element={<Guard roles={['coupe', 'responsable', 'admin']}><Coupe /></Guard>} />
           <Route path="etape/etiquetage" element={<Guard roles={['etiquetage', 'responsable', 'admin']}><Etiquetage /></Guard>} />
           <Route path="etape/semi_fini" element={<Guard roles={['etiquetage', 'responsable', 'admin']}><SemiFini /></Guard>} />
+          <Route path="etape/impression" element={<Guard roles={R.impression}><Impression /></Guard>} />
+          <Route path="etape/picage" element={<Guard roles={R.picage}><Picage /></Guard>} />
+          <Route path="etape/broderie" element={<Guard roles={R.broderie}><Broderie /></Guard>} />
+          <Route path="suivi-commandes" element={<Guard roles={R.suiviCommandes}><SuiviCommandes /></Guard>} />
+          <Route path="reservations" element={<Guard roles={R.reservations}><ReservationsStock /></Guard>} />
           <Route path="ticket/:ordreId" element={<Ticket />} />
           <Route path="taches" element={<Guard roles={R.taches}><Taches /></Guard>} />
           <Route path="ordres" element={<Guard roles={R.ordres}><Ordres /></Guard>} />
@@ -82,8 +93,8 @@ export default function App() {
           <Route path="ma-journee" element={<Guard roles={R.maJournee}><MaJournee /></Guard>} />
           <Route path="bilan" element={<Guard roles={R.bilan}><BilanJournee /></Guard>} />
           <Route path="workflow" element={<Guard roles={R.workflow}><ReglesWorkflow /></Guard>} />
-          <Route path="reclamations" element={<Guard roles={R.reclamations}><Reclamations /></Guard>} />
-          <Route path="nouvelle-commande" element={<Guard roles={R.nouvelleCommande}><NouvelleCommande /></Guard>} />
+          <Route path="reclamations" element={<Guard roles={R.reclamations} denyPrimary={['traceur', 'commercial']}><Reclamations /></Guard>} />
+          <Route path="nouvelle-commande" element={<Guard roles={R.nouvelleCommande} denyPrimary={['traceur']}><NouvelleCommande /></Guard>} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

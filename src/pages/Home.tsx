@@ -199,7 +199,12 @@ export default function Home() {
 
             {showMore && (
               <div className="mt-2 flex flex-col gap-2">
+                <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="État par commande, branches Broderie/DTF & chaîne" />
+                <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Produits finis réservés depuis le stock" />
                 <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
+                <RowLink to="/etape/impression" icon={<IconLayers />} title="Poste Impression (DTF)" sub="Test, validation, lancement & presse DTF" />
+                <RowLink to="/etape/picage" icon={<IconLayers />} title="Poste Picage (Broderie)" sub="Test, validation & fiche technique Wilcom" />
+                <RowLink to="/etape/broderie" icon={<IconLayers />} title="Poste Machine Broderie" sub="Démarrer / Terminer & durée automatique" />
                 <RowLink to="/etape/etiquetage" icon={<IconLayers />} title="Poste Étiquetage" sub="Reste coupé, prêt couture & chaînes" />
                 <RowLink to="/etape/semi_fini" icon={<IconStock />} title="Stock Semi-fini & Sorties chaîne" sub="État actuel coupé / prêt à couture et sorties" />
                 <RowLink to="/ordres" icon={<IconLayers />} title="Ordres de production" sub="Suivi par étape et file de coupe" />
@@ -215,7 +220,7 @@ export default function Home() {
         </>
       )}
 
-      {hasRole('commercial') && r !== 'admin' && r !== 'responsable' && (
+      {hasRole('commercial') && r !== 'admin' && r !== 'responsable' && r !== 'traceur' && (
         <>
           <Link
             to="/nouvelle-commande"
@@ -223,27 +228,76 @@ export default function Home() {
           >
             <div>
               <div className="font-serif text-lg font-bold">+ Nouvelle commande personnalisée</div>
-              <div className="text-xs text-white/85">Client, tailles, impression/broderie, logo et photo</div>
+              <div className="text-xs text-white/85">Client, tailles, DTF/broderie, logo et photo</div>
             </div>
             <IconChevron width={22} height={22} />
           </Link>
 
-          <Section title="Expédition & Besoins">
+          <Section title="Suivi commandes">
+            <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="État actuel et étape de chaque commande (lecture seule)" />
             <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes restantes en temps réel" badge={toShip.data} />
-            <RowLink to="/besoin" icon={<IconCalc />} title="Calcul besoin matière" sub="Consulter les besoins d'une commande" />
-            <RowLink to="/reclamations" icon={<IconReport />} title="Réclamations sous-traitant" sub="Consulter ou signaler une pièce manquante" />
             <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Importer le sheet commercial" />
           </Section>
         </>
       )}
 
-      {r === 'magasin_expedition' && (
-        <Section title="Magasin & Expédition">
-          <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Tâches du jour et transferts semi-fini" />
-          <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes non expédiées en direct" badge={toShip.data} />
+      {r === 'responsable_stock' && (
+        <Section title="Stock & Suivi livraisons">
+          <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi de toutes les commandes" sub="Suivre l'état de chaque commande jusqu'à livraison" />
+          <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Réserver des produits existants du stock" />
+          <RowLink to="/besoin" icon={<IconCalc />} title="Calcul de besoin" sub="Calculer les besoins matière et vérifier les pénuries" />
+          <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier / Livraison" sub="Lignes en attente de livraison" badge={toShip.data} />
           <RowLink to="/matieres" icon={<IconStock />} title="Stock matières" sub="Mettre à jour les quantités disponibles" />
-          <RowLink to="/besoin" icon={<IconCalc />} title="Calcul besoin matière" sub="Vérifier les pénuries par commande" />
+          <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Tâches du jour et réceptions" />
         </Section>
+      )}
+
+      {r === 'responsable_impression' && (
+        <>
+          <Link
+            to="/etape/impression"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Responsable Impression (DTF)</div>
+              <div className="text-xs text-white/85">Test logo, validation, lancement & presse DTF</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Liste rapide et comptes rendus" />
+        </>
+      )}
+
+      {r === 'responsable_picage' && (
+        <>
+          <Link
+            to="/etape/picage"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Responsable Picage (Broderie)</div>
+              <div className="text-xs text-white/85">Test logo, validation & fiche technique Wilcom</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Liste rapide et comptes rendus" />
+        </>
+      )}
+
+      {r === 'responsable_broderie' && (
+        <>
+          <Link
+            to="/etape/broderie"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Responsable Machine Broderie</div>
+              <div className="text-xs text-white/85">Démarrer / Terminer avec calcul automatique du temps</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Liste rapide et comptes rendus" />
+        </>
       )}
     </div>
   );

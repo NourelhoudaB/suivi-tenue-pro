@@ -30,14 +30,22 @@ export function useOrdresEtape(stage: Etape) {
   });
 }
 
-function FicheMatelassageCard({ task, userId }: { task: TacheJour; userId: string }) {
+function FicheMatelassageCard({
+  task,
+  userId,
+  commandeTraces,
+}: {
+  task: TacheJour;
+  userId: string;
+  commandeTraces: TacheJour[];
+}) {
   const qc = useQueryClient();
   const toast = useToast();
   const d = task.tache_details;
   const ex = d?.extras ?? {};
 
   const [header, setHeader] = useState<FicheHeaderData>({
-    client: ex.client_nom || task.commandes?.clients?.nom || 'Stock',
+    client: ex.client_nom || task.commandes?.clients?.nom || '',
     telephone: ex.client_tel || '',
     nt_ref: ex.nt_ref || ex.ref_trace_titre || '',
     modele: task.modele || task.titre,
@@ -116,14 +124,52 @@ function FicheMatelassageCard({ task, userId }: { task: TacheJour; userId: strin
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
-          {task.origine === 'automatique' && (
-            <p className="text-[11px] font-semibold text-blue-700">⚡ {task.origine_note}</p>
-          )}
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+            <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-900">
+              📚 Nombre de plis : {totalPlis > 0 ? totalPlis : (d?.nb_plis ?? ex.nb_plis_trace ?? '—')}
+            </span>
+            {task.origine === 'automatique' && (
+              <span className="text-blue-700">⚡ {task.origine_note}</span>
+            )}
+          </div>
         </div>
         <span className={`shrink-0 rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
           {STATUT_JOUR_LABELS[task.statut]}
         </span>
       </div>
+
+      {/* Tous les tracés appartenant à la même commande */}
+      {commandeTraces.length > 0 && (
+        <div className="flex flex-col gap-1.5 rounded border border-blue-200 bg-blue-50/60 p-2.5 text-xs">
+          <div className="font-bold text-blue-900">
+            📐 Tous les tracés de cette commande ({commandeTraces.length})
+          </div>
+          <div className="flex flex-col gap-1">
+            {commandeTraces.map((tr) => {
+              const td = tr.tache_details;
+              const tex = td?.extras ?? {};
+              const besoin = tex.besoin_tissu_m || tex.conso_estimee;
+              return (
+                <div key={tr.id} className="flex flex-wrap items-center justify-between gap-1 rounded bg-white px-2.5 py-1.5">
+                  <div className="font-semibold text-ink">
+                    {tex.nt_ref ? `[${tex.nt_ref}] ` : ''}{tr.titre}
+                    {td?.tissu_ref ? ` · ${td.tissu_ref}` : ''}
+                    {td?.tissu_couleur ? ` (${td.tissu_couleur})` : ''}
+                    {td?.laize_cm ? ` · Laize ${td.laize_cm}cm` : ''}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {besoin && <span className="rounded bg-amber-50 px-1.5 py-0.5 font-bold text-amber-900">Besoin : {besoin} m</span>}
+                    {td?.nb_plis != null && <span className="rounded bg-surface px-1.5 py-0.5 font-bold text-ink">{td.nb_plis} plis</span>}
+                    <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_JOUR_CLASSES[tr.statut]}`}>
+                      {STATUT_JOUR_LABELS[tr.statut]}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Si des photos ou quantités commande existent, afficher le bandeau photo */}
       {(!!task.task_images?.length || header.type_marquage || ex.emplacements) && (
@@ -173,6 +219,22 @@ export default function Matelassage() {
   const { data: tasks = [], isLoading } = useTachesJour(date);
   const matTasks = tasks.filter((t) => t.role_cible === 'matelassage');
 
+  const cmdIds = [...new Set(matTasks.map((t) => t.commande_id).filter(Boolean) as string[])];
+  const { data: allCommandeTraces = [] } = useQuery({
+    queryKey: ['taches_jour', 'traces_par_commande', cmdIds.join(',')],
+    enabled: cmdIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('taches_jour')
+        .select('id, commande_id, titre, modele, statut, date, tache_details(*)')
+        .eq('role_cible', 'traceur')
+        .in('commande_id', cmdIds)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as unknown as TacheJour[];
+    },
+  });
+
   return (
     <div className="flex flex-col gap-4">
       <PageTitle right={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />}>
@@ -184,7 +246,14 @@ export default function Matelassage() {
       ) : !matTasks.length ? (
         <Empty text="Aucune fiche de matelassage pour cette date." />
       ) : (
-        matTasks.map((t) => <FicheMatelassageCard key={t.id} task={t} userId={session?.user.id ?? ''} />)
+        matTasks.map((t) => (
+          <FicheMatelassageCard
+            key={t.id}
+            task={t}
+            userId={session?.user.id ?? ''}
+            commandeTraces={t.commande_id ? allCommandeTraces.filter((tr) => tr.commande_id === t.commande_id) : []}
+          />
+        ))
       )}
     </div>
   );

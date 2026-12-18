@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -32,7 +33,7 @@ function FicheTraceurCard({
   const ofNumero = ex.of_numero || task.ordres_production?.numero || '';
 
   const [header, setHeader] = useState<FicheHeaderData>({
-    client: ex.client_nom || task.commandes?.clients?.nom || 'Stock',
+    client: ex.client_nom || task.commandes?.clients?.nom || '',
     telephone: ex.client_tel || '',
     nt_ref: ex.nt_ref || '',
     modele: task.modele || task.titre,
@@ -48,6 +49,11 @@ function FicheTraceurCard({
   const [laize, setLaize] = useState(d?.laize_cm != null ? String(d.laize_cm) : '');
   const [conso, setConso] = useState(ex.conso_estimee ?? '');
   const [rendement, setRendement] = useState(ex.rendement ?? '');
+  const [longueurTrace, setLongueurTrace] = useState(ex.longueur_trace_m ?? '');
+  const [plisTrace, setPlisTrace] = useState(ex.nb_plis_trace ?? (d?.nb_plis != null ? String(d.nb_plis) : ''));
+  const [besoinM, setBesoinM] = useState(ex.besoin_tissu_m ?? '');
+  const [besoinNote, setBesoinNote] = useState(ex.besoin_tissu_note ?? '');
+  const [addingTrace, setAddingTrace] = useState(false);
   const [fichierUrl, setFichierUrl] = useState(ex.fichier_trace_url ?? '');
   const [fichierNom, setFichierNom] = useState(ex.fichier_trace_nom ?? '');
   const [estReference, setEstReference] = useState(ex.est_reference === '1');
@@ -76,9 +82,71 @@ function FicheTraceurCard({
     toast(`Tracé de référence « ${rex.nt_ref || refTask.titre} » appliqué ✔`, 'ok');
   }
 
+  const computedBesoin = (() => {
+    const l = parseFloat(longueurTrace.replace(',', '.'));
+    const p = parseInt(plisTrace, 10);
+    if (!isNaN(l) && l > 0 && !isNaN(p) && p > 0) return (l * p).toFixed(2);
+    return besoinM;
+  })();
+
+  async function addExtraTrace() {
+    setAddingTrace(true);
+    try {
+      const nextNum = (parseInt(ex.trace_numero || '1', 10) || 1) + 1;
+      const baseTitre = task.titre.replace(/\s*\(Tracé #\d+\)$/i, '');
+      const { data: newT, error: tErr } = await supabase
+        .from('taches_jour')
+        .insert({
+          date: task.date,
+          role_cible: 'traceur',
+          assigne_a: userId || null,
+          commande_id: task.commande_id,
+          ordre_id: task.ordre_id,
+          modele: task.modele,
+          titre: `${baseTitre} (Tracé #${nextNum})`,
+          instructions: task.instructions,
+          priorite: task.priorite,
+          statut: 'a_faire',
+          origine: 'manuelle',
+          type_travail: task.type_travail ?? 'fabrication',
+        })
+        .select('id')
+        .single();
+      if (tErr) throw tErr;
+      if (newT?.id) {
+        const { error: detErr } = await supabase.from('tache_details').insert({
+          tache_id: newT.id,
+          tissu_ref: tissuRef.trim(),
+          tissu_couleur: tissuCouleur.trim(),
+          laize_cm: laize !== '' ? Number(laize) : null,
+          tailles: d?.tailles ?? [],
+          quantite_prevue: d?.quantite_prevue ?? 0,
+          extras: {
+            client_nom: header.client,
+            client_tel: header.telephone,
+            commande_ref: commandeRef,
+            of_numero: ofNumero,
+            type_marquage: header.type_marquage,
+            emplacements: ex.emplacements ?? '',
+            date_max: header.date_max,
+            trace_numero: String(nextNum),
+          },
+        });
+        if (detErr) throw detErr;
+      }
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      toast(`Tracé supplémentaire #${nextNum} ajouté ✔`, 'ok');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Erreur ajout tracé', 'err');
+    } finally {
+      setAddingTrace(false);
+    }
+  }
+
   async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
     setSaving(true);
     try {
+      const finalBesoin = (besoinM.trim() || computedBesoin || conso).trim();
       const nextExtras: Record<string, string> = {
         ...ex,
         client_nom: header.client,
@@ -90,8 +158,12 @@ function FicheTraceurCard({
           ? {
               rque: header.rque,
               remarques_trace: header.rque,
-              conso_estimee: conso,
+              conso_estimee: conso || finalBesoin,
               rendement,
+              longueur_trace_m: longueurTrace.trim(),
+              nb_plis_trace: plisTrace.trim(),
+              besoin_tissu_m: finalBesoin,
+              besoin_tissu_note: besoinNote.trim(),
               fichier_trace_url: fichierUrl,
               fichier_trace_nom: fichierNom,
               est_reference: estReference ? '1' : '',
@@ -105,6 +177,7 @@ function FicheTraceurCard({
           tissu_couleur: tissuCouleur.trim(),
           tissu_dispo_m: tissuDispo !== '' ? Number(tissuDispo) : null,
           laize_cm: laize !== '' ? Number(laize) : null,
+          nb_plis: plisTrace !== '' ? parseInt(plisTrace, 10) || null : (d?.nb_plis ?? null),
           quantite_prevue: d?.quantite_prevue ?? 0,
           tailles: d?.tailles ?? [],
           extras: nextExtras,
@@ -280,6 +353,66 @@ function FicheTraceurCard({
         )}
       </div>
 
+      {/* Calcul de besoin après CHAQUE tracé (pour Matelassage & Stock) */}
+      <div className="flex flex-col gap-2 rounded border border-amber-300 bg-amber-50/50 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-bold text-amber-900">📐 Calcul de besoin (après ce tracé)</div>
+          {task.commande_id && (
+            <Link
+              to={`/besoin?commande=${task.commande_id}`}
+              className="rounded border border-amber-400 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:border-brand hover:text-brand"
+            >
+              Ouvrir calcul matière →
+            </Link>
+          )}
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="text-[10px] font-bold text-gray-700">Longueur tracé (m)</label>
+            <Input
+              disabled={traceurReadOnly}
+              type="number"
+              step="0.01"
+              value={longueurTrace}
+              onChange={(e) => setLongueurTrace(e.target.value)}
+              placeholder="Ex: 3.5"
+              className="mt-0.5 !min-h-[38px] w-full text-xs"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-gray-700">Nb plis estimé</label>
+            <Input
+              disabled={traceurReadOnly}
+              type="number"
+              min={1}
+              value={plisTrace}
+              onChange={(e) => setPlisTrace(e.target.value)}
+              placeholder="Ex: 20"
+              className="mt-0.5 !min-h-[38px] w-full text-xs"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-brand">Besoin tissu (m)</label>
+            <Input
+              disabled={traceurReadOnly}
+              type="number"
+              step="0.01"
+              value={besoinM || computedBesoin}
+              onChange={(e) => setBesoinM(e.target.value)}
+              placeholder="Total m"
+              className="mt-0.5 !min-h-[38px] w-full text-xs font-bold"
+            />
+          </div>
+        </div>
+        <Input
+          disabled={traceurReadOnly}
+          value={besoinNote}
+          onChange={(e) => setBesoinNote(e.target.value)}
+          placeholder="Note tissu à préparer depuis stock pour Matelassage / Coupe…"
+          className="!min-h-[38px] text-xs"
+        />
+      </div>
+
       {/* Fichier de tracé (joint par le Traceur uniquement) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {fichierUrl ? (
@@ -297,21 +430,28 @@ function FicheTraceurCard({
         )}
       </div>
 
-      {!isDone && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          {task.statut === 'a_faire' && (
-            <Btn variant="orange" disabled={saving} onClick={() => saveFiche('en_cours')} className="flex-1">
-              ▶ Démarrer
+      <div className="flex flex-wrap gap-2 pt-1">
+        {!isDone && (
+          <>
+            {task.statut === 'a_faire' && (
+              <Btn variant="orange" disabled={saving} onClick={() => saveFiche('en_cours')} className="flex-1">
+                ▶ Démarrer
+              </Btn>
+            )}
+            <Btn variant="ghost" disabled={saving} onClick={() => saveFiche()} className="text-xs">
+              💾 Enregistrer
             </Btn>
-          )}
-          <Btn variant="ghost" disabled={saving} onClick={() => saveFiche()} className="text-xs">
-            💾 Enregistrer
+            <Btn variant="green" disabled={saving} onClick={() => saveFiche('termine')} className="flex-1">
+              ✔ Terminer → Matelassage
+            </Btn>
+          </>
+        )}
+        {isTraceur && (
+          <Btn variant="ghost" disabled={addingTrace} onClick={addExtraTrace} className="border-dashed border-brand text-xs text-brand">
+            {addingTrace ? 'Ajout…' : '+ Ajouter un tracé pour cette commande'}
           </Btn>
-          <Btn variant="green" disabled={saving} onClick={() => saveFiche('termine')} className="flex-1">
-            ✔ Terminer → Matelassage
-          </Btn>
-        </div>
-      )}
+        )}
+      </div>
     </Card>
   );
 }

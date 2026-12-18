@@ -67,7 +67,7 @@ export function FicheCommandeCard({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-300 bg-[#edeae1] px-3 py-2 text-xs">
         <div>
           <span className="font-bold text-ink">CLIENT : </span>
-          <span className="font-bold text-brand">{client || 'Stock'}</span>
+          <span className="font-bold text-brand">{client || '—'}</span>
           {telephone && <span className="ml-2 font-semibold text-brand">{telephone}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-2">

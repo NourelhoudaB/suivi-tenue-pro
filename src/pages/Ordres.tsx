@@ -67,7 +67,7 @@ function OrdreRow({ o, open, onToggle }: { o: Ordre; open: boolean; onToggle: ()
             {o.modeles?.nom || o.modeles?.code} <span className="font-normal text-gray-500">· {o.quantite} pcs</span>
           </div>
           <div className="truncate text-xs text-gray-500">
-            {o.commandes?.clients?.nom ?? 'Stock'} · {o.numero}
+            {o.commandes?.clients?.nom ?? '—'} · {o.numero}
             {o.due_date ? ` · ${formatDate(o.due_date)}` : ''}
           </div>
         </div>

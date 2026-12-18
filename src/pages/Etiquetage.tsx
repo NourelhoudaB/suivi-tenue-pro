@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { todayDateStr, useTachesJour } from '../lib/planJour';
+import { computeCommandeProgress, todayDateStr, useTachesJour } from '../lib/planJour';
 import { DESTINATIONS_ETIQUETAGE, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
 import type { TacheJour } from '../lib/types';
@@ -13,18 +13,36 @@ import { parseCoupeLignes } from './Coupe';
 import { SemiFiniPanel } from './SemiFini';
 import { useToast } from '../components/Toast';
 
-function FicheEtiquetageCard({ task, userId }: { task: TacheJour; userId: string }) {
+function FicheEtiquetageCard({
+  task,
+  userId,
+  cmdLignes,
+  cmdTasks,
+}: {
+  task: TacheJour;
+  userId: string;
+  cmdLignes: { id: string; taille: string; couleur: string; quantite: number; modeles?: { nom: string } }[];
+  cmdTasks: Pick<TacheJour, 'id' | 'role_cible' | 'statut' | 'modele' | 'tache_details'>[];
+}) {
   const qc = useQueryClient();
   const toast = useToast();
   const d = task.tache_details;
   const ex = d?.extras ?? {};
 
-  const client = ex.client_nom || task.commandes?.clients?.nom || 'Stock';
+  const client = ex.client_nom || task.commandes?.clients?.nom || '';
   const telephone = ex.client_tel || '';
   const modele = task.modele || task.titre;
   const commandeRef = ex.commande_ref || task.commandes?.reference || '';
   const ofNumero = ex.of_numero || task.ordres_production?.numero || '';
   const coupeLignes = ex.coupe_lignes ? parseCoupeLignes(ex.coupe_lignes, modele, d?.tailles) : [];
+  const progress = computeCommandeProgress(cmdTasks);
+  const coupeTasksForCmd = cmdTasks.filter((t) => t.role_cible === 'coupe');
+  const totalCommandePcs = cmdLignes.reduce((s, l) => s + l.quantite, 0);
+  const totalCoupePcs = coupeTasksForCmd.reduce((s, ct) => {
+    const cTot = parseInt(ct.tache_details?.extras?.coupe_total || '0', 10) || 0;
+    return s + (ct.statut === 'termine' ? (cTot || ct.tache_details?.quantite_prevue || 0) : 0);
+  }, 0);
+  const resteNonCoupe = Math.max(0, totalCommandePcs - totalCoupePcs);
 
   const [resteCoupe, setResteCoupe] = useState(ex.etiquetage_reste_coupe ?? '');
   const [pretCouture, setPretCouture] = useState(ex.etiquetage_pret_couture ?? '');
@@ -66,6 +84,10 @@ function FicheEtiquetageCard({ task, userId }: { task: TacheJour; userId: string
         if (error) throw error;
       }
 
+      if (navigator.onLine && task.commande_id && destination) {
+        await supabase.from('commandes').update({ chaine_production: destination }).eq('id', task.commande_id);
+      }
+
       if (nextStatut) {
         const patch: Record<string, unknown> = { statut: nextStatut };
         if (!task.assigne_a && userId) patch.assigne_a = userId;
@@ -73,9 +95,10 @@ function FicheEtiquetageCard({ task, userId }: { task: TacheJour; userId: string
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
       toast(
         nextStatut === 'termine'
-          ? 'Étiquetage terminé → Magasin / Expédition déclenché ✔'
+          ? 'Étiquetage terminé ✔'
           : nextStatut === 'en_cours'
             ? 'Étiquetage démarré ▶'
             : 'Fiche Étiquetage enregistrée',
@@ -122,6 +145,42 @@ function FicheEtiquetageCard({ task, userId }: { task: TacheJour; userId: string
         tailles={d?.tailles}
         images={task.task_images}
       />
+
+      {/* Contenu de la commande : ce qui est coupé vs non coupé + branches personnalisation */}
+      {cmdLignes.length > 0 && (
+        <div className="flex flex-col gap-1.5 rounded border border-gray-200 bg-surface p-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-ink">📋 Contenu commande & avancement Coupe</span>
+            <div className="flex gap-1.5 text-[11px] font-semibold">
+              <span className="rounded bg-green-100 px-2 py-0.5 text-green-800">Coupé : {totalCoupePcs} pcs</span>
+              <span className={`rounded px-2 py-0.5 ${resteNonCoupe > 0 ? 'bg-amber-100 text-amber-900' : 'bg-gray-100 text-gray-600'}`}>
+                Non coupé : {resteNonCoupe} pcs
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {cmdLignes.map((l) => (
+              <span key={l.id} className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px]">
+                <strong>{l.modeles?.nom ?? 'Article'}</strong> · {l.taille} ({l.couleur}) : <strong>{l.quantite}</strong>
+              </span>
+            ))}
+          </div>
+          {(progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent') && (
+            <div className="flex flex-wrap gap-1.5 border-t border-gray-200 pt-1.5 text-[11px] font-semibold">
+              {progress.broderieStatut !== 'absent' && (
+                <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-blue-900">
+                  🧵 Broderie : {progress.broderieStatut === 'termine' ? 'Terminé ✔' : progress.broderieStatut === 'en_cours' ? 'En cours' : 'À faire'}
+                </span>
+              )}
+              {progress.dtfStatut !== 'absent' && (
+                <span className="rounded border border-purple-200 bg-purple-50 px-2 py-0.5 text-purple-900">
+                  🖨 DTF : {progress.dtfStatut === 'termine' ? 'Terminé ✔' : progress.dtfStatut === 'en_cours' ? 'En cours' : 'À faire'}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Pièces coupées reçues de la Coupe */}
       {coupeLignes.length > 0 && (
@@ -227,7 +286,7 @@ function FicheEtiquetageCard({ task, userId }: { task: TacheJour; userId: string
             💾 Enregistrer
           </Btn>
           <Btn variant="green" disabled={saving} onClick={() => saveFiche('termine')} className="flex-1">
-            ✔ Terminer → Expédition
+            ✔ Terminer Étiquetage
           </Btn>
         </div>
       )}
@@ -241,6 +300,33 @@ export default function Etiquetage() {
   const [date, setDate] = useState(() => todayDateStr());
   const { data: tasks = [], isLoading } = useTachesJour(date);
   const etiqTasks = tasks.filter((t) => t.role_cible === 'etiquetage');
+  const cmdIds = [...new Set(etiqTasks.map((t) => t.commande_id).filter(Boolean) as string[])];
+
+  const { data: cmdLignesAll = [] } = useQuery({
+    queryKey: ['commande_lignes', 'etiquetage', cmdIds.join(',')],
+    enabled: cmdIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('commande_lignes')
+        .select('id, commande_id, taille, couleur, quantite, modeles(nom)')
+        .in('commande_id', cmdIds);
+      if (error) throw error;
+      return (data ?? []) as unknown as { id: string; commande_id: string; taille: string; couleur: string; quantite: number; modeles?: { nom: string } }[];
+    },
+  });
+
+  const { data: cmdTasksAll = [] } = useQuery({
+    queryKey: ['taches_jour', 'etiquetage_progress', cmdIds.join(',')],
+    enabled: cmdIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('taches_jour')
+        .select('id, commande_id, role_cible, statut, modele, tache_details(quantite_prevue, extras)')
+        .in('commande_id', cmdIds);
+      if (error) throw error;
+      return (data ?? []) as unknown as Pick<TacheJour, 'id' | 'commande_id' | 'role_cible' | 'statut' | 'modele' | 'tache_details'>[];
+    },
+  });
 
   const { data: sfCount = 0 } = useQuery({
     queryKey: ['semi_fini_stock', 'count'],
@@ -278,7 +364,15 @@ export default function Etiquetage() {
         ) : !etiqTasks.length ? (
           <Empty text="Aucune fiche Étiquetage prévue pour cette date." />
         ) : (
-          etiqTasks.map((t) => <FicheEtiquetageCard key={t.id} task={t} userId={session?.user.id ?? ''} />)
+          etiqTasks.map((t) => (
+            <FicheEtiquetageCard
+              key={t.id}
+              task={t}
+              userId={session?.user.id ?? ''}
+              cmdLignes={t.commande_id ? cmdLignesAll.filter((l) => l.commande_id === t.commande_id) : []}
+              cmdTasks={t.commande_id ? cmdTasksAll.filter((ct) => ct.commande_id === t.commande_id) : []}
+            />
+          ))
         )
       ) : (
         <SemiFiniPanel embedded />

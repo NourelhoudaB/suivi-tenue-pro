@@ -28,7 +28,7 @@ function FicheModelisteCard({
   const d = task.tache_details;
   const ex = d?.extras ?? {};
 
-  const client = ex.client_nom || task.commandes?.clients?.nom || 'Stock';
+  const client = ex.client_nom || task.commandes?.clients?.nom || '';
   const telephone = ex.client_tel || '';
   const modele = task.modele || task.titre;
   const commandeRef = ex.commande_ref || task.commandes?.reference || '';
@@ -357,7 +357,7 @@ export default function Modeliste() {
             filteredHisto.map((t) => {
               const d = t.tache_details;
               const ex = d?.extras ?? {};
-              const client = ex.client_nom || t.commandes?.clients?.nom || 'Stock';
+              const client = ex.client_nom || t.commandes?.clients?.nom || '';
               const cmdRef = ex.commande_ref || t.commandes?.reference || '';
               const ofNum = ex.of_numero || t.ordres_production?.numero || '';
               const auteur = ex.modeliste_nom || t.assigne?.full_name || 'Non précisé';

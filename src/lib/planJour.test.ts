@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   buildBilanCsv,
   buildWhatsAppSummary,
+  computeBilanByDepartement,
   computeBilanStats,
+  computeCommandeProgress,
   computeNextChainedTask,
   parseTaillesInput,
   requiresCompteRendu,
@@ -16,7 +18,7 @@ const RULES: RegleWorkflow[] = [
   { id: 'r1', from_role: 'traceur', to_role: 'matelassage', default_assignee: 'u-mat', actif: true, ordre_etape: 2 },
   { id: 'r2', from_role: 'matelassage', to_role: 'coupe', default_assignee: 'u-coupe', actif: true, ordre_etape: 3 },
   { id: 'r3', from_role: 'coupe', to_role: 'etiquetage', default_assignee: null, actif: true, ordre_etape: 4 },
-  { id: 'r4', from_role: 'etiquetage', to_role: 'magasin_expedition', default_assignee: 'u-mag', actif: false, ordre_etape: 5 },
+  { id: 'r4', from_role: 'etiquetage', to_role: 'responsable_stock', default_assignee: 'u-mag', actif: false, ordre_etape: 5 },
 ];
 
 const makeTask = (overrides: Partial<TacheJour> = {}): TacheJour => ({
@@ -171,5 +173,29 @@ describe('Bilan, WhatsApp, CSV & Tailles', () => {
     expect(formatTaskDuration('2026-12-15T08:00:00Z', '2026-12-15T09:25:00Z')).toBe('1h 25min');
     expect(formatTaskDuration('2026-12-15T08:00:00Z', '2026-12-15T08:18:00Z')).toBe('18 min');
     expect(formatTaskDuration(null, null)).toBe('—');
+  });
+
+  it('suit les branches Broderie et DTF en parallèle et indépendamment (computeCommandeProgress)', () => {
+    const picage = makeTask({ role_cible: 'responsable_picage', statut: 'termine', tache_details: { ...makeTask().tache_details!, extras: { type_marquage: 'Broderie + DTF' } } });
+    const broderie = makeTask({ role_cible: 'responsable_broderie', statut: 'termine', tache_details: { ...makeTask().tache_details!, extras: { type_marquage: 'Broderie + DTF' } } });
+    const dtfEnCours = makeTask({ role_cible: 'responsable_impression', statut: 'en_cours', tache_details: { ...makeTask().tache_details!, extras: { type_marquage: 'Broderie + DTF' } } });
+
+    const p1 = computeCommandeProgress([picage, broderie, dtfEnCours]);
+    expect(p1.hasBothBranches).toBe(true);
+    expect(p1.broderieStatut).toBe('termine');
+    expect(p1.dtfStatut).toBe('en_cours');
+    expect(p1.bothBranchesDone).toBe(false);
+
+    const p2 = computeCommandeProgress([picage, broderie, { ...dtfEnCours, statut: 'termine' }]);
+    expect(p2.bothBranchesDone).toBe(true);
+  });
+
+  it('segmente le bilan par département (computeBilanByDepartement)', () => {
+    const t1 = makeTask({ role_cible: 'traceur', statut: 'termine' });
+    const t2 = makeTask({ id: 't-2', role_cible: 'coupe', statut: 'en_cours' });
+    const depts = computeBilanByDepartement([t1, t2]);
+    expect(depts).toHaveLength(2);
+    expect(depts[0]).toMatchObject({ role: 'traceur', total: 1, terminees: 1, tauxRealisation: 100 });
+    expect(depts[1]).toMatchObject({ role: 'coupe', total: 1, terminees: 0, tauxRealisation: 0 });
   });
 });

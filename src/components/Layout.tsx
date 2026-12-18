@@ -24,9 +24,9 @@ export default function Layout() {
   useOfflineSync();
   useLateAlerts();
   const unread = notifs?.filter((n) => !n.lu).length ?? 0;
-  const baseItems = profile ? NAV[profile.role] : [];
+  const baseItems = profile ? (NAV[profile.role] ?? []) : [];
   const items =
-    profile && hasRole('commercial') && !baseItems.some((i) => i.to === '/nouvelle-commande')
+    profile && profile.role !== 'traceur' && hasRole('commercial') && !baseItems.some((i) => i.to === '/nouvelle-commande')
       ? [...baseItems.slice(0, -1), { to: '/nouvelle-commande', label: '+ Commande', icon: 'box' as const }, baseItems[baseItems.length - 1]]
       : baseItems;
 

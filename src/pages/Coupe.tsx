@@ -41,7 +41,7 @@ function FicheCoupeCard({ task, userId }: { task: TacheJour; userId: string }) {
   const d = task.tache_details;
   const ex = d?.extras ?? {};
 
-  const client = ex.client_nom || task.commandes?.clients?.nom || 'Stock';
+  const client = ex.client_nom || task.commandes?.clients?.nom || '';
   const telephone = ex.client_tel || '';
   const modele = task.modele || task.titre;
   const commandeRef = ex.commande_ref || task.commandes?.reference || '';

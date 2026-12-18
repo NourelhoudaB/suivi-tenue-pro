@@ -19,7 +19,7 @@ describe('Vérification stock Restes & découpage automatique (checkRestesAndSpl
     expect(plan.nextStatut).toBe('validee');
     expect(plan.magasinTasks).toHaveLength(1);
     expect(plan.magasinTasks[0]).toMatchObject({
-      role_cible: 'magasin_expedition',
+      role_cible: 'responsable_stock',
       quantite: 4,
       origine: 'automatique',
       origine_note: 'Réclamation sous-traitant #12',

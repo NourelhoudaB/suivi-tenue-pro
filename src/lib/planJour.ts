@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from './supabase';
-import { ROLE_LABELS, STATUT_JOUR_LABELS } from './constants';
+import { hasBroderie, hasDTF, ROLE_LABELS, STATUT_JOUR_LABELS } from './constants';
 import { formatTaskDuration } from './format';
 import type {
   AppRole, CatalogueProduit, Priorite, RegleWorkflow,
@@ -298,4 +298,142 @@ export function useCatalogueProduits(search = '') {
       return (data ?? []) as CatalogueProduit[];
     },
   });
+}
+
+export type BranchStatus = 'absent' | 'a_faire' | 'en_cours' | 'termine' | 'bloque';
+
+export interface CommandeProgress {
+  etapeCourante: string;
+  broderieStatut: BranchStatus;
+  dtfStatut: BranchStatus;
+  hasBothBranches: boolean;
+  bothBranchesDone: boolean;
+  coupeTerminee: boolean;
+  livree: boolean;
+}
+
+function summarizeTasksStatus(list: Pick<TacheJour, 'statut'>[]): BranchStatus {
+  if (!list.length) return 'absent';
+  if (list.some((t) => t.statut === 'bloque' || t.statut === 'non_fait')) return 'bloque';
+  if (list.every((t) => t.statut === 'termine')) return 'termine';
+  if (list.some((t) => t.statut === 'en_cours' || t.statut === 'termine')) return 'en_cours';
+  return 'a_faire';
+}
+
+const STEP_ORDER: AppRole[] = [
+  'modeliste',
+  'traceur',
+  'matelassage',
+  'coupe',
+  'etiquetage',
+  'responsable_picage',
+  'responsable_broderie',
+  'responsable_impression',
+  'responsable_stock',
+];
+
+/** Calcule l'état courant d'une commande et le statut indépendant de ses branches Broderie / DTF. */
+export function computeCommandeProgress(
+  tasks: Pick<TacheJour, 'role_cible' | 'statut' | 'tache_details'>[],
+  lignes?: { expedie?: boolean }[],
+): CommandeProgress {
+  const livree = Boolean(lignes && lignes.length > 0 && lignes.every((l) => l.expedie));
+
+  const picageTasks = tasks.filter((t) => t.role_cible === 'responsable_picage');
+  const broderieTasks = tasks.filter((t) => t.role_cible === 'responsable_broderie');
+  const dtfTasks = tasks.filter((t) => t.role_cible === 'responsable_impression');
+  const coupeTasks = tasks.filter((t) => t.role_cible === 'coupe');
+
+  const marquages = tasks.map((t) => t.tache_details?.extras?.type_marquage ?? '');
+  const needsBroderie = picageTasks.length > 0 || broderieTasks.length > 0 || marquages.some((m) => hasBroderie(m));
+  const needsDTF = dtfTasks.length > 0 || marquages.some((m) => hasDTF(m));
+
+  let broderieStatut: BranchStatus = 'absent';
+  if (needsBroderie) {
+    if (broderieTasks.length > 0) {
+      broderieStatut = summarizeTasksStatus([...picageTasks, ...broderieTasks]);
+    } else if (picageTasks.length > 0) {
+      const ps = summarizeTasksStatus(picageTasks);
+      broderieStatut = ps === 'termine' ? 'en_cours' : ps;
+    } else {
+      broderieStatut = 'a_faire';
+    }
+  }
+
+  let dtfStatut: BranchStatus = 'absent';
+  if (needsDTF) {
+    dtfStatut = dtfTasks.length > 0 ? summarizeTasksStatus(dtfTasks) : 'a_faire';
+  }
+
+  const hasBothBranches = needsBroderie && needsDTF;
+  const bothBranchesDone = hasBothBranches && broderieStatut === 'termine' && dtfStatut === 'termine';
+  const coupeTerminee = coupeTasks.length > 0 && coupeTasks.every((t) => t.statut === 'termine');
+
+  let etapeCourante = 'En attente';
+  if (livree) {
+    etapeCourante = 'Livrée';
+  } else if (tasks.length > 0) {
+    const active = tasks.filter((t) => t.statut !== 'termine');
+    if (active.length > 0) {
+      const activeRoles = [...new Set(active.map((t) => t.role_cible))].sort(
+        (a, b) => STEP_ORDER.indexOf(a) - STEP_ORDER.indexOf(b),
+      );
+      etapeCourante = activeRoles.map((r) => ROLE_LABELS[r]).join(' + ');
+    } else if (hasBothBranches && !bothBranchesDone) {
+      etapeCourante = 'Personnalisation (en cours)';
+    } else {
+      const doneRoles = [...new Set(tasks.map((t) => t.role_cible))].sort(
+        (a, b) => STEP_ORDER.indexOf(b) - STEP_ORDER.indexOf(a),
+      );
+      etapeCourante = doneRoles[0] === 'responsable_stock' ? 'Prête / Livraison' : `${ROLE_LABELS[doneRoles[0]]} terminé`;
+    }
+  }
+
+  return {
+    etapeCourante,
+    broderieStatut,
+    dtfStatut,
+    hasBothBranches,
+    bothBranchesDone,
+    coupeTerminee,
+    livree,
+  };
+}
+
+export interface DepartementBilan {
+  role: AppRole;
+  label: string;
+  total: number;
+  terminees: number;
+  enCours: number;
+  bloquees: number;
+  qtePrevue: number;
+  qteFaite: number;
+  tauxRealisation: number;
+}
+
+/** Segmente le bilan par département pour mesurer le réalisé et fixer des objectifs atteignables. */
+export function computeBilanByDepartement(tasks: TacheJour[]): DepartementBilan[] {
+  const byRole = new Map<AppRole, TacheJour[]>();
+  for (const t of tasks) {
+    const arr = byRole.get(t.role_cible) ?? [];
+    arr.push(t);
+    byRole.set(t.role_cible, arr);
+  }
+  return [...byRole.entries()]
+    .sort(([a], [b]) => STEP_ORDER.indexOf(a) - STEP_ORDER.indexOf(b))
+    .map(([role, list]) => {
+      const s = computeBilanStats(list);
+      return {
+        role,
+        label: ROLE_LABELS[role],
+        total: s.total,
+        terminees: s.terminees,
+        enCours: s.enCours + s.aFaire,
+        bloquees: s.bloquees + s.nonFaites,
+        qtePrevue: s.qtePrevue,
+        qteFaite: s.qteFaite,
+        tauxRealisation: s.tauxRealisation,
+      };
+    });
 }

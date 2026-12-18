@@ -19,7 +19,7 @@ export interface LineStockPlan {
 }
 
 export interface AutoTaskPlan {
-  role_cible: 'magasin_expedition' | 'coupe';
+  role_cible: 'responsable_stock' | 'coupe';
   article: string;
   couleur: string;
   quantite: number;
@@ -83,7 +83,7 @@ export function checkRestesAndSplit(
 
     if (fromReste > 0) {
       magasinTasks.push({
-        role_cible: 'magasin_expedition',
+        role_cible: 'responsable_stock',
         article: ln.article,
         couleur: ln.couleur,
         quantite: fromReste,

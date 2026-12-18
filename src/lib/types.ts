@@ -1,8 +1,11 @@
 export type AppRole =
   | 'admin' | 'responsable' | 'commercial' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
-  | 'etiquetage' | 'semi_fini' | 'magasin_expedition';
+  | 'etiquetage' | 'semi_fini'
+  | 'responsable_stock' | 'responsable_impression' | 'responsable_picage' | 'responsable_broderie';
 export type Etape = 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini';
-export type ProductionRole = 'modeliste' | 'traceur' | 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini' | 'magasin_expedition';
+export type ProductionRole =
+  | 'modeliste' | 'traceur' | 'matelassage' | 'coupe' | 'etiquetage'
+  | 'responsable_picage' | 'responsable_broderie' | 'responsable_impression' | 'responsable_stock';
 export type Statut = 'a_faire' | 'en_cours' | 'termine' | 'bloque';
 export type StatutTacheJour = 'a_faire' | 'en_cours' | 'termine' | 'bloque' | 'non_fait';
 export type OrigineTache = 'manuelle' | 'automatique';
@@ -30,7 +33,27 @@ export interface Ligne {
 export interface Commande {
   id: string; reference: string; client_id: string; date_commande: string;
   date_livraison: string | null; statut: Statut; notes: string | null;
+  commercial_nom?: string | null;
+  chaine_production?: string | null;
   clients?: Client; commande_lignes?: Ligne[];
+}
+
+export type StatutReservation = 'reservee' | 'preparee' | 'livree' | 'annulee';
+
+export interface ReservationStock {
+  id: string;
+  commande_id: string | null;
+  article: string;
+  couleur: string;
+  taille: string;
+  quantite: number;
+  statut: StatutReservation;
+  remarque: string;
+  date_reservation: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  commandes?: { reference: string; clients?: { nom: string } } | null;
 }
 export interface Matiere { id: string; nom: string; unite: string; stock_dispo: number; seuil_alerte: number }
 export interface ConsoModele { id: string; modele_id: string; matiere_id: string; conso_par_piece: number; perte_pct: number }

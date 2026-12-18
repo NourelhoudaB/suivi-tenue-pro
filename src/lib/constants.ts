@@ -13,11 +13,15 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   coupe: 'Coupe',
   etiquetage: 'Étiquetage',
   semi_fini: 'Semi-fini',
-  magasin_expedition: 'Magasin / Expédition',
+  responsable_stock: 'Responsable Stock',
+  responsable_impression: 'Responsable Impression',
+  responsable_picage: 'Responsable Picage',
+  responsable_broderie: 'Responsable Machine Broderie',
 };
 
 export const PRODUCTION_ROLES: ProductionRole[] = [
-  'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'magasin_expedition',
+  'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage',
+  'responsable_picage', 'responsable_broderie', 'responsable_impression', 'responsable_stock',
 ];
 
 export const STAGES: Etape[] = ['matelassage', 'coupe', 'etiquetage'];
@@ -110,14 +114,30 @@ export const COULEURS_RECLAMATION = [
 
 export const ARTICLES_RECLAMATION = ['Patte', 'Poche', 'Carte', 'Col', 'Manche', 'Ceinture'];
 
-export const TYPES_MARQUAGE = ['Broderie', 'Impression', 'Impression + Broderie', 'Sans marquage'] as const;
+export const TYPES_MARQUAGE = ['DTF', 'Broderie', 'Broderie + DTF', 'Sans marquage'] as const;
 export const EMPLACEMENTS_PERSO = ['Cœur / Poitrine', 'Dos', 'Manche G', 'Manche D', 'Col', 'Poche'] as const;
 
+export function hasBroderie(marquage?: string | null): boolean {
+  if (!marquage) return false;
+  return marquage.toLowerCase().includes('broderie');
+}
+
+export function hasDTF(marquage?: string | null): boolean {
+  if (!marquage) return false;
+  const m = marquage.toLowerCase();
+  return m.includes('dtf') || m.includes('impression');
+}
+
 export const DESTINATIONS_ETIQUETAGE = [
+  { v: 'rd', label: 'R&D' },
   { v: 'chaine_express', label: 'Chaîne Express' },
-  { v: 'chaine_reassort', label: 'Chaîne Réassort' },
-  { v: 'echantillon', label: 'Échantillon' },
+  { v: 'chaine_1', label: 'Chaîne 1' },
+  { v: 'chaine_2', label: 'Chaîne 2' },
 ] as const;
+
+export const DESTINATION_LABELS: Record<string, string> = Object.fromEntries(
+  DESTINATIONS_ETIQUETAGE.map((d) => [d.v, d.label]),
+);
 
 export const PRIORITE_LABELS: Record<Priorite, string> = {
   haute: 'Haute',
