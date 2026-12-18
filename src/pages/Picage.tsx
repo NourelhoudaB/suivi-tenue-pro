@@ -25,6 +25,7 @@ function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) 
 
   const [testLogo, setTestLogo] = useState(ex.picage_test_logo === '1');
   const [validationLogo, setValidationLogo] = useState(ex.picage_validation_logo === '1');
+  const [wilcomValidee, setWilcomValidee] = useState(ex.picage_wilcom_validee === '1' || Boolean(ex.wilcom_fiche_url));
   const [wilcomNotes, setWilcomNotes] = useState(ex.wilcom_fiche_notes ?? '');
   const [wilcomUrl, setWilcomUrl] = useState(ex.wilcom_fiche_url ?? '');
   const [wilcomNom, setWilcomNom] = useState(ex.wilcom_fiche_nom ?? '');
@@ -32,34 +33,24 @@ function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) 
   const [saving, setSaving] = useState(false);
 
   const isDone = task.statut === 'termine';
+  const completedCount = [testLogo, validationLogo, wilcomValidee].filter(Boolean).length;
+  const allValidated = testLogo && validationLogo && wilcomValidee;
 
-  async function handleWilcomUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    try {
-      const url = await uploadToTaskImages(file, 'wilcom');
-      setWilcomUrl(url);
-      setWilcomNom(file.name);
-      toast(`Fiche Wilcom ${file.name} jointe ✔`, 'ok');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Erreur upload', 'err');
-    } finally {
-      setUploading(false);
-      e.target.value = '';
-    }
-  }
-
-  async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
+  async function persist(
+    next: { test: boolean; validation: boolean; wilcom: boolean; url?: string; nom?: string },
+    nextStatut?: 'en_cours' | 'termine',
+    msg?: string,
+  ) {
     setSaving(true);
     try {
       const nextExtras: Record<string, string> = {
         ...ex,
-        picage_test_logo: testLogo ? '1' : '',
-        picage_validation_logo: validationLogo ? '1' : '',
+        picage_test_logo: next.test ? '1' : '',
+        picage_validation_logo: next.validation ? '1' : '',
+        picage_wilcom_validee: next.wilcom ? '1' : '',
         wilcom_fiche_notes: wilcomNotes.trim(),
-        wilcom_fiche_url: wilcomUrl,
-        wilcom_fiche_nom: wilcomNom,
+        wilcom_fiche_url: next.url ?? wilcomUrl,
+        wilcom_fiche_nom: next.nom ?? wilcomNom,
       };
       if (navigator.onLine) {
         const { error } = await supabase.from('tache_details').upsert({
@@ -86,18 +77,33 @@ function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) 
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
-      toast(
-        nextStatut === 'termine'
-          ? 'Picage terminé → Envoyé à Machine Broderie ✔'
-          : nextStatut === 'en_cours'
-            ? 'Picage démarré ▶'
-            : 'Fiche Picage enregistrée',
-        'ok',
-      );
+      toast(msg ?? 'Fiche Picage enregistrée ✔', 'ok');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur', 'err');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleWilcomUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const url = await uploadToTaskImages(file, 'wilcom');
+      setWilcomUrl(url);
+      setWilcomNom(file.name);
+      setWilcomValidee(true);
+      await persist(
+        { test: testLogo, validation: validationLogo, wilcom: true, url, nom: file.name },
+        task.statut === 'a_faire' ? 'en_cours' : undefined,
+        `Fiche technique Wilcom « ${file.name} » insérée ✔`,
+      );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Erreur upload', 'err');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
     }
   }
 
@@ -134,43 +140,116 @@ function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) 
         images={task.task_images}
       />
 
-      {/* Détails Picage : Test logo, Validation logo, Fiche technique logiciel Wilcom */}
-      <div className="flex flex-col gap-2.5 rounded border border-gray-300 bg-surface/50 p-3 text-xs">
-        <div className="font-bold text-brand">🧵 Étapes Picage & Fiche Wilcom</div>
-
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 font-semibold text-ink">
-            <input type="checkbox" disabled={isDone} checked={testLogo} onChange={(e) => setTestLogo(e.target.checked)} className="h-4 w-4 accent-red-600" />
-            1. Test logo
-          </label>
-          <label className="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 font-semibold text-ink">
-            <input type="checkbox" disabled={isDone} checked={validationLogo} onChange={(e) => setValidationLogo(e.target.checked)} className="h-4 w-4 accent-red-600" />
-            2. Validation logo
-          </label>
+      {/* Validation des 3 étapes Picage : Test logo, Validation logo, Insertion fiche technique Wilcom */}
+      <div className="flex flex-col gap-2 rounded border border-gray-300 bg-surface/50 p-3 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-bold text-brand">🧵 Validation Picage & Fiche Wilcom</div>
+          <span className="font-bold text-ink">{completedCount} / 3</span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
+          <div
+            className="h-full rounded-full bg-brand transition-all"
+            style={{ width: `${Math.round((completedCount / 3) * 100)}%` }}
+          />
         </div>
 
-        <div className="flex flex-col gap-2 rounded border border-gray-200 bg-white p-2.5">
-          <div className="font-semibold text-ink">3. Fiche technique logiciel Wilcom</div>
+        {/* Étape 1 : Test logo */}
+        <div className={`flex items-center justify-between gap-2 rounded border px-3 py-2 ${testLogo ? 'border-green-300 bg-green-50/70 text-green-900' : 'border-brand bg-white font-semibold text-ink'}`}>
+          <div className="flex items-center gap-2">
+            <span>{testLogo ? '✔' : '▶'}</span>
+            <span>1. Test logo</span>
+          </div>
+          {testLogo ? (
+            <span className="text-[11px] font-bold text-green-700">Fait</span>
+          ) : !isDone ? (
+            <Btn
+              type="button"
+              variant="green"
+              disabled={saving}
+              onClick={() => {
+                setTestLogo(true);
+                persist({ test: true, validation: validationLogo, wilcom: wilcomValidee }, task.statut === 'a_faire' ? 'en_cours' : undefined, '1. Test logo validé ✔');
+              }}
+              className="!min-h-[34px] px-3 text-xs"
+            >
+              ✔ Valider
+            </Btn>
+          ) : null}
+        </div>
+
+        {/* Étape 2 : Validation logo */}
+        <div className={`flex items-center justify-between gap-2 rounded border px-3 py-2 ${validationLogo ? 'border-green-300 bg-green-50/70 text-green-900' : testLogo && !isDone ? 'border-brand bg-white font-semibold text-ink' : 'border-gray-200 bg-gray-50 text-gray-400'}`}>
+          <div className="flex items-center gap-2">
+            <span>{validationLogo ? '✔' : testLogo ? '▶' : '🔒'}</span>
+            <span>2. Validation logo</span>
+          </div>
+          {validationLogo ? (
+            <span className="text-[11px] font-bold text-green-700">Fait</span>
+          ) : testLogo && !isDone ? (
+            <Btn
+              type="button"
+              variant="green"
+              disabled={saving}
+              onClick={() => {
+                setValidationLogo(true);
+                persist({ test: testLogo, validation: true, wilcom: wilcomValidee }, task.statut === 'a_faire' ? 'en_cours' : undefined, '2. Validation logo effectuée ✔');
+              }}
+              className="!min-h-[34px] px-3 text-xs"
+            >
+              ✔ Valider
+            </Btn>
+          ) : (
+            <span className="text-[10px]">Test logo requis</span>
+          )}
+        </div>
+
+        {/* Étape 3 : Insertion de la fiche technique Wilcom */}
+        <div className={`flex flex-col gap-2 rounded border p-2.5 ${wilcomValidee ? 'border-green-300 bg-green-50/70' : validationLogo && !isDone ? 'border-brand bg-white' : 'border-gray-200 bg-gray-50 text-gray-400'}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold text-ink">
+              <span>{wilcomValidee ? '✔' : validationLogo ? '▶' : '🔒'}</span>
+              <span>3. Insertion de la fiche technique Wilcom</span>
+            </div>
+            {wilcomValidee && <span className="text-[11px] font-bold text-green-700">Fait</span>}
+          </div>
+
           <Input
-            disabled={isDone}
+            disabled={isDone || !validationLogo}
             value={wilcomNotes}
             onChange={(e) => setWilcomNotes(e.target.value)}
             placeholder="Nombre de points, couleurs fil, densité, remarques Wilcom…"
-            className="!min-h-[40px] text-xs"
+            className="!min-h-[38px] text-xs"
           />
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             {wilcomUrl ? (
               <a href={wilcomUrl} target="_blank" rel="noreferrer" download={wilcomNom || undefined} className="font-semibold text-brand underline">
                 📎 {wilcomNom || 'Télécharger fiche Wilcom'}
               </a>
             ) : (
-              <span className="text-gray-400">Aucun fichier Wilcom joint</span>
+              <span className="text-gray-400">Aucun fichier Wilcom inséré</span>
             )}
-            {!isDone && (
-              <label className="cursor-pointer rounded border border-dashed border-gray-400 px-3 py-1.5 font-semibold text-ink hover:border-brand">
-                {uploading ? 'Envoi…' : wilcomUrl ? 'Remplacer fiche Wilcom' : '📎 Joindre fiche Wilcom (.emb / .dst / PDF / Image)'}
-                <input type="file" accept=".emb,.EMB,.dst,.DST,.pdf,application/pdf,image/*" className="hidden" disabled={uploading} onChange={handleWilcomUpload} />
-              </label>
+            {!isDone && validationLogo && (
+              <div className="no-print flex flex-wrap items-center gap-1.5">
+                <label className="cursor-pointer rounded border border-dashed border-gray-400 bg-white px-3 py-1.5 font-semibold text-ink hover:border-brand">
+                  {uploading ? 'Envoi…' : wilcomUrl ? 'Remplacer fichier Wilcom' : '📎 Insérer fiche Wilcom (.emb / .dst / PDF / Image)'}
+                  <input type="file" accept=".emb,.EMB,.dst,.DST,.pdf,application/pdf,image/*" className="hidden" disabled={uploading} onChange={handleWilcomUpload} />
+                </label>
+                {!wilcomValidee && (
+                  <Btn
+                    type="button"
+                    variant="green"
+                    disabled={saving}
+                    onClick={() => {
+                      setWilcomValidee(true);
+                      persist({ test: testLogo, validation: validationLogo, wilcom: true }, task.statut === 'a_faire' ? 'en_cours' : undefined, '3. Fiche technique Wilcom validée ✔');
+                    }}
+                    className="!min-h-[34px] px-3 text-xs"
+                  >
+                    ✔ Valider
+                  </Btn>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -178,16 +257,21 @@ function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) 
 
       {!isDone && (
         <div className="no-print flex flex-wrap gap-2 pt-1">
-          {task.statut === 'a_faire' && (
-            <Btn variant="orange" disabled={saving} onClick={() => saveFiche('en_cours')} className="flex-1">
-              ▶ Démarrer
-            </Btn>
-          )}
-          <Btn variant="ghost" disabled={saving} onClick={() => saveFiche()} className="text-xs">
+          <Btn
+            variant="ghost"
+            disabled={saving}
+            onClick={() => persist({ test: testLogo, validation: validationLogo, wilcom: wilcomValidee }, undefined, 'Fiche Picage enregistrée')}
+            className="text-xs"
+          >
             💾 Enregistrer
           </Btn>
-          <Btn variant="green" disabled={saving} onClick={() => saveFiche('termine')} className="flex-1">
-            ✔ Terminer → Machine Broderie
+          <Btn
+            variant="green"
+            disabled={saving || !allValidated}
+            onClick={() => persist({ test: testLogo, validation: validationLogo, wilcom: wilcomValidee }, 'termine', 'Picage terminé → Envoyé à Machine Broderie ✔')}
+            className="flex-1"
+          >
+            {allValidated ? '✔ Terminer → Machine Broderie' : `Validez les 3 étapes (${completedCount}/3)`}
           </Btn>
         </div>
       )}
@@ -209,7 +293,7 @@ export default function Picage() {
   return (
     <div className="flex flex-col gap-4">
       <PageTitle right={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />}>
-        Responsable Picage (Broderie)
+        Commandes Picage (Broderie)
       </PageTitle>
 
       {isLoading ? (
