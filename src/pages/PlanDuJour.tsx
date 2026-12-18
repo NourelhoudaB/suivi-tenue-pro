@@ -132,6 +132,12 @@ interface FormState {
   nb_bundles: string;
   consignes_etiquette: string;
   consignes_transfert: string;
+  etiquetage_destination: string;
+  texte_logo: string;
+  dimensions_logo: string;
+  produit_fini: boolean;
+  broderie_provenance: 'etiquetage' | 'stock';
+  wilcom_fiche_notes: string;
   type_marquage: string;
   emplacements_list: string[];
   emplacements_autre: string;
@@ -145,7 +151,9 @@ const emptyForm = (role: ProductionRole = 'modeliste'): FormState => ({
   tissu_ref: '', tissu_couleur: '', tissu_dispo_m: '', laize_cm: '', nb_plis: '',
   fournisseur: '', longueur_matelas: '', lot: '', tailles_txt: '', quantite_prevue: '',
   ref_trace_tache_id: '', priorite_coupe: '', nb_bundles: '', consignes_etiquette: '',
-  consignes_transfert: '', type_marquage: '', emplacements_list: [], emplacements_autre: '', existing_extras: {}, images: [],
+  consignes_transfert: '', etiquetage_destination: '', texte_logo: '', dimensions_logo: '',
+  produit_fini: false, broderie_provenance: 'etiquetage', wilcom_fiche_notes: '',
+  type_marquage: '', emplacements_list: [], emplacements_autre: '', existing_extras: {}, images: [],
 });
 
 function parseEmplacements(raw?: string): { list: string[]; autre: string } {
@@ -190,6 +198,12 @@ function taskToForm(t: TacheJour): FormState {
     nb_bundles: ex.nb_bundles ?? '',
     consignes_etiquette: ex.consignes_etiquette ?? '',
     consignes_transfert: ex.consignes_transfert ?? '',
+    etiquetage_destination: ex.etiquetage_destination ?? '',
+    texte_logo: ex.texte_logo ?? '',
+    dimensions_logo: ex.dimensions_logo ?? '',
+    produit_fini: ex.produit_fini === '1',
+    broderie_provenance: ex.broderie_provenance === 'stock' ? 'stock' : 'etiquetage',
+    wilcom_fiche_notes: ex.wilcom_fiche_notes ?? '',
     type_marquage: ex.type_marquage ?? '',
     emplacements_list: emp.list,
     emplacements_autre: emp.autre,
@@ -328,6 +342,13 @@ export default function PlanDuJour() {
       if (f.nb_bundles) extras.nb_bundles = f.nb_bundles;
       if (f.consignes_etiquette) extras.consignes_etiquette = f.consignes_etiquette;
       if (f.consignes_transfert) extras.consignes_transfert = f.consignes_transfert;
+      if (f.etiquetage_destination) extras.etiquetage_destination = f.etiquetage_destination;
+      if (f.texte_logo.trim()) extras.texte_logo = f.texte_logo.trim();
+      if (f.dimensions_logo.trim()) extras.dimensions_logo = f.dimensions_logo.trim();
+      if (f.produit_fini) extras.produit_fini = '1';
+      else delete extras.produit_fini;
+      if (f.role_cible === 'responsable_broderie') extras.broderie_provenance = f.broderie_provenance;
+      if (f.wilcom_fiche_notes.trim()) extras.wilcom_fiche_notes = f.wilcom_fiche_notes.trim();
       if (f.type_marquage) extras.type_marquage = f.type_marquage;
       else delete extras.type_marquage;
       const empAll = [
@@ -741,53 +762,256 @@ export default function PlanDuJour() {
             </button>
 
             {showTech && (
-              <div className="grid gap-2 rounded border border-gray-200 p-3 sm:grid-cols-2">
-                {(form.role_cible === 'modeliste' || form.role_cible === 'traceur') && (
+              <div className="grid gap-2.5 rounded border border-gray-200 p-3 text-xs sm:grid-cols-2">
+                {form.role_cible === 'modeliste' && (
                   <>
-                    <Input placeholder="Tissu (référence)" value={form.tissu_ref} onChange={(e) => setForm({ ...form, tissu_ref: e.target.value })} />
-                    <Input placeholder="Couleur" value={form.tissu_couleur} onChange={(e) => setForm({ ...form, tissu_couleur: e.target.value })} />
-                    <Input type="number" step="0.1" placeholder="Tissu dispo (m)" value={form.tissu_dispo_m} onChange={(e) => setForm({ ...form, tissu_dispo_m: e.target.value })} />
-                    <Input type="number" step="0.5" placeholder="Laize (cm)" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} />
-                    <Input placeholder="Tailles (ex: M:40, L:50)" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="sm:col-span-2" />
-                    {form.role_cible === 'traceur' && (
-                      <p className="text-[11px] text-gray-500 sm:col-span-2">
-                        La quantité estimée, le rendement, les remarques de tracé et le fichier de tracé sont renseignés directement par le Traceur.
-                      </p>
-                    )}
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tissu (référence)</label>
+                      <Input placeholder="Ex: ABS, Crêpe…" value={form.tissu_ref} onChange={(e) => setForm({ ...form, tissu_ref: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Couleur tissu</label>
+                      <Input placeholder="Ex: Noir, Bleu marine…" value={form.tissu_couleur} onChange={(e) => setForm({ ...form, tissu_couleur: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tissu dispo (m)</label>
+                      <Input type="number" step="0.1" placeholder="Ex: 50" value={form.tissu_dispo_m} onChange={(e) => setForm({ ...form, tissu_dispo_m: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laize (cm)</label>
+                      <Input type="number" step="0.5" placeholder="Ex: 150" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} className="w-full" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>
+                      <Input placeholder="Ex: M:40, L:50, XL:20" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
+                    </div>
+                    <p className="text-[11px] text-gray-500 sm:col-span-2">
+                      Le fichier .plt et les remarques de patronage sont renseignés directement sur la Fiche Modéliste.
+                    </p>
+                  </>
+                )}
+
+                {form.role_cible === 'traceur' && (
+                  <>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tissu (référence)</label>
+                      <Input placeholder="Ex: ABS, Crêpe…" value={form.tissu_ref} onChange={(e) => setForm({ ...form, tissu_ref: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Couleur tissu</label>
+                      <Input placeholder="Ex: Noir, Bleu marine…" value={form.tissu_couleur} onChange={(e) => setForm({ ...form, tissu_couleur: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tissu dispo (m)</label>
+                      <Input type="number" step="0.1" placeholder="Ex: 50" value={form.tissu_dispo_m} onChange={(e) => setForm({ ...form, tissu_dispo_m: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laize (cm)</label>
+                      <Input type="number" step="0.5" placeholder="Ex: 150" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} className="w-full" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>
+                      <Input placeholder="Ex: M:40, L:50, XL:20" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
+                    </div>
+                    <p className="text-[11px] text-gray-500 sm:col-span-2">
+                      La quantité estimée, le rendement, le calcul de besoin après chaque tracé et le fichier de tracé sont renseignés directement par le Traceur.
+                    </p>
                   </>
                 )}
 
                 {form.role_cible === 'matelassage' && (
                   <>
-                    <Input placeholder="Tissu (référence)" value={form.tissu_ref} onChange={(e) => setForm({ ...form, tissu_ref: e.target.value })} />
-                    <Input placeholder="Fournisseur" value={form.fournisseur} onChange={(e) => setForm({ ...form, fournisseur: e.target.value })} />
-                    <Input type="number" step="0.5" placeholder="Laize (cm)" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} />
-                    <Input type="number" placeholder="Nombre de plis" value={form.nb_plis} onChange={(e) => setForm({ ...form, nb_plis: e.target.value })} />
-                    <Input type="number" step="0.1" placeholder="Longueur matelas (m)" value={form.longueur_matelas} onChange={(e) => setForm({ ...form, longueur_matelas: e.target.value })} />
-                    <Input placeholder="Lot / Rouleaux" value={form.lot} onChange={(e) => setForm({ ...form, lot: e.target.value })} />
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tissu (référence)</label>
+                      <Input placeholder="Ex: ABS, Crêpe…" value={form.tissu_ref} onChange={(e) => setForm({ ...form, tissu_ref: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Couleur tissu</label>
+                      <Input placeholder="Ex: Noir, Marron…" value={form.tissu_couleur} onChange={(e) => setForm({ ...form, tissu_couleur: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Nombre de plis</label>
+                      <Input type="number" placeholder="Ex: 20" value={form.nb_plis} onChange={(e) => setForm({ ...form, nb_plis: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laize (cm)</label>
+                      <Input type="number" step="0.5" placeholder="Ex: 150" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Longueur matelas (m)</label>
+                      <Input type="number" step="0.1" placeholder="Ex: 4.5" value={form.longueur_matelas} onChange={(e) => setForm({ ...form, longueur_matelas: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Fournisseur / Lot rouleaux</label>
+                      <div className="flex gap-1">
+                        <Input placeholder="Fournisseur" value={form.fournisseur} onChange={(e) => setForm({ ...form, fournisseur: e.target.value })} className="w-1/2" />
+                        <Input placeholder="N° Rolo / Lot" value={form.lot} onChange={(e) => setForm({ ...form, lot: e.target.value })} className="w-1/2" />
+                      </div>
+                    </div>
                     {traceurTasks.length > 0 && (
-                      <Select value={form.ref_trace_tache_id} onChange={(e) => setForm({ ...form, ref_trace_tache_id: e.target.value })} className="sm:col-span-2">
-                        <option value="">Tracé lié (optionnel)</option>
-                        {traceurTasks.map((tt) => <option key={tt.id} value={tt.id}>{tt.titre}</option>)}
-                      </Select>
+                      <div className="sm:col-span-2">
+                        <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tracé lié (optionnel)</label>
+                        <Select value={form.ref_trace_tache_id} onChange={(e) => setForm({ ...form, ref_trace_tache_id: e.target.value })} className="w-full">
+                          <option value="">— Aucun tracé sélectionné —</option>
+                          {traceurTasks.map((tt) => <option key={tt.id} value={tt.id}>{tt.titre}</option>)}
+                        </Select>
+                      </div>
                     )}
+                    <p className="text-[11px] text-gray-500 sm:col-span-2">
+                      Le matelassage voit automatiquement le nombre de plis et tous les tracés de la commande liée.
+                    </p>
                   </>
                 )}
 
                 {form.role_cible === 'coupe' && (
                   <>
-                    <Input placeholder="Tissu" value={form.tissu_ref} onChange={(e) => setForm({ ...form, tissu_ref: e.target.value })} />
-                    <Input type="number" step="0.5" placeholder="Laize (cm)" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} />
-                    <Input type="number" placeholder="Nombre de plis" value={form.nb_plis} onChange={(e) => setForm({ ...form, nb_plis: e.target.value })} />
-                    <Input placeholder="Fournisseur" value={form.fournisseur} onChange={(e) => setForm({ ...form, fournisseur: e.target.value })} />
-                    <Input placeholder="Tailles (ex: M:40, L:50)" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="sm:col-span-2" />
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tissu (référence)</label>
+                      <Input placeholder="Ex: ABS, Crêpe…" value={form.tissu_ref} onChange={(e) => setForm({ ...form, tissu_ref: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Couleur tissu</label>
+                      <Input placeholder="Ex: Noir, Bleu marine…" value={form.tissu_couleur} onChange={(e) => setForm({ ...form, tissu_couleur: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laize (cm)</label>
+                      <Input type="number" step="0.5" placeholder="Ex: 150" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Nombre de plis</label>
+                      <Input type="number" placeholder="Ex: 20" value={form.nb_plis} onChange={(e) => setForm({ ...form, nb_plis: e.target.value })} className="w-full" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités à couper</label>
+                      <Input placeholder="Ex: M:40, L:50, XL:20" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
+                    </div>
+                    <p className="text-[11px] text-gray-500 sm:col-span-2">
+                      Les quantités réellement coupées par article et taille sont saisies directement sur la Fiche Coupe.
+                    </p>
+                  </>
+                )}
+
+                {form.role_cible === 'etiquetage' && (
+                  <>
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>
+                      <Input placeholder="Ex: M:40, L:50, XL:20" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Destination / Chaîne de production</label>
+                      <Select value={form.etiquetage_destination} onChange={(e) => setForm({ ...form, etiquetage_destination: e.target.value })} className="w-full">
+                        <option value="">— Choisir la chaîne —</option>
+                        {DESTINATIONS_ETIQUETAGE.map((dest) => (
+                          <option key={dest.v} value={dest.v}>{dest.label}</option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Consignes d'étiquetage</label>
+                      <Input placeholder="Ex: Séparer par taille, étiquettes marque…" value={form.consignes_etiquette} onChange={(e) => setForm({ ...form, consignes_etiquette: e.target.value })} className="w-full" />
+                    </div>
+                    <p className="text-[11px] text-gray-500 sm:col-span-2">
+                      L'étiquetage suit ce qui est coupé / non coupé et choisit la chaîne suivante (R&D, Chaîne Express, Chaîne 1 ou Chaîne 2).
+                    </p>
+                  </>
+                )}
+
+                {form.role_cible === 'responsable_picage' && (
+                  <>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Texte / Nom du logo</label>
+                      <Input placeholder="Ex: Logo Tenue Pro" value={form.texte_logo} onChange={(e) => setForm({ ...form, texte_logo: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Dimensions & couleurs de fil</label>
+                      <Input placeholder="Ex: Poitrine 8cm, Fil Or & Blanc" value={form.dimensions_logo} onChange={(e) => setForm({ ...form, dimensions_logo: e.target.value })} className="w-full" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Consignes fiche technique Wilcom</label>
+                      <Input placeholder="Ex: Densité, points, remarques logiciel Wilcom…" value={form.wilcom_fiche_notes} onChange={(e) => setForm({ ...form, wilcom_fiche_notes: e.target.value })} className="w-full" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>
+                      <Input placeholder="Ex: M:40, L:50" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
+                    </div>
+                    <p className="text-[11px] text-gray-500 sm:col-span-2">
+                      Le test logo, la validation logo et le fichier Wilcom sont renseignés sur le poste Responsable Picage (puis envoyés à Machine Broderie).
+                    </p>
+                  </>
+                )}
+
+                {form.role_cible === 'responsable_broderie' && (
+                  <>
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Provenance du produit à broder</label>
+                      <Select
+                        value={form.broderie_provenance}
+                        onChange={(e) => setForm({ ...form, broderie_provenance: e.target.value as 'etiquetage' | 'stock', produit_fini: e.target.value === 'stock' })}
+                        className="w-full"
+                      >
+                        <option value="etiquetage">Responsable Étiquetage (depuis coupe)</option>
+                        <option value="stock">Stock (produit fini : polo, veste…)</option>
+                      </Select>
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Texte / Nom du logo</label>
+                      <Input placeholder="Ex: Logo client" value={form.texte_logo} onChange={(e) => setForm({ ...form, texte_logo: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Dimensions & couleurs de fil</label>
+                      <Input placeholder="Ex: Dos 22cm, Fil Blanc" value={form.dimensions_logo} onChange={(e) => setForm({ ...form, dimensions_logo: e.target.value })} className="w-full" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>
+                      <Input placeholder="Ex: M:40, L:50" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
+                    </div>
+                    <p className="text-[11px] text-gray-500 sm:col-span-2">
+                      La durée de broderie est calculée automatiquement entre Démarrer et Terminer sur le poste Machine Broderie.
+                    </p>
+                  </>
+                )}
+
+                {form.role_cible === 'responsable_impression' && (
+                  <>
+                    <div className="sm:col-span-2">
+                      <label className="flex items-center gap-2 rounded border border-gray-200 bg-surface px-3 py-2 font-semibold text-ink">
+                        <input
+                          type="checkbox"
+                          checked={form.produit_fini}
+                          onChange={(e) => setForm({ ...form, produit_fini: e.target.checked })}
+                          className="h-4 w-4 accent-red-600"
+                        />
+                        Produit fini depuis stock (sinon presse semi-fini après coupe)
+                      </label>
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Texte / Nom du logo DTF</label>
+                      <Input placeholder="Ex: Logo DTF" value={form.texte_logo} onChange={(e) => setForm({ ...form, texte_logo: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Dimensions / Couleurs DTF</label>
+                      <Input placeholder="Ex: Dos 25cm, Quadri" value={form.dimensions_logo} onChange={(e) => setForm({ ...form, dimensions_logo: e.target.value })} className="w-full" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>
+                      <Input placeholder="Ex: M:40, L:50" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
+                    </div>
+                    <p className="text-[11px] text-gray-500 sm:col-span-2">
+                      Les 5 étapes (Test logo, Validation logo, Lancement logo, Presse semi-fini, Presse produit fini) sont validées une par une sur le poste Impression.
+                    </p>
                   </>
                 )}
 
                 {form.role_cible === 'responsable_stock' && (
                   <>
-                    <Input placeholder="Tailles (ex: M:40, L:50)" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="sm:col-span-2" />
-                    <Input placeholder="Consignes de transfert / expédition" value={form.consignes_transfert} onChange={(e) => setForm({ ...form, consignes_transfert: e.target.value })} className="sm:col-span-2" />
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>
+                      <Input placeholder="Ex: M:40, L:50" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Consignes stock / réservation / livraison</label>
+                      <Input placeholder="Ex: Réserver polos en stock, préparer livraison client…" value={form.consignes_transfert} onChange={(e) => setForm({ ...form, consignes_transfert: e.target.value })} className="w-full" />
+                    </div>
                   </>
                 )}
               </div>
