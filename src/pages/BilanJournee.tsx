@@ -119,39 +119,255 @@ export default function BilanJournee() {
     setExportingPdf(true);
     try {
       const { jsPDF } = await import('jspdf');
-      const doc = new jsPDF();
-      let y = 16;
-      doc.setFontSize(15);
-      doc.text(`Bilan Tenue Pro - ${date.split('-').reverse().join('/')}`, 14, y);
-      y += 8;
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageW = 210;
+      const pageH = 297;
+      const margin = 14;
+      const contentW = pageW - margin * 2;
+      const dateFr = date.split('-').reverse().join('/');
+      const generatedAt = new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+
+      const clean = (s: string) =>
+        s
+          .replace(/[–—]/g, '-')
+          .replace(/[’‘]/g, "'")
+          .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+          .trim();
+
+      const truncate = (s: string, maxW: number) => {
+        const txt = clean(s);
+        if (doc.getTextWidth(txt) <= maxW) return txt;
+        let out = txt;
+        while (out.length > 1 && doc.getTextWidth(`${out}...`) > maxW) out = out.slice(0, -1);
+        return `${out}...`;
+      };
+
+      // --- En-tête de marque Tenue Pro ---
+      doc.setFillColor(224, 32, 39); // #E02027 brand
+      doc.rect(0, 0, pageW, 4, 'F');
+      doc.setFillColor(24, 24, 27); // #18181B dark header
+      doc.rect(0, 4, pageW, 24, 'F');
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(16);
+      doc.text('TENUE PRO', margin, 15);
+      doc.setFont('helvetica', 'normal');
       doc.setFontSize(10);
-      doc.text(`Realisation : ${stats.tauxRealisation}% (${stats.terminees}/${stats.total}) | Qte : ${stats.qteFaite}/${stats.qtePrevue} pcs`, 14, y);
-      y += 7;
+      doc.setTextColor(212, 212, 216);
+      doc.text('Bilan Journalier de Production', margin, 22);
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.text(dateFr, pageW - margin, 15, { align: 'right' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(180, 180, 185);
+      doc.text(clean(`Édité le ${generatedAt}`), pageW - margin, 22, { align: 'right' });
+
+      let y = 35;
+
+      // --- 4 cartes KPI ---
+      const kpis = [
+        { label: 'Réalisation', value: `${stats.tauxRealisation}%`, color: [224, 32, 39] as [number, number, number] },
+        { label: 'Tâches terminées', value: `${stats.terminees} / ${stats.total}`, color: [21, 128, 61] as [number, number, number] },
+        { label: 'Pièces réalisées', value: `${stats.qteFaite} / ${stats.qtePrevue}`, color: [24, 24, 27] as [number, number, number] },
+        { label: 'Blocages / Non faites', value: String(stats.bloquees + stats.nonFaites), color: stats.bloquees + stats.nonFaites > 0 ? [224, 32, 39] as [number, number, number] : [100, 116, 139] as [number, number, number] },
+      ];
+      const gap = 3;
+      const cardW = (contentW - gap * 3) / 4;
+      const cardH = 18;
+      kpis.forEach((k, i) => {
+        const x = margin + i * (cardW + gap);
+        doc.setFillColor(247, 247, 245);
+        doc.setDrawColor(228, 228, 231);
+        doc.roundedRect(x, y, cardW, cardH, 2, 2, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(13);
+        doc.setTextColor(...k.color);
+        doc.text(k.value, x + cardW / 2, y + 8.5, { align: 'center' });
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(clean(k.label), x + cardW / 2, y + 14.5, { align: 'center' });
+      });
+      y += cardH + 8;
+
+      const ensureSpace = (needed: number, onNewPage?: () => void) => {
+        if (y + needed > pageH - 18) {
+          doc.addPage();
+          y = 16;
+          onNewPage?.();
+        }
+      };
+
+      const drawSectionTitle = (title: string) => {
+        ensureSpace(16);
+        doc.setFillColor(224, 32, 39);
+        doc.rect(margin, y, 2.5, 5.5, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(24, 24, 27);
+        doc.text(clean(title), margin + 5, y + 4.3);
+        y += 8.5;
+      };
+
+      // --- Section 1 : Bilan par département ---
       if (bilanParDept.length > 0) {
-        for (const d of bilanParDept) {
-          if (y > 275) { doc.addPage(); y = 16; }
-          const durTxt = d.timedCount > 0 ? ` | Duree : ${formatMinutes(d.totalMinutes)}${d.avgMinutes != null ? ` (moy. ${formatMinutes(d.avgMinutes)})` : ''}` : '';
-          doc.text(`- ${d.label} : ${d.terminees}/${d.total} (${d.tauxRealisation}%)${durTxt}`.slice(0, 95), 14, y);
-          y += 5;
-        }
-        y += 3;
+        drawSectionTitle('Bilan par département');
+        const cols = [
+          { label: 'Département', x: margin + 2, w: 54, align: 'left' as const },
+          { label: 'Tâches', x: margin + 62, w: 22, align: 'center' as const },
+          { label: 'Taux', x: margin + 86, w: 22, align: 'center' as const },
+          { label: 'Pièces', x: margin + 112, w: 24, align: 'center' as const },
+          { label: 'Temps total', x: margin + 142, w: 22, align: 'right' as const },
+          { label: 'Moy. / tâche', x: margin + contentW - 2, w: 24, align: 'right' as const },
+        ];
+
+        const drawDeptHeader = () => {
+          doc.setFillColor(31, 41, 55);
+          doc.rect(margin, y, contentW, 7, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8);
+          doc.setTextColor(255, 255, 255);
+          cols.forEach((c) => doc.text(clean(c.label), c.x, y + 4.8, { align: c.align }));
+          y += 7;
+        };
+
+        drawDeptHeader();
+        bilanParDept.forEach((d, idx) => {
+          ensureSpace(7, drawDeptHeader);
+          if (idx % 2 === 1) {
+            doc.setFillColor(249, 250, 251);
+            doc.rect(margin, y, contentW, 7, 'F');
+          }
+          doc.setDrawColor(235, 235, 238);
+          doc.line(margin, y + 7, margin + contentW, y + 7);
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.5);
+          doc.setTextColor(24, 24, 27);
+          doc.text(truncate(d.label, 52), cols[0].x, y + 4.8);
+
+          doc.setFont('helvetica', 'normal');
+          doc.text(`${d.terminees}/${d.total}`, cols[1].x, y + 4.8, { align: 'center' });
+
+          doc.setFont('helvetica', 'bold');
+          if (d.tauxRealisation >= 80) doc.setTextColor(21, 128, 61);
+          else if (d.tauxRealisation >= 50) doc.setTextColor(194, 65, 12);
+          else doc.setTextColor(224, 32, 39);
+          doc.text(`${d.tauxRealisation}%`, cols[2].x, y + 4.8, { align: 'center' });
+
+          doc.setFont('helvetica', 'normal');
+          doc.setTextColor(55, 65, 81);
+          doc.text(d.qtePrevue > 0 ? `${d.qteFaite}/${d.qtePrevue}` : '-', cols[3].x, y + 4.8, { align: 'center' });
+          doc.text(d.timedCount > 0 ? clean(formatMinutes(d.totalMinutes)) : '-', cols[4].x, y + 4.8, { align: 'right' });
+          doc.text(d.avgMinutes !== null ? clean(formatMinutes(d.avgMinutes)) : '-', cols[5].x, y + 4.8, { align: 'right' });
+          y += 7;
+        });
+        y += 7;
       }
-      for (const t of filtered) {
-        if (y > 275) { doc.addPage(); y = 16; }
+
+      // --- Section 2 : Détail des tâches ---
+      drawSectionTitle(`Détail des tâches (${filtered.length})`);
+      const tCols = {
+        dept: margin + 2,
+        titre: margin + 40,
+        statut: margin + 126,
+        qte: margin + 154,
+        duree: margin + contentW - 2,
+      };
+
+      const drawTaskHeader = () => {
+        doc.setFillColor(31, 41, 55);
+        doc.rect(margin, y, contentW, 7, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(255, 255, 255);
+        doc.text('Département', tCols.dept, y + 4.8);
+        doc.text('Tâche / Modèle', tCols.titre, y + 4.8);
+        doc.text('Statut', tCols.statut, y + 4.8, { align: 'center' });
+        doc.text('Qté', tCols.qte, y + 4.8, { align: 'center' });
+        doc.text('Durée', tCols.duree, y + 4.8, { align: 'right' });
+        y += 7;
+      };
+
+      drawTaskHeader();
+
+      const statutStyle = (st: string): { bg: [number, number, number]; fg: [number, number, number] } => {
+        if (st === 'termine') return { bg: [220, 252, 231], fg: [21, 128, 61] };
+        if (st === 'en_cours') return { bg: [255, 237, 213], fg: [194, 65, 12] };
+        if (st === 'bloque' || st === 'non_fait') return { bg: [254, 226, 226], fg: [224, 32, 39] };
+        return { bg: [243, 244, 246], fg: [75, 85, 99] };
+      };
+
+      filtered.forEach((t, idx) => {
         const cr = t.comptes_rendus?.[0];
-        const qF = cr?.quantite_faite ?? (t.statut === 'termine' ? t.tache_details?.quantite_prevue ?? 0 : 0);
-        const dur = formatTaskDuration(t.started_at, t.finished_at);
-        doc.text(`[${ROLE_LABELS[t.role_cible]}] ${t.titre} - ${STATUT_JOUR_LABELS[t.statut]} (${qF}/${t.tache_details?.quantite_prevue ?? 0}) ${dur !== '—' ? `[${dur}]` : ''}`.slice(0, 95), 14, y);
-        y += 5;
-        if (cr?.probleme || cr?.commentaire) {
-          doc.setTextColor(180, 30, 30);
-          doc.text(`  ${cr.probleme} ${cr.commentaire}`.slice(0, 95), 14, y);
-          doc.setTextColor(0, 0, 0);
-          y += 5;
+        const hasNote = Boolean(cr?.probleme || cr?.commentaire);
+        const rowH = hasNote ? 12 : 7.5;
+        ensureSpace(rowH, drawTaskHeader);
+
+        if (idx % 2 === 1) {
+          doc.setFillColor(249, 250, 251);
+          doc.rect(margin, y, contentW, rowH, 'F');
         }
+        doc.setDrawColor(235, 235, 238);
+        doc.line(margin, y + rowH, margin + contentW, y + rowH);
+
+        const qF = cr?.quantite_faite ?? (t.statut === 'termine' ? t.tache_details?.quantite_prevue ?? 0 : 0);
+        const qP = t.tache_details?.quantite_prevue ?? 0;
+        const dur = formatTaskDuration(t.started_at, t.finished_at);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(55, 65, 81);
+        doc.text(truncate(ROLE_LABELS[t.role_cible], 36), tCols.dept, y + 4.8);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(24, 24, 27);
+        doc.text(truncate(t.titre, 72), tCols.titre, y + 4.8);
+
+        // Badge statut coloré
+        const stStyle = statutStyle(t.statut);
+        doc.setFillColor(...stStyle.bg);
+        doc.roundedRect(tCols.statut - 11, y + 1.4, 22, 4.6, 1.2, 1.2, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(...stStyle.fg);
+        doc.text(clean(STATUT_JOUR_LABELS[t.statut]), tCols.statut, y + 4.6, { align: 'center' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(55, 65, 81);
+        doc.text(`${qF}/${qP}`, tCols.qte, y + 4.8, { align: 'center' });
+        doc.text(dur !== '—' ? clean(dur) : '-', tCols.duree, y + 4.8, { align: 'right' });
+
+        if (hasNote) {
+          doc.setFont('helvetica', 'italic');
+          doc.setFontSize(7.5);
+          doc.setTextColor(185, 28, 28);
+          doc.text(truncate(`Note : ${[cr?.probleme, cr?.commentaire].filter(Boolean).join(' - ')}`, contentW - 6), tCols.dept + 2, y + 9.8);
+        }
+
+        y += rowH;
+      });
+
+      // --- Pied de page sur chaque page ---
+      const totalPages = doc.getNumberOfPages();
+      for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+        doc.setDrawColor(228, 228, 231);
+        doc.line(margin, pageH - 12, pageW - margin, pageH - 12);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(148, 163, 184);
+        doc.text('Tenue Pro - Suivi de commande et de production', margin, pageH - 7.5);
+        doc.text(`Page ${p} / ${totalPages}`, pageW - margin, pageH - 7.5, { align: 'right' });
       }
+
       doc.save(`bilan-tenue-pro-${date}.pdf`);
-      toast('PDF téléchargé', 'ok');
+      toast('PDF téléchargé ✔', 'ok');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur PDF', 'err');
     } finally {
