@@ -190,12 +190,12 @@ describe('Bilan, WhatsApp, CSV & Tailles', () => {
     expect(p2.bothBranchesDone).toBe(true);
   });
 
-  it('segmente le bilan par département (computeBilanByDepartement)', () => {
-    const t1 = makeTask({ role_cible: 'traceur', statut: 'termine' });
-    const t2 = makeTask({ id: 't-2', role_cible: 'coupe', statut: 'en_cours' });
+  it('segmente le bilan par département avec calcul de durée (computeBilanByDepartement)', () => {
+    const t1 = makeTask({ role_cible: 'traceur', statut: 'termine', started_at: '2026-12-15T08:00:00Z', finished_at: '2026-12-15T10:00:00Z' });
+    const t2 = makeTask({ id: 't-2', role_cible: 'coupe', statut: 'en_cours', started_at: null, finished_at: null });
     const depts = computeBilanByDepartement([t1, t2]);
     expect(depts).toHaveLength(2);
-    expect(depts[0]).toMatchObject({ role: 'traceur', total: 1, terminees: 1, tauxRealisation: 100 });
-    expect(depts[1]).toMatchObject({ role: 'coupe', total: 1, terminees: 0, tauxRealisation: 0 });
+    expect(depts[0]).toMatchObject({ role: 'traceur', total: 1, terminees: 1, tauxRealisation: 100, totalMinutes: 120, avgMinutes: 120, timedCount: 1 });
+    expect(depts[1]).toMatchObject({ role: 'coupe', total: 1, terminees: 0, tauxRealisation: 0, totalMinutes: 0, avgMinutes: null, timedCount: 0 });
   });
 });

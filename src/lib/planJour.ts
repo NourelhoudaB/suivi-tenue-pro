@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from './supabase';
 import { hasBroderie, hasDTF, ROLE_LABELS, STATUT_JOUR_LABELS } from './constants';
-import { formatTaskDuration } from './format';
+import { calcDurationMinutes, formatTaskDuration } from './format';
 import type {
   AppRole, CatalogueProduit, Priorite, RegleWorkflow,
   StatutTacheJour, TacheDetails, TacheJour, TacheModele, TailleQte,
@@ -428,9 +428,12 @@ export interface DepartementBilan {
   qtePrevue: number;
   qteFaite: number;
   tauxRealisation: number;
+  totalMinutes: number;
+  avgMinutes: number | null;
+  timedCount: number;
 }
 
-/** Segmente le bilan par département pour mesurer le réalisé et fixer des objectifs atteignables. */
+/** Segmente le bilan par département pour mesurer le réalisé, les durées et fixer des objectifs atteignables. */
 export function computeBilanByDepartement(tasks: TacheJour[]): DepartementBilan[] {
   const byRole = new Map<AppRole, TacheJour[]>();
   for (const t of tasks) {
@@ -442,6 +445,15 @@ export function computeBilanByDepartement(tasks: TacheJour[]): DepartementBilan[
     .sort(([a], [b]) => STEP_ORDER.indexOf(a) - STEP_ORDER.indexOf(b))
     .map(([role, list]) => {
       const s = computeBilanStats(list);
+      let totalMinutes = 0;
+      let timedCount = 0;
+      for (const t of list) {
+        const mins = calcDurationMinutes(t.started_at, t.finished_at);
+        if (mins !== null) {
+          totalMinutes += mins;
+          timedCount += 1;
+        }
+      }
       return {
         role,
         label: ROLE_LABELS[role],
@@ -452,6 +464,9 @@ export function computeBilanByDepartement(tasks: TacheJour[]): DepartementBilan[
         qtePrevue: s.qtePrevue,
         qteFaite: s.qteFaite,
         tauxRealisation: s.tauxRealisation,
+        totalMinutes,
+        avgMinutes: timedCount > 0 ? Math.round(totalMinutes / timedCount) : null,
+        timedCount,
       };
     });
 }

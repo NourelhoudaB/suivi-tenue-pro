@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
 import { todayDateStr, useTachesJour } from '../lib/planJour';
+import { formatTaskDuration } from '../lib/format';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { Etape, Ordre, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
@@ -128,6 +129,11 @@ function FicheMatelassageCard({
             <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-900">
               📚 Nombre de plis : {totalPlis > 0 ? totalPlis : (d?.nb_plis ?? ex.nb_plis_trace ?? '—')}
             </span>
+            {task.started_at && (
+              <span className="rounded bg-surface px-2 py-0.5 text-gray-600">
+                ⏱ {formatTaskDuration(task.started_at, task.finished_at)}
+              </span>
+            )}
             {task.origine === 'automatique' && (
               <span className="text-blue-700">⚡ {task.origine_note}</span>
             )}

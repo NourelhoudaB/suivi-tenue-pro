@@ -126,7 +126,16 @@ export default function BilanJournee() {
       y += 8;
       doc.setFontSize(10);
       doc.text(`Realisation : ${stats.tauxRealisation}% (${stats.terminees}/${stats.total}) | Qte : ${stats.qteFaite}/${stats.qtePrevue} pcs`, 14, y);
-      y += 9;
+      y += 7;
+      if (bilanParDept.length > 0) {
+        for (const d of bilanParDept) {
+          if (y > 275) { doc.addPage(); y = 16; }
+          const durTxt = d.timedCount > 0 ? ` | Duree : ${formatMinutes(d.totalMinutes)}${d.avgMinutes != null ? ` (moy. ${formatMinutes(d.avgMinutes)})` : ''}` : '';
+          doc.text(`- ${d.label} : ${d.terminees}/${d.total} (${d.tauxRealisation}%)${durTxt}`.slice(0, 95), 14, y);
+          y += 5;
+        }
+        y += 3;
+      }
       for (const t of filtered) {
         if (y > 275) { doc.addPage(); y = 16; }
         const cr = t.comptes_rendus?.[0];
@@ -246,6 +255,14 @@ export default function BilanJournee() {
                     <span className="font-semibold text-brand">⚠ {dept.bloquees} blocage(s)</span>
                   )}
                 </div>
+                {dept.timedCount > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-1 border-t border-gray-200 pt-1 text-[11px] text-gray-700">
+                    <span>⏱ Temps total : <strong className="text-brand">{formatMinutes(dept.totalMinutes)}</strong></span>
+                    {dept.avgMinutes !== null && (
+                      <span>Moy. / tâche : <strong>{formatMinutes(dept.avgMinutes)}</strong></span>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
