@@ -43,6 +43,7 @@ export type StatutReservation = 'reservee' | 'preparee' | 'livree' | 'annulee';
 export interface ReservationStock {
   id: string;
   commande_id: string | null;
+  produit_fini_id?: string | null;
   article: string;
   couleur: string;
   taille: string;
@@ -54,6 +55,34 @@ export interface ReservationStock {
   created_at: string;
   updated_at: string;
   commandes?: { reference: string; clients?: { nom: string } } | null;
+}
+
+export interface ProduitFiniStock {
+  id: string;
+  article: string;
+  couleur: string;
+  taille: string;
+  quantite_dispo: number;
+  seuil_alerte: number;
+  emplacement: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MouvementStock {
+  id: string;
+  type_stock: 'matiere' | 'produit_fini';
+  type_mouvement: 'entree' | 'sortie' | 'ajustement';
+  article: string;
+  unite: string;
+  quantite: number;
+  stock_apres: number | null;
+  commande_id: string | null;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  commandes?: { reference: string } | null;
+  auteur?: { full_name: string } | null;
 }
 export interface Matiere { id: string; nom: string; unite: string; stock_dispo: number; seuil_alerte: number }
 export interface ConsoModele { id: string; modele_id: string; matiere_id: string; conso_par_piece: number; perte_pct: number }

@@ -22,7 +22,9 @@ const MAP: Record<string, string[]> = {
   reclamation_lignes: ['reclamations'],
   restes_stock: ['restes_stock'],
   semi_fini_stock: ['semi_fini_stock'],
-  reservations_stock: ['reservations_stock'],
+  reservations_stock: ['reservations_stock', 'stock_dashboard_kpis'],
+  produits_finis_stock: ['produits_finis_stock', 'stock_dashboard_kpis'],
+  mouvements_stock: ['mouvements_stock'],
   sous_traitants: ['sous_traitants'],
   user_roles: ['user_roles'],
 };

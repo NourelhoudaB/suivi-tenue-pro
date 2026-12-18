@@ -168,6 +168,9 @@ function FicheMatelassageCard({
                   </div>
                   <div className="flex items-center gap-1.5">
                     {besoin && <span className="rounded bg-amber-50 px-1.5 py-0.5 font-bold text-amber-900">Besoin : {besoin} m</span>}
+                    {tex.tissu_sorti_stock === '1' && (
+                      <span className="rounded bg-green-100 px-1.5 py-0.5 font-bold text-green-800">✔ Tissu remis</span>
+                    )}
                     {td?.nb_plis != null && <span className="rounded bg-surface px-1.5 py-0.5 font-bold text-ink">{td.nb_plis} plis</span>}
                     <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_JOUR_CLASSES[tr.statut]}`}>
                       {STATUT_JOUR_LABELS[tr.statut]}

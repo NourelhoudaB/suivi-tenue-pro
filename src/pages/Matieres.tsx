@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import type { ConsoModele, Matiere, Modele } from '../lib/types';
+import type { ConsoModele, Matiere, Modele, MouvementStock } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Seg, Spinner } from '../components/ui';
 import { useToast } from '../components/Toast';
-import { num } from '../lib/format';
+import { formatDateTime, num } from '../lib/format';
 
 function StockRow({ m, canEdit }: { m: Matiere; canEdit: boolean }) {
   const qc = useQueryClient();
@@ -152,15 +152,111 @@ function Consommations({ canEdit }: { canEdit: boolean }) {
   );
 }
 
+function MouvementsPanel() {
+  const [typeFilter, setTypeFilter] = useState<'all' | 'matiere' | 'produit_fini'>('all');
+  const { data: list = [], isLoading } = useQuery({
+    queryKey: ['mouvements_stock'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('mouvements_stock')
+        .select('*, commandes(reference), auteur:profiles!mouvements_stock_created_by_fkey(full_name)')
+        .order('created_at', { ascending: false })
+        .limit(150);
+      if (error) throw error;
+      return (data ?? []) as unknown as MouvementStock[];
+    },
+  });
+
+  const filtered = list.filter((m) => typeFilter === 'all' || m.type_stock === typeFilter);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex gap-1.5">
+        {([
+          ['all', `Tous (${list.length})`],
+          ['matiere', 'Matières'],
+          ['produit_fini', 'Produits finis'],
+        ] as const).map(([v, lbl]) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => setTypeFilter(v)}
+            className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold ${
+              typeFilter === v ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
+            }`}
+          >
+            {lbl}
+          </button>
+        ))}
+      </div>
+
+      {isLoading ? (
+        <Spinner />
+      ) : !filtered.length ? (
+        <Empty text="Aucun mouvement de stock enregistré." />
+      ) : (
+        <div className="flex flex-col gap-2">
+          {filtered.map((m) => {
+            const isEntree = m.type_mouvement === 'entree';
+            return (
+              <Card key={m.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 font-bold text-ink">
+                    <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${isEntree ? 'bg-green-100 text-green-800' : 'bg-red-50 text-brand'}`}>
+                      {isEntree ? '+ Entrée' : '− Sortie'}
+                    </span>
+                    <span className="text-sm">{m.article}</span>
+                    <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                      {m.type_stock === 'matiere' ? 'Matière' : 'Produit fini'}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[11px] text-gray-500">
+                    {formatDateTime(m.created_at)}
+                    {m.auteur?.full_name ? ` · 👤 ${m.auteur.full_name}` : ''}
+                    {m.commandes?.reference ? ` · Cmd ${m.commandes.reference}` : ''}
+                    {m.note ? ` · ${m.note}` : ''}
+                  </div>
+                </div>
+                <div className="shrink-0 text-right">
+                  <div className={`text-sm font-bold ${isEntree ? 'text-green-700' : 'text-brand'}`}>
+                    {isEntree ? '+' : '−'}{num(Number(m.quantite))} {m.unite}
+                  </div>
+                  {m.stock_apres !== null && (
+                    <div className="text-[11px] text-gray-500">Solde : <strong>{num(Number(m.stock_apres))} {m.unite}</strong></div>
+                  )}
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Matieres() {
   const { profile } = useAuth();
-  const [tab, setTab] = useState<'stock' | 'conso'>('stock');
+  const [tab, setTab] = useState<'stock' | 'conso' | 'mouvements'>('stock');
   const manager = !!profile && ['admin', 'responsable'].includes(profile.role);
   return (
     <div className="flex flex-col gap-4">
       <PageTitle>Matières & stock</PageTitle>
-      <Seg value={tab} onChange={setTab} options={[{ v: 'stock', label: 'Stock' }, { v: 'conso', label: 'Consommations par modèle' }]} />
-      {tab === 'stock' ? <Stock canEdit={!!profile && ['admin', 'responsable', 'responsable_stock'].includes(profile.role)} /> : <Consommations canEdit={manager} />}
+      <Seg
+        value={tab}
+        onChange={setTab}
+        options={[
+          { v: 'stock', label: 'Stock' },
+          { v: 'conso', label: 'Consommations' },
+          { v: 'mouvements', label: 'Mouvements' },
+        ]}
+      />
+      {tab === 'stock' ? (
+        <Stock canEdit={!!profile && ['admin', 'responsable', 'responsable_stock'].includes(profile.role)} />
+      ) : tab === 'conso' ? (
+        <Consommations canEdit={manager} />
+      ) : (
+        <MouvementsPanel />
+      )}
     </div>
   );
 }
