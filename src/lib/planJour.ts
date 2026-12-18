@@ -241,6 +241,24 @@ export function useTachesJour(date: string) {
   });
 }
 
+/** Tâches d'un rôle pour la date choisie + toutes les tâches non terminées des jours précédents. */
+export function useTachesRoleActiveOrDate(role: AppRole, date: string) {
+  return useQuery({
+    queryKey: ['taches_jour', 'role_active', role, date],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('taches_jour')
+        .select(TACHE_JOUR_SELECT)
+        .eq('role_cible', role)
+        .or(`date.eq.${date},statut.neq.termine`)
+        .order('ordre_affichage', { ascending: true })
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return sortTachesJour((data ?? []) as unknown as TacheJour[]);
+    },
+  });
+}
+
 export function useTachesHistorique(role: AppRole) {
   return useQuery({
     queryKey: ['taches_jour', 'historique', role],

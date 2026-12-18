@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { todayDateStr, useTachesJour } from '../lib/planJour';
+import { todayDateStr, useTachesJour, useTachesRoleActiveOrDate } from '../lib/planJour';
 import { hasDTF, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
 import type { TacheJour } from '../lib/types';
@@ -187,17 +187,17 @@ function FicheImpressionCard({
 export default function Impression() {
   const { session } = useAuth();
   const [date, setDate] = useState(() => todayDateStr());
-  const { data: tasks = [], isLoading } = useTachesJour(date);
+  const { data: roleTasks = [], isLoading } = useTachesRoleActiveOrDate('responsable_impression', date);
+  const { data: dayTasks = [] } = useTachesJour(date);
 
   // Ne montrer que les commandes dont la personnalisation inclut DTF
-  const dtfTasks = tasks.filter((t) => {
-    if (t.role_cible !== 'responsable_impression') return false;
+  const dtfTasks = roleTasks.filter((t) => {
     const marquage = t.tache_details?.extras?.type_marquage;
     return !marquage || hasDTF(marquage);
   });
 
   const coupeDoneByCmd = new Set(
-    tasks
+    dayTasks
       .filter((t) => t.role_cible === 'coupe' && t.statut === 'termine' && t.commande_id)
       .map((t) => t.commande_id as string),
   );

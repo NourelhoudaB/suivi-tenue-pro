@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { todayDateStr, useTachesJour } from '../lib/planJour';
+import { todayDateStr, useTachesRoleActiveOrDate } from '../lib/planJour';
 import { hasBroderie, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
 import type { TacheJour } from '../lib/types';
@@ -195,11 +195,10 @@ function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) 
 export default function Picage() {
   const { session } = useAuth();
   const [date, setDate] = useState(() => todayDateStr());
-  const { data: tasks = [], isLoading } = useTachesJour(date);
+  const { data: tasks = [], isLoading } = useTachesRoleActiveOrDate('responsable_picage', date);
 
   // Ne montrer que les commandes dont la personnalisation inclut Broderie
   const picageTasks = tasks.filter((t) => {
-    if (t.role_cible !== 'responsable_picage') return false;
     const marquage = t.tache_details?.extras?.type_marquage;
     return !marquage || hasBroderie(marquage);
   });
