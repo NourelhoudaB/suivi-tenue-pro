@@ -254,6 +254,33 @@ export default function PlanDuJour() {
     },
   });
 
+  // Détecter automatiquement la provenance (Produit fini stock vs Production/Coupe) depuis la commande sélectionnée
+  const { data: autoProduitFini } = useQuery({
+    queryKey: ['commande_provenance', form.commande_id],
+    enabled: Boolean(form.commande_id),
+    queryFn: async () => {
+      const [tRes, rRes] = await Promise.all([
+        supabase
+          .from('taches_jour')
+          .select('tache_details(extras)')
+          .eq('commande_id', form.commande_id)
+          .limit(20),
+        supabase
+          .from('reservations_stock')
+          .select('id', { count: 'exact', head: true })
+          .eq('commande_id', form.commande_id)
+          .neq('statut', 'annulee'),
+      ]);
+      const hasPfTask = (tRes.data ?? []).some((row) => {
+        const td = row.tache_details as unknown as { extras?: Record<string, string> } | null;
+        return td?.extras?.produit_fini === '1' || td?.extras?.broderie_provenance === 'stock';
+      });
+      return hasPfTask || (rRes.count ?? 0) > 0;
+    },
+  });
+
+  const resolvedProduitFini = form.commande_id ? Boolean(autoProduitFini) : form.produit_fini;
+
   const commandeOptions = useMemo<ComboOption[]>(
     () => commandes.map((c) => ({ id: c.id, label: c.reference, sub: c.clients?.nom })),
     [commandes],
@@ -345,9 +372,10 @@ export default function PlanDuJour() {
       if (f.etiquetage_destination) extras.etiquetage_destination = f.etiquetage_destination;
       if (f.texte_logo.trim()) extras.texte_logo = f.texte_logo.trim();
       if (f.dimensions_logo.trim()) extras.dimensions_logo = f.dimensions_logo.trim();
-      if (f.produit_fini) extras.produit_fini = '1';
+      const isPf = f.commande_id ? Boolean(autoProduitFini) : f.produit_fini;
+      if (isPf) extras.produit_fini = '1';
       else delete extras.produit_fini;
-      if (f.role_cible === 'responsable_broderie') extras.broderie_provenance = f.broderie_provenance;
+      if (f.role_cible === 'responsable_broderie') extras.broderie_provenance = isPf ? 'stock' : 'etiquetage';
       if (f.wilcom_fiche_notes.trim()) extras.wilcom_fiche_notes = f.wilcom_fiche_notes.trim();
       if (f.type_marquage) extras.type_marquage = f.type_marquage;
       else delete extras.type_marquage;
@@ -942,16 +970,15 @@ export default function PlanDuJour() {
 
                 {form.role_cible === 'responsable_broderie' && (
                   <>
-                    <div className="sm:col-span-2">
-                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Provenance du produit à broder</label>
-                      <Select
-                        value={form.broderie_provenance}
-                        onChange={(e) => setForm({ ...form, broderie_provenance: e.target.value as 'etiquetage' | 'stock', produit_fini: e.target.value === 'stock' })}
-                        className="w-full"
-                      >
-                        <option value="etiquetage">Responsable Étiquetage (depuis coupe)</option>
-                        <option value="stock">Stock (produit fini : polo, veste…)</option>
-                      </Select>
+                    <div className={`flex items-center justify-between gap-2 rounded border px-3 py-2 text-xs font-semibold sm:col-span-2 ${resolvedProduitFini ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
+                      <span>
+                        {resolvedProduitFini
+                          ? '📦 Provenance (auto) : Stock — Produit fini (polo, veste…)'
+                          : '🏷 Provenance (auto) : Production — Responsable Étiquetage (depuis coupe)'}
+                      </span>
+                      <span className="text-[10px] font-normal opacity-75">
+                        {form.commande_id ? 'Déterminée par la commande' : 'Choisissez une commande'}
+                      </span>
                     </div>
                     <div>
                       <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Texte / Nom du logo</label>
@@ -973,16 +1000,15 @@ export default function PlanDuJour() {
 
                 {form.role_cible === 'responsable_impression' && (
                   <>
-                    <div className="sm:col-span-2">
-                      <label className="flex items-center gap-2 rounded border border-gray-200 bg-surface px-3 py-2 font-semibold text-ink">
-                        <input
-                          type="checkbox"
-                          checked={form.produit_fini}
-                          onChange={(e) => setForm({ ...form, produit_fini: e.target.checked })}
-                          className="h-4 w-4 accent-red-600"
-                        />
-                        Produit fini depuis stock (sinon presse semi-fini après coupe)
-                      </label>
+                    <div className={`flex items-center justify-between gap-2 rounded border px-3 py-2 text-xs font-semibold sm:col-span-2 ${resolvedProduitFini ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
+                      <span>
+                        {resolvedProduitFini
+                          ? '📦 Provenance (auto) : Stock — Produit fini (Presse produit fini)'
+                          : '✂ Provenance (auto) : Production — Semi-fini (Presse après coupe)'}
+                      </span>
+                      <span className="text-[10px] font-normal opacity-75">
+                        {form.commande_id ? 'Déterminée par la commande' : 'Choisissez une commande'}
+                      </span>
                     </div>
                     <div>
                       <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Texte / Nom du logo DTF</label>

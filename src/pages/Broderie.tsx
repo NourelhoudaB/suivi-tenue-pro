@@ -24,8 +24,8 @@ function FicheBroderieCard({ task, userId }: { task: TacheJour; userId: string }
   const modele = task.modele || task.titre;
   const commandeRef = ex.commande_ref || task.commandes?.reference || '';
 
-  const defaultProvenance: Provenance = ex.broderie_provenance === 'stock' || ex.produit_fini === '1' ? 'stock' : 'etiquetage';
-  const [provenance, setProvenance] = useState<Provenance>(defaultProvenance);
+  const isFromStock = ex.broderie_provenance === 'stock' || ex.produit_fini === '1';
+  const provenance: Provenance = isFromStock ? 'stock' : 'etiquetage';
   const [remarque, setRemarque] = useState(ex.broderie_remarque ?? '');
   const [saving, setSaving] = useState(false);
   const [, setTick] = useState(0);
@@ -140,30 +140,15 @@ function FicheBroderieCard({ task, userId }: { task: TacheJour; userId: string }
         images={task.task_images}
       />
 
-      {/* Provenance du produit à broder : Étiquetage (coupe) ou Stock (produit fini) */}
+      {/* Provenance automatique depuis la commande : Étiquetage (production) ou Stock (produit fini) */}
       <div className="flex flex-col gap-2 rounded border border-gray-300 bg-surface/50 p-3 text-xs">
-        <div className="font-bold text-brand">📦 Provenance du produit à personnaliser</div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={isDone}
-            onClick={() => setProvenance('etiquetage')}
-            className={`min-h-[38px] flex-1 rounded border px-3 font-semibold ${
-              provenance === 'etiquetage' ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'
-            } disabled:opacity-60`}
-          >
-            {provenance === 'etiquetage' ? '✔ ' : ''}Responsable Étiquetage (depuis coupe)
-          </button>
-          <button
-            type="button"
-            disabled={isDone}
-            onClick={() => setProvenance('stock')}
-            className={`min-h-[38px] flex-1 rounded border px-3 font-semibold ${
-              provenance === 'stock' ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'
-            } disabled:opacity-60`}
-          >
-            {provenance === 'stock' ? '✔ ' : ''}Stock (produit fini : polo, veste…)
-          </button>
+        <div className={`flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2 font-semibold ${isFromStock ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
+          <span>
+            {isFromStock
+              ? '📦 Provenance : Stock — Produit fini (polo, veste…)'
+              : '🏷 Provenance : Responsable Étiquetage (production / coupe)'}
+          </span>
+          <span className="text-[10px] font-normal opacity-75">Déterminée dès la commande</span>
         </div>
         <Input
           disabled={isDone}
