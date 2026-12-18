@@ -25,8 +25,9 @@ export default function Layout() {
   useLateAlerts();
   const unread = notifs?.filter((n) => !n.lu).length ?? 0;
   const baseItems = profile ? (NAV[profile.role] ?? []) : [];
+  const denyCommercialNav = ['traceur', 'responsable_impression', 'responsable_picage', 'responsable_broderie'];
   const items =
-    profile && profile.role !== 'traceur' && hasRole('commercial') && !baseItems.some((i) => i.to === '/nouvelle-commande')
+    profile && !denyCommercialNav.includes(profile.role) && hasRole('commercial') && !baseItems.some((i) => i.to === '/nouvelle-commande')
       ? [...baseItems.slice(0, -1), { to: '/nouvelle-commande', label: '+ Commande', icon: 'box' as const }, baseItems[baseItems.length - 1]]
       : baseItems;
 

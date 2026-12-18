@@ -11,6 +11,19 @@ import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { FicheCommandeCard } from '../components/FicheTenuePro';
 import { useToast } from '../components/Toast';
 
+interface DtfStepDef {
+  key: 'dtf_test_logo' | 'dtf_validation_logo' | 'dtf_lancement_logo' | 'dtf_presse_semi_fini' | 'dtf_presse_produit_fini';
+  label: string;
+}
+
+const DTF_STEPS: DtfStepDef[] = [
+  { key: 'dtf_test_logo', label: '1. Test logo' },
+  { key: 'dtf_validation_logo', label: '2. Validation logo' },
+  { key: 'dtf_lancement_logo', label: '3. Lancement logo' },
+  { key: 'dtf_presse_semi_fini', label: '4. Presse logo semi-fini' },
+  { key: 'dtf_presse_produit_fini', label: '5. Presse logo produit fini' },
+];
+
 function FicheImpressionCard({
   task,
   userId,
@@ -32,26 +45,30 @@ function FicheImpressionCard({
   const isProduitFini = ex.produit_fini === '1';
   const coupeTerminee = ex.coupe_terminee === '1' || (task.commande_id ? coupeDoneByCmd.has(task.commande_id) : false);
 
-  const [testLogo, setTestLogo] = useState(ex.dtf_test_logo === '1');
-  const [validationLogo, setValidationLogo] = useState(ex.dtf_validation_logo === '1');
-  const [lancementLogo, setLancementLogo] = useState(ex.dtf_lancement_logo === '1');
-  const [presseSemiFini, setPresseSemiFini] = useState(ex.dtf_presse_semi_fini === '1');
-  const [presseProduitFini, setPresseProduitFini] = useState(ex.dtf_presse_produit_fini === '1');
+  const [stepsState, setStepsState] = useState<Record<DtfStepDef['key'], boolean>>({
+    dtf_test_logo: ex.dtf_test_logo === '1',
+    dtf_validation_logo: ex.dtf_validation_logo === '1',
+    dtf_lancement_logo: ex.dtf_lancement_logo === '1',
+    dtf_presse_semi_fini: ex.dtf_presse_semi_fini === '1',
+    dtf_presse_produit_fini: ex.dtf_presse_produit_fini === '1',
+  });
   const [remarque, setRemarque] = useState(ex.dtf_remarque ?? '');
   const [saving, setSaving] = useState(false);
 
   const isDone = task.statut === 'termine';
+  const completedCount = DTF_STEPS.filter((s) => stepsState[s.key]).length;
+  const currentStepIdx = DTF_STEPS.findIndex((s) => !stepsState[s.key]);
 
-  async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
+  async function persist(nextSteps: Record<DtfStepDef['key'], boolean>, nextStatut?: 'en_cours' | 'termine', msg?: string) {
     setSaving(true);
     try {
       const nextExtras: Record<string, string> = {
         ...ex,
-        dtf_test_logo: testLogo ? '1' : '',
-        dtf_validation_logo: validationLogo ? '1' : '',
-        dtf_lancement_logo: lancementLogo ? '1' : '',
-        dtf_presse_semi_fini: presseSemiFini ? '1' : '',
-        dtf_presse_produit_fini: presseProduitFini ? '1' : '',
+        dtf_test_logo: nextSteps.dtf_test_logo ? '1' : '',
+        dtf_validation_logo: nextSteps.dtf_validation_logo ? '1' : '',
+        dtf_lancement_logo: nextSteps.dtf_lancement_logo ? '1' : '',
+        dtf_presse_semi_fini: nextSteps.dtf_presse_semi_fini ? '1' : '',
+        dtf_presse_produit_fini: nextSteps.dtf_presse_produit_fini ? '1' : '',
         dtf_remarque: remarque.trim(),
       };
       if (navigator.onLine) {
@@ -79,19 +96,20 @@ function FicheImpressionCard({
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
-      toast(
-        nextStatut === 'termine'
-          ? 'Impression DTF terminée ✔'
-          : nextStatut === 'en_cours'
-            ? 'Impression DTF démarrée ▶'
-            : 'Fiche Impression enregistrée',
-        'ok',
-      );
+      toast(msg ?? 'Étape enregistrée ✔', 'ok');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur', 'err');
     } finally {
       setSaving(false);
     }
+  }
+
+  async function validateStep(idx: number) {
+    const step = DTF_STEPS[idx];
+    const nextSteps = { ...stepsState, [step.key]: true };
+    setStepsState(nextSteps);
+    const nextStatut = task.statut === 'a_faire' ? 'en_cours' : undefined;
+    await persist(nextSteps, nextStatut, `${step.label} validée ✔`);
   }
 
   return (
@@ -131,31 +149,62 @@ function FicheImpressionCard({
         images={task.task_images}
       />
 
-      {/* 5 étapes Responsable Impression (DTF) */}
+      {/* 5 étapes séquentielles une par une */}
       <div className="flex flex-col gap-2 rounded border border-gray-300 bg-surface/50 p-3 text-xs">
-        <div className="font-bold text-brand">🖨 Étapes Impression DTF</div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 font-semibold text-ink">
-            <input type="checkbox" disabled={isDone} checked={testLogo} onChange={(e) => setTestLogo(e.target.checked)} className="h-4 w-4 accent-red-600" />
-            1. Test logo
-          </label>
-          <label className="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 font-semibold text-ink">
-            <input type="checkbox" disabled={isDone} checked={validationLogo} onChange={(e) => setValidationLogo(e.target.checked)} className="h-4 w-4 accent-red-600" />
-            2. Validation logo
-          </label>
-          <label className="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 font-semibold text-ink">
-            <input type="checkbox" disabled={isDone} checked={lancementLogo} onChange={(e) => setLancementLogo(e.target.checked)} className="h-4 w-4 accent-red-600" />
-            3. Lancement logo
-          </label>
-          <label className={`flex items-center gap-2 rounded border px-3 py-2 font-semibold ${!isProduitFini ? 'border-blue-300 bg-blue-50/50 text-ink' : 'border-gray-200 bg-white text-gray-500'}`}>
-            <input type="checkbox" disabled={isDone} checked={presseSemiFini} onChange={(e) => setPresseSemiFini(e.target.checked)} className="h-4 w-4 accent-red-600" />
-            4. Presse logo semi-fini {!isProduitFini && !coupeTerminee ? '(après coupe)' : ''}
-          </label>
-          <label className={`flex items-center gap-2 rounded border px-3 py-2 font-semibold sm:col-span-2 ${isProduitFini ? 'border-emerald-300 bg-emerald-50/50 text-ink' : 'border-gray-200 bg-white text-gray-500'}`}>
-            <input type="checkbox" disabled={isDone} checked={presseProduitFini} onChange={(e) => setPresseProduitFini(e.target.checked)} className="h-4 w-4 accent-red-600" />
-            5. Presse logo produit fini
-          </label>
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-bold text-brand">🖨 Étapes Impression DTF (une par une)</div>
+          <span className="font-bold text-ink">{completedCount} / {DTF_STEPS.length}</span>
         </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
+          <div
+            className="h-full rounded-full bg-brand transition-all"
+            style={{ width: `${Math.round((completedCount / DTF_STEPS.length) * 100)}%` }}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          {DTF_STEPS.map((step, idx) => {
+            const done = stepsState[step.key];
+            const isCurrent = !isDone && idx === currentStepIdx;
+            const locked = !done && !isCurrent;
+            return (
+              <div
+                key={step.key}
+                className={`flex items-center justify-between gap-2 rounded border px-3 py-2 ${
+                  done
+                    ? 'border-green-300 bg-green-50/70 text-green-900'
+                    : isCurrent
+                      ? 'border-brand bg-white font-semibold text-ink shadow-sm'
+                      : 'border-gray-200 bg-gray-50 text-gray-400'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span>{done ? '✔' : isCurrent ? '▶' : '🔒'}</span>
+                  <span>
+                    {step.label}
+                    {step.key === 'dtf_presse_semi_fini' && !isProduitFini && !coupeTerminee ? ' (après coupe)' : ''}
+                  </span>
+                </div>
+                {done ? (
+                  <span className="text-[11px] font-bold text-green-700">Fait</span>
+                ) : isCurrent ? (
+                  <Btn
+                    type="button"
+                    variant="green"
+                    disabled={saving}
+                    onClick={() => validateStep(idx)}
+                    className="!min-h-[34px] px-3 text-xs"
+                  >
+                    {saving ? '…' : '✔ Valider'}
+                  </Btn>
+                ) : (
+                  <span className="text-[10px]">{locked ? 'Étape précédente requise' : ''}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
         <Input
           disabled={isDone}
           value={remarque}
@@ -167,16 +216,16 @@ function FicheImpressionCard({
 
       {!isDone && (
         <div className="flex flex-wrap gap-2 pt-1">
-          {task.statut === 'a_faire' && (
-            <Btn variant="orange" disabled={saving} onClick={() => saveFiche('en_cours')} className="flex-1">
-              ▶ Démarrer
-            </Btn>
-          )}
-          <Btn variant="ghost" disabled={saving} onClick={() => saveFiche()} className="text-xs">
+          <Btn variant="ghost" disabled={saving} onClick={() => persist(stepsState, undefined, 'Remarque enregistrée')} className="text-xs">
             💾 Enregistrer
           </Btn>
-          <Btn variant="green" disabled={saving} onClick={() => saveFiche('termine')} className="flex-1">
-            ✔ Terminer Impression DTF
+          <Btn
+            variant="green"
+            disabled={saving || currentStepIdx !== -1}
+            onClick={() => persist(stepsState, 'termine', 'Impression DTF terminée ✔')}
+            className="flex-1"
+          >
+            {currentStepIdx === -1 ? '✔ Terminer Impression DTF' : `Validez les étapes (étape ${currentStepIdx + 1}/5)`}
           </Btn>
         </div>
       )}
@@ -205,7 +254,7 @@ export default function Impression() {
   return (
     <div className="flex flex-col gap-4">
       <PageTitle right={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />}>
-        Responsable Impression (DTF)
+        Commandes Impression (DTF)
       </PageTitle>
 
       {isLoading ? (

@@ -94,7 +94,7 @@ export default function App() {
           <Route path="bilan" element={<Guard roles={R.bilan}><BilanJournee /></Guard>} />
           <Route path="workflow" element={<Guard roles={R.workflow}><ReglesWorkflow /></Guard>} />
           <Route path="reclamations" element={<Guard roles={R.reclamations} denyPrimary={['traceur', 'commercial']}><Reclamations /></Guard>} />
-          <Route path="nouvelle-commande" element={<Guard roles={R.nouvelleCommande} denyPrimary={['traceur']}><NouvelleCommande /></Guard>} />
+          <Route path="nouvelle-commande" element={<Guard roles={R.nouvelleCommande} denyPrimary={['traceur', 'responsable_impression', 'responsable_picage', 'responsable_broderie']}><NouvelleCommande /></Guard>} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
