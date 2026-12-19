@@ -37,6 +37,8 @@ export interface Ligne {
   statut_ligne?: StatutLigne;
   produit_fini_id?: string | null;
   reservation_id?: string | null;
+  qte_reservee?: number;
+  qte_manquante?: number;
   modele_base_type?: ModeleBaseType | null;
 }
 export interface Commande {

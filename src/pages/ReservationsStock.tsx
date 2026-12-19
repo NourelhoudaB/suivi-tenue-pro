@@ -137,7 +137,7 @@ function SearchableCombo({
   );
 }
 
-interface StandardLigneRow {
+interface CommandeLigneStockRow {
   id: string;
   commande_id: string;
   taille: string;
@@ -147,6 +147,8 @@ interface StandardLigneRow {
   type_ligne: string;
   statut_ligne: StatutLigne;
   produit_fini_id: string | null;
+  qte_reservee: number;
+  qte_manquante: number;
   modeles?: { nom: string } | null;
   commandes?: { id: string; reference: string; date_livraison: string | null; clients?: { nom: string } | null } | null;
 }
@@ -164,6 +166,8 @@ export function ReservationsStockPanel({
   const [showAdd, setShowAdd] = useState(false);
   const [search, setSearch] = useState('');
   const [statutFilter, setStatutFilter] = useState<'all' | StatutReservation>('all');
+  const [partialLineId, setPartialLineId] = useState<string | null>(null);
+  const [partialDispo, setPartialDispo] = useState('');
   const [produitFiniId, setProduitFiniId] = useState('');
   const [commandeId, setCommandeId] = useState('');
   const [article, setArticle] = useState('');
@@ -172,18 +176,17 @@ export function ReservationsStockPanel({
   const [quantite, setQuantite] = useState('1');
   const [remarque, setRemarque] = useState('');
 
-  const { data: standardLignes = [] } = useQuery({
-    queryKey: ['commande_lignes', 'standard_a_traiter'],
+  const { data: activeLignes = [] } = useQuery({
+    queryKey: ['commande_lignes', 'verification_stock'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commande_lignes')
-        .select('id, commande_id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, produit_fini_id, modeles(nom), commandes(id, reference, date_livraison, clients(nom))')
-        .eq('type_ligne', 'standard')
+        .select('id, commande_id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, produit_fini_id, qte_reservee, qte_manquante, modeles(nom), commandes(id, reference, date_livraison, clients(nom))')
         .eq('expedie', false)
         .order('created_at', { ascending: false })
-        .limit(150);
-      if (error) return [] as StandardLigneRow[];
-      return (data ?? []) as unknown as StandardLigneRow[];
+        .limit(200);
+      if (error) return [] as CommandeLigneStockRow[];
+      return (data ?? []) as unknown as CommandeLigneStockRow[];
     },
   });
 
@@ -272,7 +275,7 @@ export function ReservationsStockPanel({
     return [...set].map((t) => ({ id: `t-${t}`, label: t }));
   }, [produitsFinis, catalogue, article]);
 
-  function findPfForLine(ln: StandardLigneRow): ProduitFiniStock | undefined {
+  function findPfForLine(ln: CommandeLigneStockRow): ProduitFiniStock | undefined {
     const a = (ln.modeles?.nom ?? '').trim().toLowerCase();
     const c = ln.couleur.trim().toLowerCase();
     const t = ln.taille.trim().toLowerCase();
@@ -292,119 +295,185 @@ export function ReservationsStockPanel({
     );
   }
 
-  const reserverLigneStandard = useMutation({
-    mutationFn: async (ln: StandardLigneRow) => {
-      const pf = findPfForLine(ln);
-      if (!pf) {
-        throw new Error(`Aucun produit fini correspondant en stock pour ${ln.modeles?.nom ?? 'cet article'} (${ln.couleur} / ${ln.taille})`);
-      }
-      if (pf.quantite_dispo < ln.quantite) {
-        throw new Error(`Stock insuffisant (${pf.quantite_dispo} dispo pour ${ln.quantite} demandé(s)). Utilisez « En rupture ».`);
-      }
-      const { data: resRow, error: resErr } = await supabase
-        .from('reservations_stock')
-        .insert({
-          commande_id: ln.commande_id,
-          produit_fini_id: pf.id,
-          article: pf.article,
-          couleur: ln.couleur || pf.couleur,
-          taille: ln.taille || pf.taille,
-          quantite: ln.quantite,
-          statut: 'reservee',
-          remarque: `Réservation auto ligne commande ${ln.commandes?.reference ?? ''}`.trim(),
-          date_reservation: dateFilter || todayDateStr(),
-        })
-        .select('id')
-        .single();
-      if (resErr) throw new Error(resErr.message);
+  async function sendReassortTraceur(ln: CommandeLigneStockRow, qteManquante: number, qteReservee: number) {
+    const nomArticle = ln.modeles?.nom ?? 'Article';
+    const refCmd = ln.commandes?.reference ?? '';
+    const clientNom = ln.commandes?.clients?.nom ?? '';
+    const labelMode = qteReservee > 0
+      ? `Manque ${qteManquante} pcs (${qteReservee} réservée(s) sur ${ln.quantite})`
+      : `Rupture totale (${qteManquante} pcs à réassortir)`;
 
+    const { data: tache, error: tErr } = await supabase
+      .from('taches_jour')
+      .insert({
+        date: todayDateStr(),
+        role_cible: 'traceur',
+        commande_id: ln.commande_id,
+        modele: nomArticle,
+        titre: `Réassort stock : ${nomArticle} (${ln.taille} · ${ln.couleur}) — ${qteManquante} pcs`,
+        instructions: `${labelMode} pour ${refCmd}${clientNom ? ` (${clientNom})` : ''}.`,
+        priorite: 'haute',
+        statut: 'a_faire',
+        origine: 'automatique',
+        origine_note: `Réassort stock · ${refCmd}`,
+        type_travail: 'fabrication',
+      })
+      .select('id')
+      .single();
+    if (tErr) throw new Error(tErr.message);
+
+    if (tache?.id) {
+      const { error: detErr } = await supabase.from('tache_details').insert({
+        tache_id: tache.id,
+        tissu_couleur: ln.couleur,
+        tailles: [{ taille: `${ln.taille} (${ln.couleur})`, quantite: qteManquante }],
+        quantite_prevue: qteManquante,
+        extras: {
+          client_nom: clientNom,
+          commande_ref: refCmd,
+          commande_ligne_id: ln.id,
+          reassort_stock: '1',
+        },
+      });
+      if (detErr) throw new Error(detErr.message);
+    }
+  }
+
+  const confirmerLigneStock = useMutation({
+    mutationFn: async ({
+      ln,
+      mode,
+      qteDispoSaisie,
+    }: {
+      ln: CommandeLigneStockRow;
+      mode: 'existe' | 'partiel' | 'rupture';
+      qteDispoSaisie?: number;
+    }) => {
+      const pf = findPfForLine(ln);
+      const nomArticle = ln.modeles?.nom ?? 'Article';
+
+      if (mode === 'existe') {
+        const usePfId = pf && pf.quantite_dispo >= ln.quantite ? pf.id : null;
+        const { data: resRow, error: resErr } = await supabase
+          .from('reservations_stock')
+          .insert({
+            commande_id: ln.commande_id,
+            produit_fini_id: usePfId,
+            article: pf?.article ?? nomArticle,
+            couleur: ln.couleur || pf?.couleur || '',
+            taille: ln.taille || pf?.taille || '',
+            quantite: ln.quantite,
+            statut: 'reservee',
+            remarque: `Confirmé en stock · ${ln.commandes?.reference ?? ''}`.trim(),
+            date_reservation: dateFilter || todayDateStr(),
+          })
+          .select('id')
+          .single();
+        if (resErr) throw new Error(resErr.message);
+
+        const { error: upErr } = await supabase
+          .from('commande_lignes')
+          .update({
+            type_ligne: 'standard',
+            statut_ligne: 'reserve',
+            produit_fini_id: usePfId,
+            reservation_id: resRow.id,
+            qte_reservee: ln.quantite,
+            qte_manquante: 0,
+          })
+          .eq('id', ln.id);
+        if (upErr) throw new Error(upErr.message);
+        return { mode, qteRes: ln.quantite, qteManq: 0, autoDeduit: Boolean(usePfId) };
+      }
+
+      if (mode === 'partiel') {
+        const qRes = Math.max(1, Math.min(ln.quantite - 1, qteDispoSaisie ?? 0));
+        const qManq = Math.max(1, ln.quantite - qRes);
+        const usePfId = pf && pf.quantite_dispo >= qRes ? pf.id : null;
+
+        const { data: resRow, error: resErr } = await supabase
+          .from('reservations_stock')
+          .insert({
+            commande_id: ln.commande_id,
+            produit_fini_id: usePfId,
+            article: pf?.article ?? nomArticle,
+            couleur: ln.couleur || pf?.couleur || '',
+            taille: ln.taille || pf?.taille || '',
+            quantite: qRes,
+            statut: 'reservee',
+            remarque: `Réservation partielle (${qRes}/${ln.quantite}, manque ${qManq} pcs) · ${ln.commandes?.reference ?? ''}`.trim(),
+            date_reservation: dateFilter || todayDateStr(),
+          })
+          .select('id')
+          .single();
+        if (resErr) throw new Error(resErr.message);
+
+        const { error: upErr } = await supabase
+          .from('commande_lignes')
+          .update({
+            type_ligne: 'standard',
+            statut_ligne: 'en_rupture',
+            produit_fini_id: usePfId,
+            reservation_id: resRow.id,
+            qte_reservee: qRes,
+            qte_manquante: qManq,
+          })
+          .eq('id', ln.id);
+        if (upErr) throw new Error(upErr.message);
+
+        await sendReassortTraceur(ln, qManq, qRes);
+        return { mode, qteRes: qRes, qteManq: qManq, autoDeduit: Boolean(usePfId) };
+      }
+
+      // mode === 'rupture' (0 disponible)
       const { error: upErr } = await supabase
         .from('commande_lignes')
         .update({
-          statut_ligne: 'reserve',
-          produit_fini_id: pf.id,
-          reservation_id: resRow.id,
+          type_ligne: 'standard',
+          statut_ligne: 'en_rupture',
+          qte_reservee: 0,
+          qte_manquante: ln.quantite,
         })
         .eq('id', ln.id);
       if (upErr) throw new Error(upErr.message);
+
+      await sendReassortTraceur(ln, ln.quantite, 0);
+      return { mode, qteRes: 0, qteManq: ln.quantite, autoDeduit: false };
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['commande_lignes'] });
       qc.invalidateQueries({ queryKey: ['reservations_stock'] });
       qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
       qc.invalidateQueries({ queryKey: ['mouvements_stock'] });
-      qc.invalidateQueries({ queryKey: ['commandes'] });
-      toast('Ligne réservée et déduite du stock produits finis ✔', 'ok');
-    },
-    onError: (e: Error) => toast(e.message, 'err'),
-  });
-
-  const marquerRuptureLigne = useMutation({
-    mutationFn: async (ln: StandardLigneRow) => {
-      const nomArticle = ln.modeles?.nom ?? 'Article';
-      const refCmd = ln.commandes?.reference ?? '';
-      const clientNom = ln.commandes?.clients?.nom ?? '';
-
-      const { error: upErr } = await supabase
-        .from('commande_lignes')
-        .update({ statut_ligne: 'en_rupture' })
-        .eq('id', ln.id);
-      if (upErr) throw new Error(upErr.message);
-
-      // Envoyer automatiquement un ordre « Réassort stock » au Traceur (notification auto par trigger)
-      const { data: tache, error: tErr } = await supabase
-        .from('taches_jour')
-        .insert({
-          date: todayDateStr(),
-          role_cible: 'traceur',
-          commande_id: ln.commande_id,
-          modele: nomArticle,
-          titre: `Réassort stock : ${nomArticle} (${ln.taille} · ${ln.couleur})`,
-          instructions: `Rupture de stock fini pour ${refCmd}${clientNom ? ` (${clientNom})` : ''} — ${ln.quantite} pcs à réassortir.`,
-          priorite: 'haute',
-          statut: 'a_faire',
-          origine: 'automatique',
-          origine_note: `Réassort stock · Rupture ${refCmd}`,
-          type_travail: 'fabrication',
-        })
-        .select('id')
-        .single();
-      if (tErr) throw new Error(tErr.message);
-
-      if (tache?.id) {
-        const { error: detErr } = await supabase.from('tache_details').insert({
-          tache_id: tache.id,
-          tissu_couleur: ln.couleur,
-          tailles: [{ taille: `${ln.taille} (${ln.couleur})`, quantite: ln.quantite }],
-          quantite_prevue: ln.quantite,
-          extras: {
-            client_nom: clientNom,
-            commande_ref: refCmd,
-            commande_ligne_id: ln.id,
-            reassort_stock: '1',
-          },
-        });
-        if (detErr) throw new Error(detErr.message);
-      }
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['commande_lignes'] });
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['commandes'] });
-      toast('Ligne marquée En rupture → Alerte Réassort stock envoyée au Traceur ✔', 'ok');
+      setPartialLineId(null);
+      setPartialDispo('');
+      if (res.mode === 'existe') {
+        toast(
+          res.autoDeduit
+            ? `✔ ${res.qteRes} pcs réservée(s) et déduite(s) du stock fini`
+            : `✔ ${res.qteRes} pcs confirmée(s) et réservée(s)`,
+          'ok',
+        );
+      } else if (res.mode === 'partiel') {
+        toast(`⚡ ${res.qteRes} pcs réservée(s) · Réassort de ${res.qteManq} pcs envoyé au Traceur ✔`, 'ok');
+      } else {
+        toast(`⚠ Rupture confirmée (${res.qteManq} pcs) → Réassort envoyé au Traceur ✔`, 'ok');
+      }
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
-  const stdByCommande = useMemo(() => {
-    const map = new Map<string, StandardLigneRow[]>();
-    for (const ln of standardLignes) {
+  const lignesByCommande = useMemo(() => {
+    const map = new Map<string, CommandeLigneStockRow[]>();
+    for (const ln of activeLignes) {
       const arr = map.get(ln.commande_id) ?? [];
       arr.push(ln);
       map.set(ln.commande_id, arr);
     }
     return [...map.values()];
-  }, [standardLignes]);
+  }, [activeLignes]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -485,71 +554,139 @@ export function ReservationsStockPanel({
 
   return (
     <div className="flex flex-col gap-3.5">
-      {/* Lignes standard des commandes : Réserver (Existant) ou signaler En rupture (→ Réassort Traceur) */}
-      {stdByCommande.length > 0 && (
+      {/* Vérification stock par commande et par article (Responsable Stock & Manager) */}
+      {lignesByCommande.length > 0 && (
         <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-1">
             <h2 className="font-serif text-sm font-bold text-ink">
-              📋 Lignes standard des commandes ({standardLignes.length})
+              📋 Vérification & réservation par commande ({lignesByCommande.length} cmd · {activeLignes.length} articles)
             </h2>
-            <span className="text-[11px] text-gray-500">Existant (déduit stock fini) ou En rupture (→ Réassort Traceur)</span>
+            <span className="text-[11px] text-gray-500">
+              Confirmer par article : Existe · Manque X pcs · Rupture (→ Traceur)
+            </span>
           </div>
-          {stdByCommande.map((lines) => {
+          {lignesByCommande.map((lines) => {
             const first = lines[0];
             const resCnt = lines.filter((l) => l.statut_ligne === 'reserve' || l.statut_ligne === 'disponible').length;
-            const rupCnt = lines.filter((l) => l.statut_ligne === 'en_rupture' || l.statut_ligne === 'reassort_en_cours').length;
-            const todoCnt = lines.filter((l) => l.statut_ligne === 'a_reserver').length;
+            const partCnt = lines.filter((l) => l.qte_reservee > 0 && l.qte_manquante > 0).length;
+            const rupCnt = lines.filter((l) => (l.statut_ligne === 'en_rupture' || l.statut_ligne === 'reassort_en_cours') && l.qte_reservee === 0).length;
+            const stdCnt = lines.filter((l) => l.type_ligne === 'standard').length;
+            const persoCnt = lines.length - stdCnt;
+            const cmdType = stdCnt > 0 && persoCnt > 0 ? 'Mixte' : stdCnt > 0 ? 'Standard' : 'Personnalisée';
             return (
               <Card key={first.commande_id} className="flex flex-col gap-2 border-l-4 border-blue-600 p-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-bold text-ink">{first.commandes?.clients?.nom || 'Client'}</span>
-                    <span className="ml-2 text-gray-500">{first.commandes?.reference}</span>
+                    <span className="text-gray-500">{first.commandes?.reference}</span>
+                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${cmdType === 'Mixte' ? 'bg-purple-100 text-purple-900' : cmdType === 'Standard' ? 'bg-blue-100 text-blue-900' : 'bg-amber-100 text-amber-900'}`}>
+                      {cmdType}
+                    </span>
                   </div>
                   <div className="flex flex-wrap gap-1 text-[11px] font-semibold">
                     {resCnt > 0 && <span className="rounded bg-green-100 px-2 py-0.5 text-green-800">✔ {resCnt} réservée(s)</span>}
-                    {rupCnt > 0 && <span className="rounded bg-red-50 px-2 py-0.5 text-brand">⚠ {rupCnt} en rupture</span>}
-                    {todoCnt > 0 && <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-700">{todoCnt} à réserver</span>}
+                    {partCnt > 0 && <span className="rounded bg-orange-100 px-2 py-0.5 text-orange-800">⚡ {partCnt} partielle(s)</span>}
+                    {rupCnt > 0 && <span className="rounded bg-red-50 px-2 py-0.5 text-brand">⚠ {rupCnt} rupture(s)</span>}
                   </div>
                 </div>
                 <div className="flex flex-col gap-1.5">
                   {lines.map((ln) => {
                     const pf = findPfForLine(ln);
                     const dispo = pf?.quantite_dispo ?? 0;
-                    const enough = dispo >= ln.quantite;
+                    const isPerso = ln.type_ligne === 'personnalise';
+                    const isPartialOpen = partialLineId === ln.id;
+                    const alreadyDone = ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours';
                     return (
-                      <div key={ln.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-surface/50 px-2.5 py-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-bold text-ink">
-                            {ln.quantite} × {ln.modeles?.nom ?? 'Article'}
-                          </span>
-                          <span className="text-gray-600">
-                            {ln.couleur} · T.{ln.taille}
-                          </span>
-                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[ln.statut_ligne] ?? ''}`}>
-                            {STATUT_LIGNE_LABELS[ln.statut_ligne] ?? ln.statut_ligne}
-                          </span>
-                          <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${enough ? 'bg-green-100 text-green-800' : 'bg-red-50 text-brand'}`}>
-                            Stock fini : {dispo}
-                          </span>
+                      <div key={ln.id} className="flex flex-col gap-2 rounded border border-gray-200 bg-surface/50 px-2.5 py-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-ink">
+                              {ln.quantite} × {ln.modeles?.nom ?? 'Article'}
+                            </span>
+                            <span className="text-gray-600">
+                              {ln.couleur} · T.{ln.taille}
+                            </span>
+                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isPerso ? 'bg-amber-50 text-amber-900' : 'bg-blue-50 text-blue-800'}`}>
+                              {isPerso ? 'Personnalisé' : 'Standard'}
+                            </span>
+                            {ln.qte_reservee > 0 && ln.qte_manquante > 0 ? (
+                              <span className="rounded border border-orange-400 bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-900">
+                                ⚡ {ln.qte_reservee} réservée(s) · manque {ln.qte_manquante} pcs
+                              </span>
+                            ) : (
+                              <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[ln.statut_ligne] ?? ''}`}>
+                                {STATUT_LIGNE_LABELS[ln.statut_ligne] ?? ln.statut_ligne}
+                              </span>
+                            )}
+                            {!isPerso && pf && (
+                              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${dispo >= ln.quantite ? 'bg-green-100 text-green-800' : 'bg-red-50 text-brand'}`}>
+                                Stock fini : {dispo}
+                              </span>
+                            )}
+                          </div>
+
+                          {!alreadyDone && (
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                disabled={confirmerLigneStock.isPending}
+                                onClick={() => confirmerLigneStock.mutate({ ln, mode: 'existe' })}
+                                className="min-h-[32px] rounded bg-green-600 px-2.5 text-[11px] font-semibold text-white hover:bg-green-700 disabled:opacity-40"
+                              >
+                                ✔ Existe ({ln.quantite})
+                              </button>
+                              {ln.quantite > 1 && (
+                                <button
+                                  type="button"
+                                  disabled={confirmerLigneStock.isPending}
+                                  onClick={() => {
+                                    setPartialLineId(isPartialOpen ? null : ln.id);
+                                    setPartialDispo(String(Math.min(ln.quantite - 1, Math.max(1, dispo))));
+                                  }}
+                                  className="min-h-[32px] rounded border border-orange-400 bg-orange-50 px-2.5 text-[11px] font-semibold text-orange-900 hover:bg-orange-100 disabled:opacity-40"
+                                >
+                                  ⚡ Manque qqs pcs
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={confirmerLigneStock.isPending}
+                                onClick={() => confirmerLigneStock.mutate({ ln, mode: 'rupture' })}
+                                className="min-h-[32px] rounded border border-brand bg-red-50 px-2.5 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
+                              >
+                                ⚠ Rupture
+                              </button>
+                            </div>
+                          )}
                         </div>
-                        {ln.statut_ligne === 'a_reserver' && (
-                          <div className="flex gap-1.5">
+
+                        {isPartialOpen && (
+                          <div className="flex flex-wrap items-center gap-2 rounded border border-orange-300 bg-white p-2">
+                            <span className="text-[11px] font-semibold text-ink">Quantité existante en stock :</span>
+                            <Input
+                              type="number"
+                              min={1}
+                              max={ln.quantite - 1}
+                              value={partialDispo}
+                              onChange={(e) => setPartialDispo(e.target.value)}
+                              className="!min-h-[34px] w-20 text-center text-xs font-bold"
+                            />
+                            <span className="text-[11px] font-bold text-brand">
+                              → Manque {Math.max(1, ln.quantite - (parseInt(partialDispo, 10) || 0))} pcs (envoyé au Traceur)
+                            </span>
                             <button
                               type="button"
-                              disabled={!enough || reserverLigneStandard.isPending}
-                              onClick={() => reserverLigneStandard.mutate(ln)}
-                              className="min-h-[32px] rounded bg-green-600 px-2.5 text-[11px] font-semibold text-white hover:bg-green-700 disabled:opacity-40"
+                              disabled={confirmerLigneStock.isPending}
+                              onClick={() =>
+                                confirmerLigneStock.mutate({
+                                  ln,
+                                  mode: 'partiel',
+                                  qteDispoSaisie: parseInt(partialDispo, 10) || 1,
+                                })
+                              }
+                              className="min-h-[34px] rounded bg-orange-600 px-3 text-[11px] font-semibold text-white hover:bg-orange-700"
                             >
-                              ✔ Existant / Réserver
-                            </button>
-                            <button
-                              type="button"
-                              disabled={marquerRuptureLigne.isPending}
-                              onClick={() => marquerRuptureLigne.mutate(ln)}
-                              className="min-h-[32px] rounded border border-brand bg-red-50 px-2.5 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
-                            >
-                              ⚠ En rupture (→ Traceur)
+                              ✔ Valider
                             </button>
                           </div>
                         )}

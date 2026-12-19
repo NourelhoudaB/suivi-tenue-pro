@@ -26,6 +26,8 @@ interface CommandeSuiviRow {
     expedie: boolean;
     type_ligne?: TypeLigne;
     statut_ligne?: StatutLigne;
+    qte_reservee?: number;
+    qte_manquante?: number;
     modele_base_type?: string | null;
     modeles?: { nom: string } | null;
   }[];
@@ -60,7 +62,7 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, modele_base_type, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modele_base_type, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(120);
       if (error) throw error;

@@ -11,6 +11,8 @@ alter table commande_lignes
     check (statut_ligne in ('a_reserver', 'reserve', 'en_rupture', 'reassort_en_cours', 'disponible', 'en_production', 'livre')),
   add column if not exists produit_fini_id uuid references produits_finis_stock(id) on delete set null,
   add column if not exists reservation_id uuid references reservations_stock(id) on delete set null,
+  add column if not exists qte_reservee int not null default 0 check (qte_reservee >= 0),
+  add column if not exists qte_manquante int not null default 0 check (qte_manquante >= 0),
   add column if not exists modele_base_type text
     check (modele_base_type is null or modele_base_type in ('existant', 'nouvelle_base', 'modification'));
 

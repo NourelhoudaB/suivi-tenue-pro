@@ -466,6 +466,8 @@ export interface LigneSuiviInput {
   expedie?: boolean;
   type_ligne?: TypeLigne;
   statut_ligne?: StatutLigne;
+  qte_reservee?: number;
+  qte_manquante?: number;
   modele_base_type?: string | null;
   modeles?: { nom: string } | null;
 }
@@ -584,11 +586,17 @@ export function computeCommandeDetailedProgress(
             bloquee: false,
           };
         }
+        const partialLabel =
+          (l.qte_reservee ?? 0) > 0 && (l.qte_manquante ?? 0) > 0
+            ? `Partiel (${l.qte_reservee} rés., manque ${l.qte_manquante})`
+            : null;
         const etape = activeReassort
-          ? `Réassort (${ROLE_LABELS[activeReassort.role_cible]})`
-          : st === 'reassort_en_cours'
-            ? 'Réassort en cours'
-            : 'En rupture';
+          ? `Réassort (${ROLE_LABELS[activeReassort.role_cible]})${partialLabel ? ` · ${partialLabel}` : ''}`
+          : partialLabel
+            ? partialLabel
+            : st === 'reassort_en_cours'
+              ? 'Réassort en cours'
+              : 'En rupture';
         return {
           id: l.id,
           article,
@@ -600,7 +608,7 @@ export function computeCommandeDetailedProgress(
           pret: false,
           livree: false,
           bloquee: true,
-          motifBlocage: st === 'en_rupture' ? 'Rupture de stock fini' : 'Réassort en cours',
+          motifBlocage: partialLabel ?? (st === 'en_rupture' ? 'Rupture de stock fini' : 'Réassort en cours'),
         };
       }
       return {
