@@ -17,6 +17,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   responsable_impression: 'Responsable Impression',
   responsable_picage: 'Responsable Picage',
   responsable_broderie: 'Responsable Machine Broderie',
+  responsable_rd_express: 'Responsable R&D / Chaîne Express',
 };
 
 export const PRODUCTION_ROLES: ProductionRole[] = [

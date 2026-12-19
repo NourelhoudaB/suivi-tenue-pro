@@ -36,6 +36,7 @@ const ReservationsStock = lazy(() => import('./pages/ReservationsStock'));
 const Impression = lazy(() => import('./pages/Impression'));
 const Picage = lazy(() => import('./pages/Picage'));
 const Broderie = lazy(() => import('./pages/Broderie'));
+const RdExpress = lazy(() => import('./pages/RdExpress'));
 
 function Protected({ children }: { children: ReactNode }) {
   const { session, profile, loading, signOut } = useAuth();
@@ -81,6 +82,7 @@ export default function App() {
           <Route path="etape/impression" element={<Guard roles={R.impression}><Impression /></Guard>} />
           <Route path="etape/picage" element={<Guard roles={R.picage}><Picage /></Guard>} />
           <Route path="etape/broderie" element={<Guard roles={R.broderie}><Broderie /></Guard>} />
+          <Route path="etape/rd-express" element={<Guard roles={R.rdExpress}><RdExpress /></Guard>} />
           <Route path="suivi-commandes" element={<Guard roles={R.suiviCommandes}><SuiviCommandes /></Guard>} />
           <Route path="reservations" element={<Guard roles={R.reservations}><ReservationsStock /></Guard>} />
           <Route path="ticket/:ordreId" element={<Ticket />} />

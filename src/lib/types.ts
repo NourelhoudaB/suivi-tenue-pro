@@ -1,7 +1,8 @@
 export type AppRole =
   | 'admin' | 'responsable' | 'commercial' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
   | 'etiquetage' | 'semi_fini'
-  | 'responsable_stock' | 'responsable_impression' | 'responsable_picage' | 'responsable_broderie';
+  | 'responsable_stock' | 'responsable_impression' | 'responsable_picage' | 'responsable_broderie'
+  | 'responsable_rd_express';
 export type Etape = 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini';
 export type ProductionRole =
   | 'modeliste' | 'traceur' | 'matelassage' | 'coupe' | 'etiquetage'

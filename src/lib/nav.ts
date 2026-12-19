@@ -21,6 +21,7 @@ export const NAV: Record<AppRole, NavItem[]> = {
   responsable_impression: [A, { to: '/etape/impression', label: 'Impression', icon: 'layers' }, MA_JOURNEE, ALERTES],
   responsable_picage: [A, { to: '/etape/picage', label: 'Picage', icon: 'layers' }, MA_JOURNEE, ALERTES],
   responsable_broderie: [A, { to: '/etape/broderie', label: 'Broderie', icon: 'layers' }, MA_JOURNEE, ALERTES],
+  responsable_rd_express: [A, { to: '/etape/rd-express', label: 'R&D / Express', icon: 'check' }, { to: '/suivi-commandes', label: 'Suivi', icon: 'chart' }, ALERTES],
 };
 
 /** Accès aux routes (en plus de la RLS côté base) */
@@ -39,9 +40,10 @@ export const ROUTE_ROLES: Record<string, AppRole[]> = {
   workflow: ['admin', 'responsable'],
   reclamations: ['admin', 'responsable', 'etiquetage', 'responsable_stock'],
   nouvelleCommande: ['admin', 'responsable', 'commercial'],
-  suiviCommandes: ['admin', 'responsable', 'commercial', 'responsable_stock'],
+  suiviCommandes: ['admin', 'responsable', 'commercial', 'responsable_stock', 'responsable_rd_express'],
   reservations: ['admin', 'responsable', 'responsable_stock'],
   impression: ['admin', 'responsable', 'responsable_impression'],
   picage: ['admin', 'responsable', 'responsable_picage'],
   broderie: ['admin', 'responsable', 'responsable_broderie'],
+  rdExpress: ['admin', 'responsable', 'responsable_rd_express'],
 };

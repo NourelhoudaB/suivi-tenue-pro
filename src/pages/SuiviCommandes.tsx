@@ -59,7 +59,7 @@ export function CommandesStatusTable({
   compact?: boolean;
 }) {
   const { hasAnyRole } = useAuth();
-  const canValidateFinition = hasAnyRole(['admin', 'responsable', 'etiquetage', 'responsable_stock']);
+  const canValidateFinition = hasAnyRole(['admin', 'responsable', 'etiquetage', 'responsable_stock', 'responsable_rd_express']);
   const qc = useQueryClient();
   const toast = useToast();
   const [search, setSearch] = useState('');

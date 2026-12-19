@@ -226,6 +226,7 @@ export default function Home() {
                 <RowLink to="/etape/impression" icon={<IconLayers />} title="Poste Impression (DTF)" sub="Test, validation, lancement & presse DTF" />
                 <RowLink to="/etape/picage" icon={<IconLayers />} title="Poste Picage (Broderie)" sub="Test, validation & fiche technique Wilcom" />
                 <RowLink to="/etape/broderie" icon={<IconLayers />} title="Poste Machine Broderie" sub="Démarrer / Terminer & durée automatique" />
+                <RowLink to="/etape/rd-express" icon={<IconCheck />} title="Poste R&D & Chaîne Express" sub="Validation travail terminé & descente finition" />
                 <RowLink to="/etape/etiquetage" icon={<IconLayers />} title="Poste Étiquetage" sub="Reste coupé, prêt couture & chaînes" />
                 <RowLink to="/etape/semi_fini" icon={<IconStock />} title="Stock Semi-fini & Sorties chaîne" sub="État actuel coupé / prêt à couture et sorties" />
                 <RowLink to="/ordres" icon={<IconLayers />} title="Ordres de production" sub="Suivi par étape et file de coupe" />
@@ -347,6 +348,23 @@ export default function Home() {
             <IconChevron width={22} height={22} />
           </Link>
           <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Liste rapide et comptes rendus" />
+        </>
+      )}
+
+      {r === 'responsable_rd_express' && (
+        <>
+          <Link
+            to="/etape/rd-express"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Responsable R&amp;D &amp; Chaîne Express</div>
+              <div className="text-xs text-white/85">Valider le travail terminé et la descente à la finition</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Vue globale des commandes et avancement" />
+          <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Notifications atelier" badge={unreadNotifs} />
         </>
       )}
     </div>
