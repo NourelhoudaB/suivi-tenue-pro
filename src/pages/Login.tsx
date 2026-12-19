@@ -30,35 +30,31 @@ export default function Login() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-white lg:grid lg:grid-cols-2">
-      {/* Gauche : Photo broderie Tenue Pro épurée */}
+    <div
+      className="relative flex min-h-screen items-center justify-center bg-ink bg-cover bg-center px-4 py-10"
+      style={{ backgroundImage: 'url(/login-embroidery.jpg)' }}
+    >
+      {/* Voile léger pour un contraste net tout en gardant la broderie rouge bien visible */}
       <div
-        className="relative flex min-h-[220px] flex-col justify-between bg-ink bg-cover bg-center p-6 text-white lg:min-h-screen lg:p-10"
-        style={{ backgroundImage: 'url(/login-embroidery.jpg)' }}
-      >
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background: 'linear-gradient(180deg, rgba(17,17,17,0.45) 0%, rgba(17,17,17,0.15) 45%, rgba(17,17,17,0.72) 100%)',
-          }}
-        />
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: 'radial-gradient(circle at center, rgba(17,17,17,0.35) 0%, rgba(17,17,17,0.68) 100%)',
+        }}
+      />
 
-        <div className="relative flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-white p-1.5 shadow">
-            <img src="/logo.png" alt="TP Tenue Pro" className="h-full w-full object-contain" />
+      {/* Carte centrale épurée — couvre naturellement le centre de la photo */}
+      <div className="relative w-full max-w-[400px] overflow-hidden rounded-2xl bg-white shadow-[0_24px_60px_-15px_rgba(0,0,0,0.55)]">
+        <div className="h-1.5 w-full bg-brand" />
+
+        <div className="p-7 sm:p-9">
+          {/* Logo + identité Tenue Pro */}
+          <div className="mb-7 flex flex-col items-center text-center">
+            <img src="/logo.png" alt="Tenue Pro" className="h-14 w-14 object-contain" />
+            <h1 className="mt-2 font-serif text-2xl font-bold tracking-tight text-ink">{T.topBar}</h1>
+            <p className="mt-1 text-xs font-medium text-gray-500">
+              Suivi de commande &amp; production
+            </p>
           </div>
-          <span className="font-serif text-lg font-bold tracking-wide text-white drop-shadow-sm">{T.topBar}</span>
-        </div>
-
-        <p className="relative max-w-sm font-serif text-xl font-bold leading-snug text-white drop-shadow sm:text-2xl">
-          {T.tagline}
-        </p>
-      </div>
-
-      {/* Droite : Formulaire simple et propre */}
-      <div className="flex flex-1 items-center justify-center bg-surface/50 px-5 py-10 sm:px-10">
-        <div className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-7 shadow-sm sm:p-8">
-          <h1 className="mb-6 font-serif text-2xl font-bold text-ink">{T.login}</h1>
 
           {!isConfigured && (
             <div className="mb-4 rounded-lg border border-brand bg-red-50 p-3 text-xs font-medium text-brand">
@@ -67,7 +63,7 @@ export default function Login() {
           )}
 
           <form onSubmit={submit} className="flex flex-col gap-4">
-            <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink">
+            <label className="flex flex-col gap-1.5 text-xs font-semibold uppercase tracking-wider text-gray-600">
               <span>{T.email}</span>
               <input
                 type="email"
@@ -76,11 +72,11 @@ export default function Login() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="min-h-[46px] w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm text-ink transition-colors placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
+                className="min-h-[46px] w-full rounded-lg border border-gray-300 bg-gray-50/70 px-3.5 py-2 text-sm font-normal normal-case tracking-normal text-ink transition-all placeholder:text-gray-400 focus:border-brand focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand/10"
               />
             </label>
 
-            <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink">
+            <label className="flex flex-col gap-1.5 text-xs font-semibold uppercase tracking-wider text-gray-600">
               <span>{T.password}</span>
               <div className="relative">
                 <input
@@ -90,12 +86,12 @@ export default function Login() {
                   required
                   value={pwd}
                   onChange={(e) => setPwd(e.target.value)}
-                  className="min-h-[46px] w-full rounded-lg border border-gray-300 bg-white py-2 pl-3.5 pr-20 text-sm text-ink transition-colors placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
+                  className="min-h-[46px] w-full rounded-lg border border-gray-300 bg-gray-50/70 py-2 pl-3.5 pr-20 text-sm font-normal normal-case tracking-normal text-ink transition-all placeholder:text-gray-400 focus:border-brand focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand/10"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPwd((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs font-semibold text-gray-500 hover:text-brand"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs font-semibold normal-case tracking-normal text-gray-500 transition-colors hover:text-brand"
                 >
                   {showPwd ? 'Masquer' : 'Afficher'}
                 </button>
@@ -111,11 +107,15 @@ export default function Login() {
             <button
               type="submit"
               disabled={busy || !isConfigured}
-              className="mt-2 min-h-[48px] w-full rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-dark disabled:opacity-50"
+              className="mt-2 min-h-[48px] w-full rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_18px_-6px_rgba(224,32,39,0.55)] transition-all hover:bg-brand-dark active:scale-[0.99] disabled:opacity-50"
             >
               {busy ? T.loading : T.signIn}
             </button>
           </form>
+
+          <p className="mt-6 text-center font-serif text-xs italic text-gray-400">
+            Le détail qui fait toute la différence
+          </p>
         </div>
       </div>
     </div>
