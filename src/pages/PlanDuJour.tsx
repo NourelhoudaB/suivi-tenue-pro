@@ -1478,178 +1478,233 @@ export default function PlanDuJour() {
       {/* Pop-up Manager : Stock Semi-fini disponible & dispatch Étiquetage */}
       {showEtiqPopup && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           onClick={() => setShowEtiqPopup(false)}
         >
           <div
-            className="flex max-h-[88vh] w-full max-w-2xl flex-col gap-3 overflow-hidden rounded-lg bg-white p-4 shadow-xl"
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-gray-200 pb-2.5">
-              <div>
-                <h2 className="font-serif text-base font-bold text-ink">🏷 Donner un ordre à l'Étiquetage</h2>
-                <p className="text-xs text-gray-500">
-                  Stock semi-fini disponible (Coupé, Prêt à couture, En cours d'étiquetage), opératrice et destination
-                </p>
+            {/* En-tête modal Tenue Pro */}
+            <div className="border-t-4 border-t-brand bg-ink px-5 py-3.5 text-white">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-serif text-lg font-bold tracking-tight">Donner un ordre à l'Étiquetage</h2>
+                  <p className="mt-0.5 text-xs text-white/70">
+                    Choisissez l'opératrice, la destination et le lot disponible en stock semi-fini
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEtiqPopup(false)}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/20 text-xs font-bold text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                  aria-label="Fermer"
+                >
+                  ✕
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowEtiqPopup(false)}
-                className="flex h-9 w-9 items-center justify-center rounded border border-gray-200 text-sm font-bold text-gray-600 hover:border-brand hover:text-brand"
-                aria-label="Fermer"
-              >
-                ✕
-              </button>
             </div>
 
-            {/* Opératrice + Destination */}
-            <div className="grid gap-2.5 rounded border border-gray-200 bg-surface/60 p-3 sm:grid-cols-2">
-              <div>
-                <div className="mb-1 text-[11px] font-bold text-gray-700">Dispatcher à</div>
-                <div className="mb-1.5 flex flex-wrap gap-1.5">
-                  {OPERATEURS_ETIQUETAGE.map((op) => {
-                    const active = form.etiquetage_operateur.trim().toLowerCase() === op.toLowerCase();
-                    return (
-                      <button
-                        key={op}
-                        type="button"
-                        onClick={() => setForm((f) => ({ ...f, etiquetage_operateur: op }))}
-                        className={`min-h-[34px] rounded-full border px-3 text-xs font-semibold ${
-                          active ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'
-                        }`}
-                      >
-                        {active ? '✔ ' : ''}{op}
-                      </button>
-                    );
-                  })}
+            {/* Corps du modal */}
+            <div className="flex flex-1 flex-col gap-4 overflow-hidden p-4 sm:p-5">
+              {/* Étapes 1 & 2 : Opératrice + Destination */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-surface/50 p-3">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">1</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-ink">Opératrice</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {OPERATEURS_ETIQUETAGE.map((op) => {
+                      const active = form.etiquetage_operateur.trim().toLowerCase() === op.toLowerCase();
+                      return (
+                        <button
+                          key={op}
+                          type="button"
+                          onClick={() => setForm((f) => ({ ...f, etiquetage_operateur: op }))}
+                          className={`min-h-[34px] rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                            active ? 'border-brand bg-brand text-white shadow-sm' : 'border-gray-300 bg-white text-ink hover:border-brand'
+                          }`}
+                        >
+                          {active ? '✔ ' : ''}{op}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Input
+                    placeholder="Ou saisir un nom libre…"
+                    value={form.etiquetage_operateur}
+                    onChange={(e) => setForm((f) => ({ ...f, etiquetage_operateur: e.target.value }))}
+                    className="!min-h-[38px] w-full bg-white text-xs"
+                  />
                 </div>
+
+                <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-surface/50 p-3">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">2</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-ink">Destination</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DESTINATIONS_ETIQUETAGE.map((dest) => {
+                      const active = form.etiquetage_destination === dest.v;
+                      return (
+                        <button
+                          key={dest.v}
+                          type="button"
+                          onClick={() => setForm((f) => ({ ...f, etiquetage_destination: active ? '' : dest.v }))}
+                          className={`min-h-[34px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                            active ? 'border-green-600 bg-green-600 text-white shadow-sm' : 'border-gray-300 bg-white text-ink hover:border-green-600'
+                          }`}
+                        >
+                          {active ? '✔ ' : ''}{dest.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Étape 3 : Stock Semi-fini disponible */}
+              <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ink text-[10px] font-bold text-white">3</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-ink">Stock semi-fini disponible</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {([
+                      ['all', 'Tous'],
+                      ['coupé', 'Coupé'],
+                      ['pret a couture', 'Prêt à couture'],
+                      ['en cours', "En cours d'étiquetage"],
+                    ] as const).map(([v, lbl]) => {
+                      const cnt = v === 'all'
+                        ? semiFiniList.filter((r) => {
+                            const s = (Array.isArray(r.sorties) ? r.sorties : []).reduce((acc, x) => acc + (Number(x.quantite) || 0), 0);
+                            return r.qte_coupe_initial == null || r.qte_coupe_initial - s > 0;
+                          }).length
+                        : semiFiniList.filter((r) => {
+                            const s = (Array.isArray(r.sorties) ? r.sorties : []).reduce((acc, x) => acc + (Number(x.quantite) || 0), 0);
+                            return (r.qte_coupe_initial == null || r.qte_coupe_initial - s > 0) && r.etat.toLowerCase() === v;
+                          }).length;
+                      return (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setSfPopupFilter(v)}
+                          className={`min-h-[30px] rounded-full border px-2.5 text-[11px] font-semibold transition-colors ${
+                            sfPopupFilter === v
+                              ? 'border-brand bg-brand text-white'
+                              : 'border-gray-200 bg-surface text-gray-700 hover:border-gray-400'
+                          }`}
+                        >
+                          {lbl} ({cnt})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <Input
-                  placeholder="Ou saisir un nom libre…"
-                  value={form.etiquetage_operateur}
-                  onChange={(e) => setForm((f) => ({ ...f, etiquetage_operateur: e.target.value }))}
-                  className="!min-h-[38px] w-full text-xs"
+                  type="search"
+                  placeholder="Rechercher par article, client, couleur ou taille…"
+                  value={sfPopupSearch}
+                  onChange={(e) => setSfPopupSearch(e.target.value)}
+                  className="!min-h-[38px] text-xs"
                 />
-              </div>
-              <div>
-                <div className="mb-1 text-[11px] font-bold text-gray-700">Destination après étiquetage</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {DESTINATIONS_ETIQUETAGE.map((dest) => {
-                    const active = form.etiquetage_destination === dest.v;
-                    return (
-                      <button
-                        key={dest.v}
-                        type="button"
-                        onClick={() => setForm((f) => ({ ...f, etiquetage_destination: active ? '' : dest.v }))}
-                        className={`min-h-[34px] rounded-full border px-2.5 text-xs font-semibold ${
-                          active ? 'border-green-600 bg-green-600 text-white' : 'border-gray-300 bg-white text-ink'
-                        }`}
-                      >
-                        {active ? '✔ ' : ''}{dest.label}
-                      </button>
-                    );
-                  })}
+
+                <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-gray-200 bg-white">
+                  {semiFiniDispo.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-gray-500">Aucun lot semi-fini disponible pour ce filtre.</div>
+                  ) : (
+                    <div className="divide-y divide-gray-100">
+                      {semiFiniDispo.map(({ row, restant }) => {
+                        const etatDisplay =
+                          row.etat.toLowerCase() === 'pret a couture'
+                            ? 'Prêt à couture'
+                            : row.etat.toLowerCase() === 'en cours'
+                              ? "En cours d'étiquetage"
+                              : row.etat || 'Coupé';
+                        const etatCls =
+                          row.etat.toLowerCase() === 'pret a couture'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : row.etat.toLowerCase() === 'en cours'
+                              ? 'bg-orange-50 text-orange-800 border-orange-200'
+                              : 'bg-blue-50 text-blue-800 border-blue-200';
+                        const selected = form.semi_fini_stock_id === row.id;
+                        return (
+                          <button
+                            key={row.id}
+                            type="button"
+                            onClick={() => {
+                              setForm((f) => ({
+                                ...f,
+                                titre: `${row.article}${row.couleur ? ` · ${row.couleur}` : ''}`,
+                                modele: row.article,
+                                tissu_couleur: row.couleur,
+                                tailles_txt: row.taille && restant ? `${row.taille}:${restant}` : (row.taille || f.tailles_txt),
+                                quantite_prevue: restant != null ? String(restant) : f.quantite_prevue,
+                                semi_fini_stock_id: row.id,
+                                semi_fini_etat: etatDisplay,
+                              }));
+                            }}
+                            className={`flex w-full items-center justify-between gap-3 border-l-4 px-3.5 py-2.5 text-left text-xs transition-colors ${
+                              selected
+                                ? 'border-l-brand bg-red-50/50'
+                                : 'border-l-transparent hover:bg-surface/70'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                {selected && <span className="font-bold text-brand">✔</span>}
+                                <span className="truncate font-semibold text-ink">{row.article}</span>
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-gray-500">
+                                {row.couleur && <span>{row.couleur}</span>}
+                                {row.taille && <span className="font-medium text-gray-700">T. {row.taille}</span>}
+                                <span>{formatDate(row.date_entree)}</span>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${etatCls}`}>
+                                {etatDisplay}
+                              </span>
+                              <span className="min-w-[54px] rounded-md bg-surface px-2 py-0.5 text-center font-bold text-brand">
+                                {restant != null ? `${restant} pcs` : '—'}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* Recherche & filtre par état du semi-fini */}
-            <div className="flex flex-col gap-2">
-              <Input
-                type="search"
-                placeholder="Rechercher dans le stock semi-fini (article, couleur, taille)…"
-                value={sfPopupSearch}
-                onChange={(e) => setSfPopupSearch(e.target.value)}
-                className="!min-h-[38px] text-xs"
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {([
-                  ['all', `Tous (${semiFiniDispo.length})`],
-                  ['coupé', 'Coupé'],
-                  ['pret a couture', 'Prêt à couture'],
-                  ['en cours', "En cours d'étiquetage"],
-                ] as const).map(([v, lbl]) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => setSfPopupFilter(v)}
-                    className={`min-h-[32px] rounded-full border px-3 text-xs font-semibold ${
-                      sfPopupFilter === v ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+            {/* Pied du modal avec récapitulatif en direct */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-surface px-5 py-3">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
+                {form.modele ? (
+                  <span className="rounded bg-white px-2 py-0.5 font-semibold text-ink shadow-sm">{form.modele}</span>
+                ) : (
+                  <span className="italic text-gray-400">Aucun lot sélectionné</span>
+                )}
+                {form.etiquetage_operateur && (
+                  <span className="rounded bg-brand/10 px-2 py-0.5 font-semibold text-brand">
+                    {form.etiquetage_operateur}
+                  </span>
+                )}
+                {form.etiquetage_destination && (
+                  <span className="rounded bg-green-100 px-2 py-0.5 font-semibold text-green-800">
+                    → {DESTINATION_LABELS[form.etiquetage_destination] ?? form.etiquetage_destination}
+                  </span>
+                )}
               </div>
-            </div>
-
-            {/* Liste du stock semi-fini disponible */}
-            <div className="flex-1 overflow-y-auto rounded border border-gray-200">
-              {semiFiniDispo.length === 0 ? (
-                <div className="p-6 text-center text-xs text-gray-500">Aucun lot semi-fini disponible pour ce filtre.</div>
-              ) : (
-                <div className="divide-y divide-gray-100">
-                  {semiFiniDispo.map(({ row, restant }) => {
-                    const etatDisplay =
-                      row.etat.toLowerCase() === 'pret a couture'
-                        ? 'Prêt à couture'
-                        : row.etat.toLowerCase() === 'en cours'
-                          ? "En cours d'étiquetage"
-                          : row.etat || 'Coupé';
-                    const etatCls =
-                      row.etat.toLowerCase() === 'pret a couture'
-                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                        : row.etat.toLowerCase() === 'en cours'
-                          ? 'bg-orange-100 text-orange-800 border-orange-300'
-                          : 'bg-blue-50 text-blue-800 border-blue-300';
-                    const selected = form.semi_fini_stock_id === row.id;
-                    return (
-                      <button
-                        key={row.id}
-                        type="button"
-                        onClick={() => {
-                          setForm((f) => ({
-                            ...f,
-                            titre: `${row.article}${row.couleur ? ` · ${row.couleur}` : ''}`,
-                            modele: row.article,
-                            tissu_couleur: row.couleur,
-                            tailles_txt: row.taille && restant ? `${row.taille}:${restant}` : (row.taille || f.tailles_txt),
-                            quantite_prevue: restant != null ? String(restant) : f.quantite_prevue,
-                            semi_fini_stock_id: row.id,
-                            semi_fini_etat: etatDisplay,
-                          }));
-                          setShowEtiqPopup(false);
-                          toast(`Semi-fini sélectionné : ${row.article}`, 'ok');
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs hover:bg-surface ${selected ? 'bg-red-50/50' : ''}`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate font-bold text-ink">{row.article}</div>
-                          <div className="text-[11px] text-gray-600">
-                            {row.couleur ? `${row.couleur} · ` : ''}
-                            {row.taille ? `T. ${row.taille} · ` : ''}
-                            {formatDate(row.date_entree)}
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${etatCls}`}>
-                            {etatDisplay}
-                          </span>
-                          <span className="rounded bg-surface px-2 py-0.5 font-bold text-brand">
-                            {restant != null ? `${restant} pcs` : 'Qté ?'}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-1">
-              <Btn type="button" variant="ghost" onClick={() => setShowEtiqPopup(false)} className="!min-h-[38px] text-xs">
-                Valider & revenir au formulaire
+              <Btn type="button" onClick={() => setShowEtiqPopup(false)} className="!min-h-[38px] px-4 text-xs">
+                ✔ Valider &amp; appliquer
               </Btn>
             </div>
           </div>
