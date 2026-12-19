@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { computeCommandeDetailedProgress, computeCommandeProgress, useCommandeImages, type BranchStatus } from '../lib/planJour';
@@ -8,7 +9,6 @@ import { formatDate } from '../lib/format';
 import type { StatutLigne, TacheJour, TypeLigne } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs } from '../components/ImagePicker';
-import { useToast } from '../components/Toast';
 
 interface CommandeSuiviRow {
   id: string;
@@ -61,9 +61,7 @@ export function CommandesStatusTable({
   compact?: boolean;
 }) {
   const { hasAnyRole } = useAuth();
-  const canValidateFinition = hasAnyRole(['admin', 'responsable', 'etiquetage', 'responsable_stock', 'responsable_rd_express']);
-  const qc = useQueryClient();
-  const toast = useToast();
+  const canManageRdExpress = hasAnyRole(['admin', 'responsable', 'responsable_rd_express']);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'en_cours' | 'livree'>('all');
 
@@ -78,24 +76,6 @@ export function CommandesStatusTable({
       if (error) throw error;
       return (data ?? []) as unknown as CommandeSuiviRow[];
     },
-  });
-
-  const updateRdExpress = useMutation({
-    mutationFn: async ({
-      commandeId,
-      patch,
-    }: {
-      commandeId: string;
-      patch: { rd_express_travail_fait?: boolean; rd_express_finition?: boolean };
-    }) => {
-      const { error } = await supabase.from('commandes').update(patch).eq('id', commandeId);
-      if (error) throw new Error(error.message);
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['commandes'] });
-      toast('Suivi R&D / Chaîne Express mis à jour ✔', 'ok');
-    },
-    onError: (e: Error) => toast(e.message, 'err'),
   });
 
   const cmdIds = useMemo(() => commandes.map((c) => c.id), [commandes]);
@@ -284,9 +264,9 @@ export function CommandesStatusTable({
                         )}
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 align-top">
+                    <td className="px-3 py-2.5 align-top whitespace-nowrap">
                       <div className="flex flex-col gap-1.5">
-                        <span className="font-semibold text-ink">
+                        <span className="inline-flex w-fit items-center rounded bg-surface px-2 py-0.5 font-semibold text-ink">
                           {cmd.chaine_production ? (DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production) : '—'}
                         </span>
                         {isRdOrExpress(cmd.chaine_production) && (() => {
@@ -294,69 +274,42 @@ export function CommandesStatusTable({
                           const tot = lns.reduce((s, l) => s + l.quantite, 0);
                           const faitPcs = lns.reduce((s, l) => s + Number(l.rd_express_qte_faite ?? 0), 0);
                           const finPcs = lns.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
-                          const hasPerLine = faitPcs > 0 || finPcs > 0;
+                          const allFin = tot > 0 ? finPcs >= tot : Boolean(cmd.rd_express_finition);
+                          const partFin = !allFin && finPcs > 0;
                           return (
-                            <div className="flex flex-col gap-1 rounded border border-emerald-200 bg-emerald-50/50 p-1.5 text-[11px]">
-                              {tot > 0 && (
-                                <div className="flex flex-wrap gap-1 text-[10px] font-bold">
-                                  <span className="rounded bg-white px-1.5 py-0.5 text-emerald-900">
-                                    Fait : {faitPcs}/{tot} pcs
-                                  </span>
-                                  <span className={`rounded px-1.5 py-0.5 ${finPcs >= tot ? 'bg-green-600 text-white' : finPcs > 0 ? 'bg-blue-100 text-blue-900' : 'bg-white text-gray-600'}`}>
-                                    Finition : {finPcs}/{tot} pcs
-                                  </span>
-                                </div>
+                            <div className="flex flex-col gap-1 text-[11px]">
+                              <span
+                                className={`inline-flex w-fit items-center rounded px-2 py-0.5 font-semibold ${
+                                  allFin
+                                    ? 'bg-green-100 text-green-800'
+                                    : partFin
+                                      ? 'bg-blue-100 text-blue-900'
+                                      : faitPcs > 0
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : 'bg-gray-100 text-gray-600'
+                                }`}
+                              >
+                                {allFin
+                                  ? `✔ Finition ${finPcs}/${tot}`
+                                  : partFin
+                                    ? `Partiel ${finPcs}/${tot} fin.`
+                                    : `Fait ${faitPcs}/${tot} · Fin. ${finPcs}/${tot}`}
+                              </span>
+                              {canManageRdExpress && (
+                                <Link
+                                  to="/etape/rd-express"
+                                  className="text-[11px] font-semibold text-brand hover:underline"
+                                >
+                                  Gérer →
+                                </Link>
                               )}
-                              {hasPerLine && lns.length > 0 && (
-                                <div className="flex flex-col gap-0.5 text-[10px] text-gray-700">
-                                  {lns.map((l) => {
-                                    const lf = Number(l.rd_express_qte_faite ?? 0);
-                                    const lfin = Number(l.rd_express_qte_finition ?? 0);
-                                    return (
-                                      <div key={l.id} className="truncate">
-                                        {l.modeles?.nom ?? 'Article'} ({l.taille}): <strong>{lf}/{l.quantite}</strong> fait · <strong className="text-green-800">{lfin}/{l.quantite}</strong> fin.
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                              <label className="flex items-center gap-1.5 font-medium text-ink">
-                                <input
-                                  type="checkbox"
-                                  disabled={!canValidateFinition || updateRdExpress.isPending}
-                                  checked={Boolean(cmd.rd_express_travail_fait)}
-                                  onChange={(e) =>
-                                    updateRdExpress.mutate({
-                                      commandeId: cmd.id,
-                                      patch: { rd_express_travail_fait: e.target.checked },
-                                    })
-                                  }
-                                  className="h-3.5 w-3.5 accent-emerald-600"
-                                />
-                                <span>Tout terminé</span>
-                              </label>
-                              <label className="flex items-center gap-1.5 font-medium text-ink">
-                                <input
-                                  type="checkbox"
-                                  disabled={!canValidateFinition || updateRdExpress.isPending}
-                                  checked={Boolean(cmd.rd_express_finition)}
-                                  onChange={(e) =>
-                                    updateRdExpress.mutate({
-                                      commandeId: cmd.id,
-                                      patch: { rd_express_finition: e.target.checked },
-                                    })
-                                  }
-                                  className="h-3.5 w-3.5 accent-emerald-600"
-                                />
-                                <span>Tout en finition</span>
-                              </label>
                             </div>
                           );
                         })()}
                       </div>
                     </td>
                     {!compact && (
-                      <td className="px-3 py-2.5 align-top text-[11px] text-gray-600">
+                      <td className="whitespace-nowrap px-3 py-2.5 align-top text-[11px] text-gray-600">
                         {cmd.date_livraison ? formatDate(cmd.date_livraison) : '—'}
                       </td>
                     )}

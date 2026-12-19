@@ -42,6 +42,76 @@ function clampQty(val: number, max: number) {
   return Math.min(Math.round(val), max);
 }
 
+function QtyStepper({
+  label,
+  value,
+  max,
+  accent,
+  onChange,
+  onAll,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  accent: 'emerald' | 'green';
+  onChange: (next: number) => void;
+  onAll: () => void;
+}) {
+  const isFull = value >= max && max > 0;
+  const activeAllCls =
+    accent === 'green'
+      ? 'border-green-600 bg-green-600 text-white'
+      : 'border-emerald-600 bg-emerald-600 text-white';
+
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</span>
+        <span className="text-[11px] font-bold text-ink">
+          {value} <span className="font-normal text-gray-400">/ {max}</span>
+        </span>
+      </div>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => onChange(value - 1)}
+          disabled={value <= 0}
+          aria-label={`Diminuer ${label}`}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-gray-200 bg-surface text-sm font-bold text-ink hover:border-gray-400 disabled:opacity-35"
+        >
+          −
+        </button>
+        <input
+          type="number"
+          min={0}
+          max={max}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="h-8 w-full min-w-[44px] rounded border border-gray-200 bg-white px-1 text-center text-xs font-bold text-ink focus:border-brand focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => onChange(value + 1)}
+          disabled={value >= max}
+          aria-label={`Augmenter ${label}`}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-gray-200 bg-surface text-sm font-bold text-ink hover:border-gray-400 disabled:opacity-35"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          onClick={onAll}
+          className={`h-8 shrink-0 rounded border px-2 text-[11px] font-bold transition-colors ${
+            isFull ? activeAllCls : 'border-gray-200 bg-surface text-ink hover:border-gray-400'
+          }`}
+        >
+          Tout
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function CommandeRdCard({
   commande,
   images,
@@ -86,6 +156,9 @@ function CommandeRdCard({
   const totalPcs = lines.reduce((s, l) => s + l.quantite, 0);
   const donePcs = lines.reduce((s, l) => s + (drafts[l.id]?.faite ?? 0), 0);
   const finPcs = lines.reduce((s, l) => s + (drafts[l.id]?.finition ?? 0), 0);
+  const donePct = totalPcs > 0 ? Math.round((donePcs / totalPcs) * 100) : 0;
+  const finPct = totalPcs > 0 ? Math.round((finPcs / totalPcs) * 100) : 0;
+
   const allDone = totalPcs > 0 ? donePcs >= totalPcs : Boolean(commande.rd_express_travail_fait);
   const allFin = totalPcs > 0 ? finPcs >= totalPcs : Boolean(commande.rd_express_finition);
   const partialFin = !allFin && finPcs > 0;
@@ -98,9 +171,7 @@ function CommandeRdCard({
       const cur = prev[line.id] ?? { faite: 0, finition: 0 };
       const nextFin = patch.finition !== undefined ? clampQty(patch.finition, line.quantite) : cur.finition;
       let nextFaite = patch.faite !== undefined ? clampQty(patch.faite, line.quantite) : cur.faite;
-      // Si des pièces descendent en finition, elles sont au moins terminées
       if (nextFin > nextFaite) nextFaite = nextFin;
-      // Si on réduit le nombre fait en dessous du nombre en finition, on ajuste finition
       const finalFin = Math.min(nextFin, nextFaite);
       return {
         ...prev,
@@ -153,7 +224,7 @@ function CommandeRdCard({
         nextAllFin
           ? '✔ Commande complète descendue à la finition — Manager notifié !'
           : increasedFin
-            ? '✔ Pièces descendues à la finition enregistrées — Manager notifié !'
+            ? '✔ Envoi partiel à la finition enregistré — Manager notifié !'
             : 'Avancement enregistré ✔',
       );
     },
@@ -180,194 +251,188 @@ function CommandeRdCard({
 
   return (
     <Card
-      className={`flex flex-col gap-3 border-l-4 ${
+      className={`overflow-hidden !p-0 border-l-4 ${
         allFin
-          ? 'border-l-green-600 bg-green-50/20'
+          ? 'border-l-green-600'
           : partialFin
-            ? 'border-l-blue-600 bg-blue-50/15'
+            ? 'border-l-blue-600'
             : 'border-l-brand'
       }`}
     >
-      {/* En-tête commande + résumé global */}
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-serif text-base font-bold text-ink">{commande.clients?.nom || 'Client'}</span>
-            <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-bold text-white">{destLabel}</span>
-            {allFin ? (
-              <span className="rounded bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-800">
-                ✔ Tout en finition ({finPcs}/{totalPcs} pcs)
+      {/* ZONE 1 : En-tête commande + barre de progression */}
+      <div className="flex flex-col gap-3 border-b border-gray-200 bg-surface/50 px-4 py-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-serif text-lg font-bold text-ink">{commande.clients?.nom || 'Client'}</h3>
+              <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-bold tracking-wide text-white">
+                {destLabel}
               </span>
-            ) : partialFin ? (
-              <span className="rounded bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-900">
-                Partiel en finition ({finPcs}/{totalPcs} pcs)
-              </span>
-            ) : allDone ? (
-              <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
-                ✔ Tout fait ({donePcs}/{totalPcs} pcs)
-              </span>
-            ) : null}
+              {allFin ? (
+                <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-bold text-green-800">
+                  ✔ Tout en finition
+                </span>
+              ) : partialFin ? (
+                <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-bold text-blue-900">
+                  Partiel en finition
+                </span>
+              ) : allDone ? (
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                  ✔ Fait · En attente finition
+                </span>
+              ) : (
+                <span className="rounded-full bg-gray-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-gray-700">
+                  En cours
+                </span>
+              )}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-gray-500">
+              <span className="font-mono font-medium text-gray-700">{commande.reference}</span>
+              <span>· {totalPcs} pcs ({lines.length} article{lines.length > 1 ? 's' : ''})</span>
+              {commande.date_livraison && (
+                <span>· Livraison : <strong className="text-ink">{formatDate(commande.date_livraison)}</strong></span>
+              )}
+            </div>
           </div>
-          <div className="mt-0.5 text-xs text-gray-500">
-            {commande.reference} · {totalPcs} pcs au total
-            {commande.date_livraison ? ` · Livraison : ${formatDate(commande.date_livraison)}` : ''}
-          </div>
+
+          {images.length > 0 && (
+            <div className="shrink-0">
+              <ImageThumbs images={images} />
+            </div>
+          )}
         </div>
 
-        {/* Raccourcis globaux (toute la commande d'un coup) */}
-        {lines.length > 0 && (
+        {/* Barre de progression double : Fait (émeraude clair) + Finition (vert foncé) */}
+        {totalPcs > 0 && (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between text-[11px] font-semibold">
+              <span className="text-gray-600">
+                Travail fait : <strong className="text-ink">{donePcs}/{totalPcs} pcs</strong> ({donePct}%)
+              </span>
+              <span className="text-green-700">
+                Descendu finition : <strong>{finPcs}/{totalPcs} pcs</strong> ({finPct}%)
+              </span>
+            </div>
+            <div className="relative h-2 w-full overflow-hidden rounded-full bg-gray-200">
+              <div
+                className="absolute inset-y-0 left-0 rounded-full bg-amber-400 transition-all duration-300"
+                style={{ width: `${donePct}%` }}
+              />
+              <div
+                className="absolute inset-y-0 left-0 rounded-full bg-green-600 transition-all duration-300"
+                style={{ width: `${finPct}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ZONE 2 : Liste structurée des articles */}
+      {lines.length > 0 && (
+        <div className="divide-y divide-gray-100 bg-white">
+          {lines.map((l) => {
+            const d = drafts[l.id] ?? { faite: 0, finition: 0 };
+            const lineAllFin = d.finition >= l.quantite;
+            const linePartialFin = d.finition > 0 && d.finition < l.quantite;
+            const lineAllDone = d.faite >= l.quantite;
+
+            return (
+              <div
+                key={l.id}
+                className={`flex flex-col gap-2.5 px-4 py-3 ${
+                  lineAllFin ? 'bg-green-50/35' : linePartialFin ? 'bg-blue-50/25' : ''
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex h-6 min-w-[28px] items-center justify-center rounded bg-ink px-1.5 text-xs font-bold text-white">
+                      {l.quantite}×
+                    </span>
+                    <span className="text-sm font-semibold text-ink">{l.modeles?.nom ?? 'Article'}</span>
+                    <span className="rounded bg-surface px-2 py-0.5 text-[11px] font-medium text-gray-700">
+                      T. {l.taille}
+                    </span>
+                    {l.couleur && (
+                      <span className="rounded bg-surface px-2 py-0.5 text-[11px] font-medium text-gray-700">
+                        {l.couleur}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      lineAllFin
+                        ? 'bg-green-100 text-green-800'
+                        : linePartialFin
+                          ? 'bg-blue-100 text-blue-900'
+                          : lineAllDone
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-gray-100 text-gray-600'
+                    }`}
+                  >
+                    {lineAllFin
+                      ? '✔ Tout en finition'
+                      : linePartialFin
+                        ? `${d.finition}/${l.quantite} en finition`
+                        : lineAllDone
+                          ? '✔ Fait'
+                          : d.faite > 0
+                            ? `${d.faite}/${l.quantite} faites`
+                            : 'À faire'}
+                  </span>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <QtyStepper
+                    label="Pièces faites"
+                    value={d.faite}
+                    max={l.quantite}
+                    accent="emerald"
+                    onChange={(v) => updateLineDraft(l, { faite: v })}
+                    onAll={() => updateLineDraft(l, { faite: l.quantite })}
+                  />
+                  <QtyStepper
+                    label="Descendues finition"
+                    value={d.finition}
+                    max={l.quantite}
+                    accent="green"
+                    onChange={(v) => updateLineDraft(l, { finition: v })}
+                    onAll={() => updateLineDraft(l, { faite: l.quantite, finition: l.quantite })}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ZONE 3 : Pied de carte — Raccourcis globaux + Enregistrement */}
+      {lines.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-surface/40 px-4 py-2.5">
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
               disabled={saveProgress.isPending || allDone}
               onClick={markAllDone}
-              className="min-h-[32px] rounded border border-emerald-300 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+              className="min-h-[34px] rounded border border-gray-300 bg-white px-2.5 text-xs font-semibold text-ink hover:border-emerald-500 hover:text-emerald-800 disabled:opacity-40"
             >
-              ✔ Tout terminé
+              Tout marquer fait
             </button>
             <button
               type="button"
               disabled={saveProgress.isPending || allFin}
               onClick={markAllFinition}
-              className="min-h-[32px] rounded border border-green-600 bg-green-600 px-2.5 text-[11px] font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+              className="min-h-[34px] rounded border border-green-600 bg-green-600 px-2.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-40"
             >
-              ✔ Tout en finition
+              ✔ Tout descendre en finition
             </button>
           </div>
-        )}
-      </div>
 
-      {/* Photos commande */}
-      {images.length > 0 && <ImageThumbs images={images} />}
-
-      {/* Suivi détaillé par article (partiel ou complet) */}
-      {lines.length > 0 && (
-        <div className="flex flex-col gap-2 border-t border-gray-200 pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-            <span>Détail par article (partiel ou complet)</span>
-            <span className="normal-case tracking-normal text-ink">
-              Fait : <strong>{donePcs}/{totalPcs}</strong> · En finition : <strong className="text-green-700">{finPcs}/{totalPcs}</strong>
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            {lines.map((l) => {
-              const d = drafts[l.id] ?? { faite: 0, finition: 0 };
-              const lineAllFin = d.finition >= l.quantite;
-              const linePartialFin = d.finition > 0 && d.finition < l.quantite;
-              const lineAllDone = d.faite >= l.quantite;
-              const linePartialDone = d.faite > 0 && d.faite < l.quantite;
-
-              return (
-                <div
-                  key={l.id}
-                  className={`rounded-lg border p-2.5 ${
-                    lineAllFin
-                      ? 'border-green-300 bg-green-50/50'
-                      : linePartialFin
-                        ? 'border-blue-300 bg-blue-50/40'
-                        : lineAllDone
-                          ? 'border-emerald-300 bg-emerald-50/40'
-                          : 'border-gray-200 bg-surface/40'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs text-ink">
-                      <strong className="text-sm">{l.quantite}×</strong>{' '}
-                      <span className="font-semibold">{l.modeles?.nom ?? 'Article'}</span>
-                      <span className="text-gray-600"> · T. {l.taille}{l.couleur ? ` · ${l.couleur}` : ''}</span>
-                    </div>
-                    <span
-                      className={`rounded px-2 py-0.5 text-[10px] font-bold ${
-                        lineAllFin
-                          ? 'bg-green-100 text-green-800'
-                          : linePartialFin
-                            ? 'bg-blue-100 text-blue-900'
-                            : lineAllDone
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : linePartialDone
-                                ? 'bg-amber-100 text-amber-900'
-                                : 'bg-gray-100 text-gray-600'
-                      }`}
-                    >
-                      {lineAllFin
-                        ? `✔ Tout en finition (${d.finition}/${l.quantite})`
-                        : linePartialFin
-                          ? `Partiel finition (${d.finition}/${l.quantite} pcs)`
-                          : lineAllDone
-                            ? `✔ Fait (${d.faite}/${l.quantite})`
-                            : linePartialDone
-                              ? `En cours (${d.faite}/${l.quantite} faites)`
-                              : 'À faire'}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {/* Quantité terminée */}
-                    <div className="flex items-center justify-between gap-2 rounded border border-gray-200 bg-white px-2.5 py-1.5">
-                      <span className="text-[11px] font-semibold text-gray-700">Pièces faites</span>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          max={l.quantite}
-                          value={d.faite}
-                          onChange={(e) => updateLineDraft(l, { faite: Number(e.target.value) })}
-                          className="w-16 rounded border border-gray-300 px-2 py-1 text-center text-xs font-bold text-ink focus:border-brand focus:outline-none"
-                        />
-                        <span className="text-xs text-gray-500">/ {l.quantite}</span>
-                        <button
-                          type="button"
-                          onClick={() => updateLineDraft(l, { faite: l.quantite })}
-                          className={`rounded border px-2 py-1 text-[10px] font-bold ${
-                            lineAllDone
-                              ? 'border-emerald-500 bg-emerald-500 text-white'
-                              : 'border-gray-200 bg-surface text-ink hover:border-emerald-400'
-                          }`}
-                        >
-                          Tout
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Quantité descendue à la finition */}
-                    <div className="flex items-center justify-between gap-2 rounded border border-gray-200 bg-white px-2.5 py-1.5">
-                      <span className="text-[11px] font-semibold text-gray-700">En finition</span>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          max={l.quantite}
-                          value={d.finition}
-                          onChange={(e) => updateLineDraft(l, { finition: Number(e.target.value) })}
-                          className="w-16 rounded border border-gray-300 px-2 py-1 text-center text-xs font-bold text-green-800 focus:border-green-600 focus:outline-none"
-                        />
-                        <span className="text-xs text-gray-500">/ {l.quantite}</span>
-                        <button
-                          type="button"
-                          onClick={() => updateLineDraft(l, { faite: l.quantite, finition: l.quantite })}
-                          className={`rounded border px-2 py-1 text-[10px] font-bold ${
-                            lineAllFin
-                              ? 'border-green-600 bg-green-600 text-white'
-                              : 'border-gray-200 bg-surface text-ink hover:border-green-500'
-                          }`}
-                        >
-                          Tout
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {dirty && (
-            <div className="flex items-center justify-end gap-2 pt-1">
+          {dirty ? (
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setDrafts(initialDrafts)}
-                className="min-h-[38px] rounded border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-600 hover:bg-surface"
+                className="min-h-[36px] rounded border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-600 hover:bg-surface"
               >
                 Annuler
               </button>
@@ -375,11 +440,13 @@ function CommandeRdCard({
                 type="button"
                 disabled={saveProgress.isPending}
                 onClick={() => saveProgress.mutate(drafts)}
-                className="!min-h-[38px] text-xs"
+                className="!min-h-[36px] text-xs"
               >
-                {saveProgress.isPending ? 'Enregistrement…' : 'Enregistrer et notifier la finition'}
+                {saveProgress.isPending ? 'Enregistrement…' : 'Enregistrer & notifier'}
               </Btn>
             </div>
+          ) : (
+            <span className="text-[11px] font-medium text-gray-400">✔ À jour</span>
           )}
         </div>
       )}
@@ -392,7 +459,7 @@ export default function RdExpress() {
   const toast = useToast();
   const [search, setSearch] = useState('');
   const [destFilter, setDestFilter] = useState<'all' | 'rd' | 'chaine_express'>('all');
-  const [stateFilter, setStateFilter] = useState<'all' | 'a_valider' | 'partiel' | 'finition'>('all');
+  const [stateFilter, setStateFilter] = useState<'all' | 'a_valider' | 'partiel' | 'finition'>('a_valider');
 
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'rd_express'],
@@ -451,6 +518,37 @@ export default function RdExpress() {
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
+  // KPIs & compteurs en direct
+  const stats = useMemo(() => {
+    let aValider = 0;
+    let partiel = 0;
+    let finition = 0;
+    let totalPcs = 0;
+    let donePcs = 0;
+    let finPcs = 0;
+
+    for (const c of commandes) {
+      if (destFilter !== 'all' && c.chaine_production !== destFilter) continue;
+      const lines = c.commande_lignes ?? [];
+      const tot = lines.reduce((s, l) => s + l.quantite, 0);
+      const dn = lines.reduce((s, l) => s + Number(l.rd_express_qte_faite ?? 0), 0);
+      const fn = lines.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
+      totalPcs += tot;
+      donePcs += dn;
+      finPcs += fn;
+
+      const isFullFin = tot > 0 ? fn >= tot : Boolean(c.rd_express_finition);
+      const isPartial = !isFullFin && fn > 0;
+      if (isFullFin) finition += 1;
+      else {
+        aValider += 1;
+        if (isPartial) partiel += 1;
+      }
+    }
+
+    return { aValider, partiel, finition, all: aValider + finition, totalPcs, donePcs, finPcs };
+  }, [commandes, destFilter]);
+
   const filteredCmds = useMemo(() => {
     const q = search.trim().toLowerCase();
     return commandes.filter((c) => {
@@ -489,23 +587,44 @@ export default function RdExpress() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle>R&amp;D &amp; Chaîne Express</PageTitle>
+      <PageTitle>Poste R&amp;D &amp; Chaîne Express</PageTitle>
 
-      <Card className="p-3 text-xs text-gray-600">
-        Indiquez pour chaque article le <strong>nombre de pièces terminées</strong> (ou cliquez sur <strong>Tout</strong>) et les pièces <strong>descendues à la finition</strong>. Le Manager est automatiquement notifié pour chaque envoi partiel ou complet en finition.
-      </Card>
+      {/* Bandeau KPIs */}
+      <div className="grid grid-cols-3 gap-2.5">
+        <div className="rounded-lg border border-gray-200 bg-white p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">À traiter</div>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span className="text-2xl font-bold text-brand">{stats.aValider}</span>
+            <span className="text-xs text-gray-500">cmd{stats.aValider > 1 ? 's' : ''}</span>
+          </div>
+        </div>
+        <div className="rounded-lg border border-gray-200 bg-white p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Pièces faites</div>
+          <div className="mt-1 flex items-baseline gap-1">
+            <span className="text-2xl font-bold text-ink">{stats.donePcs}</span>
+            <span className="text-xs text-gray-500">/ {stats.totalPcs}</span>
+          </div>
+        </div>
+        <div className="rounded-lg border border-green-200 bg-green-50/40 p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-green-800">En finition</div>
+          <div className="mt-1 flex items-baseline gap-1">
+            <span className="text-2xl font-bold text-green-700">{stats.finPcs}</span>
+            <span className="text-xs text-green-700/75">/ {stats.totalPcs}</span>
+          </div>
+        </div>
+      </div>
 
-      {/* Recherche & filtres */}
-      <div className="flex flex-col gap-2">
-        <Input
-          type="search"
-          placeholder="Rechercher commande, client, article…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="!min-h-[42px] text-xs"
-        />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-1.5">
+      {/* Barre de filtres propre */}
+      <Card className="flex flex-col gap-2.5 p-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            type="search"
+            placeholder="Rechercher client, référence, article…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="!min-h-[40px] flex-1 text-xs"
+          />
+          <div className="inline-flex rounded-lg border border-gray-200 bg-surface p-0.5">
             {([
               ['all', 'Toutes'],
               ['rd', 'R&D'],
@@ -515,27 +634,8 @@ export default function RdExpress() {
                 key={v}
                 type="button"
                 onClick={() => setDestFilter(v)}
-                className={`min-h-[34px] rounded-full border px-3 text-xs font-semibold ${
-                  destFilter === v ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {([
-              ['all', 'Tous'],
-              ['a_valider', 'En cours'],
-              ['partiel', 'Partiel finition'],
-              ['finition', '✔ Tout finition'],
-            ] as const).map(([v, lbl]) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setStateFilter(v)}
-                className={`min-h-[34px] rounded-full border px-3 text-xs font-semibold ${
-                  stateFilter === v ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white text-ink'
+                className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition-colors ${
+                  destFilter === v ? 'bg-brand text-white shadow-sm' : 'text-ink hover:bg-white'
                 }`}
               >
                 {lbl}
@@ -543,14 +643,34 @@ export default function RdExpress() {
             ))}
           </div>
         </div>
-      </div>
+
+        <div className="flex flex-wrap gap-1.5 border-t border-gray-100 pt-2">
+          {([
+            ['a_valider', `À traiter (${stats.aValider})`],
+            ['partiel', `Partiel finition (${stats.partiel})`],
+            ['finition', `✔ Tout finition (${stats.finition})`],
+            ['all', `Toutes (${stats.all})`],
+          ] as const).map(([v, lbl]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setStateFilter(v)}
+              className={`min-h-[32px] rounded-full border px-3 text-xs font-semibold transition-colors ${
+                stateFilter === v ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-400'
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+      </Card>
 
       {isLoading ? (
         <Spinner />
       ) : totalCount === 0 ? (
-        <Empty text="Aucune commande ou lot assigné à R&D / Chaîne Express." />
+        <Empty text="Aucune commande dans cette vue." />
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
           {filteredCmds.map((c) => (
             <CommandeRdCard
               key={c.id}
@@ -587,7 +707,7 @@ export default function RdExpress() {
                         {destLabel}
                       </span>
                       {done && (
-                        <span className="rounded bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-800">
+                        <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-bold text-green-800">
                           ✔ Descendu en finition
                         </span>
                       )}
