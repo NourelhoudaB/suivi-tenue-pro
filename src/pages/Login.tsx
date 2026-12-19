@@ -6,8 +6,8 @@ import { T } from '../lib/constants';
 
 export function Hero() {
   return (
-    <div className="relative flex h-44 items-center justify-center bg-cover bg-center" style={{ backgroundImage: 'url(/hero.svg)' }}>
-      <div className="absolute inset-0 bg-brand/60" />
+    <div className="relative flex h-44 items-center justify-center bg-cover bg-center" style={{ backgroundImage: 'url(/login-embroidery.jpg)' }}>
+      <div className="absolute inset-0 bg-ink/45" />
       <p className="relative mx-4 rounded bg-white px-5 py-4 text-center font-serif text-lg font-bold shadow-lg">{T.tagline}</p>
     </div>
   );
@@ -38,23 +38,21 @@ export default function Login() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FAFAFA] lg:grid lg:grid-cols-[1.15fr_1fr]">
-      {/* Colonne gauche : Univers Atelier Tenue Pro */}
-      <div className="relative flex flex-col justify-between overflow-hidden bg-[#111114] px-6 py-8 text-white sm:px-10 lg:px-14 lg:py-12">
-        {/* Halo cramoisi Tenue Pro + motif couture subtil */}
+      {/* Colonne gauche : Photo réelle atelier broderie Tenue Pro */}
+      <div
+        className="relative flex flex-col justify-between overflow-hidden bg-[#111114] bg-cover bg-center px-6 py-8 text-white sm:px-10 lg:px-14 lg:py-12"
+        style={{ backgroundImage: 'url(/login-embroidery.jpg)' }}
+      >
+        {/* Voile dégradé raffiné : laisse la machine à broder et le tissu rouge bien visibles tout en assurant la lisibilité */}
         <div
-          className="pointer-events-none absolute -left-24 -top-24 h-96 w-96 rounded-full opacity-35 blur-3xl"
-          style={{ background: 'radial-gradient(circle, #E02027 0%, transparent 70%)' }}
-        />
-        <div
-          className="pointer-events-none absolute -bottom-28 -right-20 h-96 w-96 rounded-full opacity-20 blur-3xl"
-          style={{ background: 'radial-gradient(circle, #E02027 0%, transparent 70%)' }}
-        />
-        <div
-          className="pointer-events-none absolute inset-0 opacity-[0.07] bg-cover bg-center"
-          style={{ backgroundImage: 'url(/hero.svg)' }}
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(160deg, rgba(17,17,20,0.78) 0%, rgba(17,17,20,0.45) 45%, rgba(17,17,20,0.88) 100%)',
+          }}
         />
         {/* Fil de couture décoratif vertical */}
-        <div className="pointer-events-none absolute bottom-0 right-6 top-0 hidden border-r border-dashed border-white/15 lg:block" />
+        <div className="pointer-events-none absolute bottom-0 right-6 top-0 hidden border-r border-dashed border-white/20 lg:block" />
 
         {/* En-tête marque */}
         <div className="relative flex items-center justify-between gap-3">
@@ -78,12 +76,12 @@ export default function Login() {
         {/* Bloc éditorial central */}
         <div className="relative my-8 flex flex-col gap-6 lg:my-0">
           <div className="space-y-3">
-            <div className="h-1 w-14 rounded-full bg-brand" />
-            <h2 className="max-w-lg font-serif text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl">
+            <div className="h-1 w-14 rounded-full bg-brand shadow-sm" />
+            <h2 className="max-w-lg font-serif text-3xl font-bold leading-tight tracking-tight text-white drop-shadow sm:text-4xl">
               Le détail qui fait{' '}
-              <span className="text-brand">toute la différence</span>.
+              <span className="text-red-300">toute la différence</span>.
             </h2>
-            <p className="max-w-md text-sm leading-relaxed text-white/65">
+            <p className="max-w-md text-sm leading-relaxed text-white/85 drop-shadow-sm">
               Plateforme interne de pilotage des commandes, du stock produits finis &amp; semi-fini et de toute la chaîne de production Tenue Pro.
             </p>
           </div>
@@ -93,13 +91,13 @@ export default function Login() {
             {WORKFLOW_STEPS.map((step) => (
               <div
                 key={step.num}
-                className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5 backdrop-blur-sm transition-colors hover:border-brand/40 hover:bg-white/[0.07]"
+                className="rounded-xl border border-white/20 bg-black/45 p-3.5 backdrop-blur-md transition-colors hover:border-brand/60 hover:bg-black/55"
               >
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[11px] font-bold text-brand">{step.num}</span>
+                  <span className="font-mono text-[11px] font-bold text-red-400">{step.num}</span>
                   <span className="text-xs font-semibold text-white">{step.title}</span>
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-white/55">{step.desc}</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-white/75">{step.desc}</p>
               </div>
             ))}
           </div>
