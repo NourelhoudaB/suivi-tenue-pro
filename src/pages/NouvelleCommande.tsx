@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
-import { hasBroderie, hasDTF } from '../lib/constants';
-import { todayDateStr } from '../lib/planJour';
+import { useAuth } from '../lib/auth';
+import { hasBroderie, hasDTF, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
+import { todayDateStr, useCommandeImages } from '../lib/planJour';
 import { formatDate } from '../lib/format';
+import type { ProduitFiniStock, StatutLigne, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
-import ImagePicker, { type PickedImage } from '../components/ImagePicker';
+import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
 type TypeMarquage = 'DTF' | 'Broderie' | 'Broderie + DTF' | 'Sans marquage';
@@ -22,6 +24,7 @@ interface OrderLineDraft {
 
 interface ArticleDraft {
   key: string;
+  typeLigne: TypeLigne;
   modeleNom: string;
   taille: string;
   couleur: string;
@@ -39,6 +42,7 @@ interface ArticleDraft {
 function createEmptyArticle(): ArticleDraft {
   return {
     key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    typeLigne: 'personnalise',
     modeleNom: '',
     taille: 'M',
     couleur: 'Noir',
@@ -133,11 +137,43 @@ interface CommandeRow {
     taille: string;
     couleur: string;
     quantite: number;
+    expedie?: boolean;
+    type_ligne?: TypeLigne;
+    statut_ligne?: StatutLigne;
     modeles?: { nom: string };
   }[];
 }
 
+function findMatchingStock(
+  produitsFinis: ProduitFiniStock[],
+  article: string,
+  couleur: string,
+  taille: string,
+): number | null {
+  const a = article.trim().toLowerCase();
+  if (!a) return null;
+  const c = couleur.trim().toLowerCase();
+  const t = taille.trim().toLowerCase();
+  const exact = produitsFinis.filter(
+    (p) =>
+      p.article.trim().toLowerCase() === a &&
+      (!c || p.couleur.trim().toLowerCase() === c) &&
+      (!t || p.taille.trim().toLowerCase() === t),
+  );
+  if (exact.length > 0) return exact.reduce((s, p) => s + p.quantite_dispo, 0);
+  const partial = produitsFinis.filter(
+    (p) =>
+      (p.article.trim().toLowerCase().includes(a) || a.includes(p.article.trim().toLowerCase())) &&
+      (!c || p.couleur.trim().toLowerCase() === c) &&
+      (!t || p.taille.trim().toLowerCase() === t),
+  );
+  if (partial.length > 0) return partial.reduce((s, p) => s + p.quantite_dispo, 0);
+  return 0;
+}
+
 export default function NouvelleCommande() {
+  const { hasAnyRole } = useAuth();
+  const canMarkStock = hasAnyRole(['admin', 'responsable', 'responsable_stock']);
   const qc = useQueryClient();
   const toast = useToast();
   const [tab, setTab] = useState<'form' | 'liste'>('form');
@@ -170,13 +206,27 @@ export default function NouvelleCommande() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, created_at, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, created_at, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(100);
       if (error) throw error;
       return (data ?? []) as unknown as CommandeRow[];
     },
   });
+
+  const { data: produitsFinis = [] } = useQuery({
+    queryKey: ['produits_finis_stock'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('produits_finis_stock')
+        .select('*');
+      if (error) return [] as ProduitFiniStock[];
+      return (data ?? []) as ProduitFiniStock[];
+    },
+  });
+
+  const orderIds = useMemo(() => orders.map((o) => o.id), [orders]);
+  const { data: imagesByCmd } = useCommandeImages(orderIds);
 
   const commerciauxList = useMemo(() => {
     const set = new Set<string>();
@@ -286,10 +336,36 @@ export default function NouvelleCommande() {
         .single();
       if (cmdErr) throw cmdErr;
 
+      // Collecter toutes les images de la commande pour qu'elles soient visibles partout (Manager + tous les rôles)
+      const allCommandeImages: PickedImage[] = [];
+      const seenImgUrls = new Set<string>();
+      for (const a of articles) {
+        for (const im of a.images) {
+          if (im.url && !seenImgUrls.has(im.url)) {
+            seenImgUrls.add(im.url);
+            allCommandeImages.push(im);
+          }
+        }
+      }
+      if (allCommandeImages.length > 0) {
+        const { error: cmdImgErr } = await supabase.from('task_images').insert(
+          allCommandeImages.map((im) => ({
+            tache_id: null,
+            commande_id: cmd.id,
+            source: im.source,
+            url: im.url,
+            titre: im.titre,
+            produit_url: im.produit_url ?? null,
+          })),
+        );
+        if (cmdImgErr) throw cmdImgErr;
+      }
+
       // 4. Pour chaque article : modèle + lignes commande + tâche production + détails + photos
       for (const a of articles) {
         const nomArticle = a.modeleNom.trim();
         const finalLines = getArticleLines(a);
+        const isStandard = a.typeLigne === 'standard';
         const code =
           nomArticle
             .normalize('NFD')
@@ -313,15 +389,20 @@ export default function NouvelleCommande() {
           modeleId = mIns.id;
         }
 
-        const { error: lErr } = await supabase.from('commande_lignes').insert(
-          finalLines.map((l) => ({
-            commande_id: cmd.id,
-            modele_id: modeleId,
-            taille: l.taille,
-            couleur: l.couleur,
-            quantite: l.quantite,
-          })),
-        );
+        const { data: insertedLignes, error: lErr } = await supabase
+          .from('commande_lignes')
+          .insert(
+            finalLines.map((l) => ({
+              commande_id: cmd.id,
+              modele_id: modeleId,
+              taille: l.taille,
+              couleur: l.couleur,
+              quantite: l.quantite,
+              type_ligne: a.typeLigne,
+              statut_ligne: isStandard ? 'a_reserver' : 'en_production',
+            })),
+          )
+          .select('id');
         if (lErr) throw lErr;
 
         const articleResume = [buildArticleResume(a), noteUrgence.trim() ? `Urgence : ${noteUrgence.trim()}` : '']
@@ -330,12 +411,14 @@ export default function NouvelleCommande() {
         const totalQte = finalLines.reduce((s, l) => s + l.quantite, 0);
         const couleurs = [...new Set(finalLines.map((l) => l.couleur))].join(' / ');
 
-        // Déterminer les rôles initiaux selon le type de personnalisation & produit fini
+        // Déterminer les rôles initiaux selon le type de ligne (Standard vs Personnalisé) et le marquage
         const targetRoles: ('modeliste' | 'responsable_picage' | 'responsable_impression')[] = [];
-        if (!a.produitFini) targetRoles.push('modeliste');
+        if (!isStandard && !a.produitFini) targetRoles.push('modeliste');
         if (hasBroderie(a.marquage)) targetRoles.push('responsable_picage');
         if (hasDTF(a.marquage)) targetRoles.push('responsable_impression');
-        if (targetRoles.length === 0) targetRoles.push('modeliste');
+
+        const imagesToAttach = a.images.length > 0 ? a.images : allCommandeImages;
+        const firstLigneId = insertedLignes?.[0]?.id ?? '';
 
         for (const targetRole of targetRoles) {
           const { data: tache, error: tErr } = await supabase
@@ -368,9 +451,11 @@ export default function NouvelleCommande() {
                 commercial_nom: commName,
                 commande_ref: ref,
                 ...(ofNumero.trim() ? { of_numero: ofNumero.trim() } : {}),
+                ...(firstLigneId ? { commande_ligne_id: firstLigneId } : {}),
+                type_ligne: a.typeLigne,
                 type_marquage: a.marquage,
-                produit_fini: a.produitFini ? '1' : '',
-                broderie_provenance: a.produitFini ? 'stock' : 'etiquetage',
+                produit_fini: canMarkStock && a.produitFini ? '1' : '',
+                broderie_provenance: canMarkStock && a.produitFini ? 'stock' : 'etiquetage',
                 emplacements: a.marquage !== 'Sans marquage' ? a.emplacements.join(', ') : '',
                 texte_logo: a.texteLogo.trim(),
                 dimensions_logo: a.dimensionsLogo.trim(),
@@ -380,9 +465,9 @@ export default function NouvelleCommande() {
             });
             if (detErr) throw detErr;
 
-            if (a.images.length) {
+            if (imagesToAttach.length) {
               const { error: imgErr } = await supabase.from('task_images').insert(
-                a.images.map((im) => ({
+                imagesToAttach.map((im) => ({
                   tache_id: tache.id,
                   commande_id: cmd.id,
                   source: im.source,
@@ -544,6 +629,33 @@ export default function NouvelleCommande() {
                   </div>
 
                   <div className="flex flex-col gap-4 p-4">
+                    {/* Type de ligne : Standard (stock fini) vs Personnalisé (Modélisation) */}
+                    <div className="flex flex-col gap-1.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                        Type d'article
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 rounded bg-surface p-1">
+                        <button
+                          type="button"
+                          onClick={() => updateArticle(idx, { typeLigne: 'standard', produitFini: false })}
+                          className={`min-h-[40px] rounded px-2 text-xs font-semibold transition-colors ${
+                            art.typeLigne === 'standard' ? 'bg-blue-700 text-white shadow-sm' : 'bg-white text-ink hover:bg-gray-50'
+                          }`}
+                        >
+                          📦 Standard
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateArticle(idx, { typeLigne: 'personnalise', produitFini: false })}
+                          className={`min-h-[40px] rounded px-2 text-xs font-semibold transition-colors ${
+                            art.typeLigne === 'personnalise' ? 'bg-brand text-white shadow-sm' : 'bg-white text-ink hover:bg-gray-50'
+                          }`}
+                        >
+                          ✂ Personnalisé (Modélisation)
+                        </button>
+                      </div>
+                    </div>
+
                     {/* A. Modèle & Quantités */}
                     <div className="flex flex-col gap-2.5">
                       <div>
@@ -617,20 +729,31 @@ export default function NouvelleCommande() {
 
                         {art.lines.length > 0 && (
                           <div className="mt-2.5 flex flex-col gap-1 border-t border-gray-200 pt-2">
-                            {art.lines.map((l, li) => (
-                              <div key={li} className="flex items-center justify-between rounded border border-gray-100 bg-white px-2.5 py-1.5 text-xs">
-                                <span>
-                                  <strong>{l.quantite} × {l.taille}</strong> — {l.couleur}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => removeArticleLine(idx, li)}
-                                  className="font-bold text-brand"
-                                >
-                                  ✕
-                                </button>
-                              </div>
-                            ))}
+                            {art.lines.map((l, li) => {
+                              const dispo = art.typeLigne === 'standard'
+                                ? findMatchingStock(produitsFinis, art.modeleNom, l.couleur, l.taille)
+                                : null;
+                              const rupture = dispo !== null && dispo < l.quantite;
+                              return (
+                                <div key={li} className="flex items-center justify-between gap-2 rounded border border-gray-100 bg-white px-2.5 py-1.5 text-xs">
+                                  <span className="flex flex-wrap items-center gap-1.5">
+                                    <strong>{l.quantite} × {l.taille}</strong> — {l.couleur}
+                                    {art.typeLigne === 'standard' && dispo !== null && (
+                                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${rupture ? 'bg-red-50 text-brand' : 'bg-green-100 text-green-800'}`}>
+                                        {rupture ? `⚠ En rupture (stock : ${dispo})` : `Stock dispo : ${dispo}`}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeArticleLine(idx, li)}
+                                    className="font-bold text-brand"
+                                  >
+                                    ✕
+                                  </button>
+                                </div>
+                              );
+                            })}
                             <div className="pt-1 text-right text-xs font-bold text-ink">Sous-total : {artTotal} pièce(s)</div>
                           </div>
                         )}
@@ -657,15 +780,17 @@ export default function NouvelleCommande() {
                         ))}
                       </div>
 
-                      <label className="flex items-center gap-2 rounded border border-gray-200 bg-surface/60 px-3 py-2 text-xs font-semibold text-ink">
-                        <input
-                          type="checkbox"
-                          checked={art.produitFini}
-                          onChange={(e) => updateArticle(idx, { produitFini: e.target.checked })}
-                          className="h-4 w-4 accent-red-600"
-                        />
-                        Produit fini depuis stock (ex: polo, veste — sans passage par coupe)
-                      </label>
+                      {canMarkStock && (
+                        <label className="flex items-center gap-2 rounded border border-gray-200 bg-surface/60 px-3 py-2 text-xs font-semibold text-ink">
+                          <input
+                            type="checkbox"
+                            checked={art.produitFini}
+                            onChange={(e) => updateArticle(idx, { produitFini: e.target.checked })}
+                            className="h-4 w-4 accent-red-600"
+                          />
+                          Produit fini depuis stock (ex: polo, veste — sans passage par coupe)
+                        </label>
+                      )}
 
                       {art.marquage !== 'Sans marquage' && (
                         <>
@@ -729,10 +854,19 @@ export default function NouvelleCommande() {
                       </div>
 
                       <ImagePicker
+                        key={`${art.key}-${art.typeLigne}`}
+                        defaultTab={art.typeLigne === 'standard' ? 'catalogue' : 'upload'}
                         images={art.images}
                         onChange={(imgs) => updateArticle(idx, { images: imgs })}
                         onSelectProductTitle={(title) =>
                           updateArticle(idx, { modeleNom: art.modeleNom || title })
+                        }
+                        onSelectCatalogueProduct={(prod, chosenColor) =>
+                          updateArticle(idx, {
+                            modeleNom: prod.titre,
+                            couleur: chosenColor || prod.couleurs?.[0] || art.couleur,
+                            taille: prod.tailles?.[0] || art.taille,
+                          })
                         }
                       />
                     </div>
@@ -832,7 +966,19 @@ export default function NouvelleCommande() {
               {filteredOrders.map((c) => {
                 const linesList = c.commande_lignes ?? [];
                 const total = linesList.reduce((s, l) => s + l.quantite, 0);
-                const byArticle = new Map<string, { taille: string; couleur: string; quantite: number }[]>();
+                const stdCount = linesList.filter((l) => l.type_ligne === 'standard').length;
+                const persoCount = linesList.length - stdCount;
+                const cmdTypeLabel =
+                  stdCount > 0 && persoCount > 0 ? 'Mixte' : stdCount > 0 ? 'Standard' : 'Personnalisée';
+                const cmdTypeCls =
+                  stdCount > 0 && persoCount > 0
+                    ? 'bg-purple-100 text-purple-900'
+                    : stdCount > 0
+                      ? 'bg-blue-100 text-blue-900'
+                      : 'bg-amber-100 text-amber-900';
+                const cmdImages = imagesByCmd?.get(c.id) ?? [];
+
+                const byArticle = new Map<string, NonNullable<CommandeRow['commande_lignes']>>();
                 for (const l of linesList) {
                   const key = l.modeles?.nom ?? 'Article';
                   byArticle.set(key, [...(byArticle.get(key) ?? []), l]);
@@ -841,11 +987,16 @@ export default function NouvelleCommande() {
 
                 return (
                   <Card key={c.id} className="overflow-hidden border border-gray-200 p-0 text-sm shadow-sm">
-                    {/* Bandeau d'en-tête : Client, Référence, Total */}
+                    {/* Bandeau d'en-tête : Client, Référence, Type, Total */}
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-ink px-4 py-3 text-white">
                       <div className="min-w-0">
-                        <div className="font-serif text-lg font-bold capitalize leading-tight">
-                          {c.clients?.nom ?? 'Client'}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-serif text-lg font-bold capitalize leading-tight">
+                            {c.clients?.nom ?? 'Client'}
+                          </span>
+                          <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${cmdTypeCls}`}>
+                            {cmdTypeLabel}
+                          </span>
                         </div>
                         <div className="mt-0.5 text-xs text-gray-300">
                           Référence : <span className="font-semibold text-white">{c.reference}</span>
@@ -909,16 +1060,52 @@ export default function NouvelleCommande() {
                                     </span>
                                   </div>
                                   <div className="flex flex-wrap gap-1.5">
-                                    {artLines.map((l, i) => (
-                                      <span key={i} className="rounded border border-gray-200 bg-surface/60 px-2.5 py-1 text-xs font-medium text-ink">
-                                        <strong>{l.quantite}</strong> × {l.taille} <span className="text-gray-600">({l.couleur})</span>
-                                      </span>
-                                    ))}
+                                    {artLines.map((l, i) => {
+                                      const isStd = l.type_ligne === 'standard';
+                                      const dispo = isStd ? findMatchingStock(produitsFinis, artName, l.couleur, l.taille) : null;
+                                      const rupture = dispo !== null && dispo < l.quantite;
+                                      const st = l.expedie ? 'livre' : (l.statut_ligne ?? (isStd ? 'a_reserver' : 'en_production'));
+                                      return (
+                                        <span key={l.id || i} className="inline-flex flex-wrap items-center gap-1.5 rounded border border-gray-200 bg-surface/60 px-2.5 py-1 text-xs font-medium text-ink">
+                                          <span>
+                                            <strong>{l.quantite}</strong> × {l.taille} <span className="text-gray-600">({l.couleur})</span>
+                                          </span>
+                                          <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isStd ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-900'}`}>
+                                            {isStd ? 'Standard' : 'Personnalisé'}
+                                          </span>
+                                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[st] ?? 'bg-gray-100 text-gray-700 border-gray-300'}`}>
+                                            {STATUT_LIGNE_LABELS[st] ?? st}
+                                          </span>
+                                          {isStd && dispo !== null && st === 'a_reserver' && (
+                                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${rupture ? 'bg-red-50 text-brand' : 'bg-green-100 text-green-800'}`}>
+                                              {rupture ? `⚠ En rupture (stock : ${dispo})` : `Stock : ${dispo}`}
+                                            </span>
+                                          )}
+                                        </span>
+                                      );
+                                    })}
                                   </div>
                                 </div>
                               );
                             })}
                           </div>
+                        </div>
+                      )}
+
+                      {/* Images enregistrées avec la commande */}
+                      {cmdImages.length > 0 && (
+                        <div className="flex flex-col gap-1.5">
+                          <div className="text-xs font-bold uppercase tracking-wide text-gray-500">
+                            Images de la commande ({cmdImages.length})
+                          </div>
+                          <ImageThumbs
+                            images={cmdImages.map((im) => ({
+                              source: im.source,
+                              url: im.url,
+                              titre: im.titre,
+                              produit_url: im.produit_url,
+                            }))}
+                          />
                         </div>
                       )}
 

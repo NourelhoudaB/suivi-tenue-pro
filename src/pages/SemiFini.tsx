@@ -4,9 +4,9 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
 import { todayDateStr, useTachesJour } from '../lib/planJour';
-import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import { DESTINATION_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate } from '../lib/format';
-import type { Bundle, SemiFiniStock, SortieChaine, TacheJour } from '../lib/types';
+import type { Bundle, SemiFiniMouvement, SemiFiniStock, SortieChaine, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner, StatusBadge } from '../components/ui';
 import { BundlePicker } from '../components/BundlePicker';
 import { useToast } from '../components/Toast';
@@ -86,11 +86,22 @@ function StockRowCard({
   function addSortie() {
     const q = parseInt(sortieQte, 10);
     if (!q || q <= 0) return toast('Indiquez une quantité sortie > 0', 'err');
-    const nextSorties: SortieChaine[] = [...sorties, { date: sortieDate || todayDateStr(), quantite: q }];
+    const dt = sortieDate || todayDateStr();
+    const nextSorties: SortieChaine[] = [...sorties, { date: dt, quantite: q }];
     const nextTotal = sumSorties(nextSorties);
     const nextEtat =
       row.qte_coupe_initial != null && nextTotal >= row.qte_coupe_initial ? 'sorti' : row.etat;
     updateStock.mutate({ sorties: nextSorties, etat: nextEtat });
+    supabase.from('semi_fini_mouvements').insert({
+      date_mouvement: dt,
+      semi_fini_id: row.id,
+      type_mouvement: 'production',
+      article: row.article,
+      couleur: row.couleur,
+      taille: row.taille,
+      quantite: q,
+      note: 'Sortie chaîne (stock semi-fini)',
+    }).then(() => qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] }));
     setSortieQte('');
   }
 
@@ -313,7 +324,8 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
   const { session } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
-  const [tab, setTab] = useState<'stock' | 'taches'>('stock');
+  const [tab, setTab] = useState<'stock' | 'bilan' | 'taches'>('stock');
+  const [bilanDate, setBilanDate] = useState(() => todayDateStr());
   const [search, setSearch] = useState('');
   const [etatFilter, setEtatFilter] = useState<string>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -357,23 +369,74 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
     },
   });
 
+  const { data: mouvements = [], isLoading: loadingMouv } = useQuery({
+    queryKey: ['semi_fini_mouvements'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('semi_fini_mouvements')
+        .select('*')
+        .order('date_mouvement', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (error) return [] as SemiFiniMouvement[];
+      return (data ?? []) as SemiFiniMouvement[];
+    },
+  });
+
+  const bilanParJour = useMemo(() => {
+    const map = new Map<string, { date: string; ajout: number; etiquete: number; production: number }>();
+    for (const m of mouvements) {
+      const cur = map.get(m.date_mouvement) ?? { date: m.date_mouvement, ajout: 0, etiquete: 0, production: 0 };
+      if (m.type_mouvement === 'ajout') cur.ajout += m.quantite;
+      else if (m.type_mouvement === 'etiquete') cur.etiquete += m.quantite;
+      else if (m.type_mouvement === 'production') cur.production += m.quantite;
+      map.set(m.date_mouvement, cur);
+    }
+    return [...map.values()].sort((a, b) => b.date.localeCompare(a.date));
+  }, [mouvements]);
+
+  const bilanSelectedDay = useMemo(() => {
+    const dayRows = mouvements.filter((m) => m.date_mouvement === bilanDate);
+    return {
+      rows: dayRows,
+      ajout: dayRows.filter((m) => m.type_mouvement === 'ajout').reduce((s, m) => s + m.quantite, 0),
+      etiquete: dayRows.filter((m) => m.type_mouvement === 'etiquete').reduce((s, m) => s + m.quantite, 0),
+      production: dayRows.filter((m) => m.type_mouvement === 'production').reduce((s, m) => s + m.quantite, 0),
+    };
+  }, [mouvements, bilanDate]);
+
   const addArticle = useMutation({
     mutationFn: async () => {
       if (!article.trim()) throw new Error('Indiquez le nom de l\'article');
-      const { error } = await supabase.from('semi_fini_stock').insert({
-        date_entree: dateEntree || todayDateStr(),
+      const qte = qteInit !== '' ? Math.max(0, parseInt(qteInit, 10) || 0) : null;
+      const dt = dateEntree || todayDateStr();
+      const { data: ins, error } = await supabase.from('semi_fini_stock').insert({
+        date_entree: dt,
         article: article.trim(),
         couleur: couleur.trim(),
         taille: taille.trim(),
-        qte_coupe_initial: qteInit !== '' ? Math.max(0, parseInt(qteInit, 10) || 0) : null,
+        qte_coupe_initial: qte,
         etat,
         remarque: remarque.trim(),
         sorties: [],
-      });
+      }).select('id').single();
       if (error) throw new Error(error.message);
+      if (qte && qte > 0) {
+        await supabase.from('semi_fini_mouvements').insert({
+          date_mouvement: dt,
+          semi_fini_id: ins?.id ?? null,
+          type_mouvement: 'ajout',
+          article: article.trim(),
+          couleur: couleur.trim(),
+          taille: taille.trim(),
+          quantite: qte,
+          note: remarque.trim() || 'Ajout manuel stock semi-fini',
+        });
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
       toast('Article ajouté au stock Semi-fini ✔', 'ok');
       setArticle('');
       setCouleur('');
@@ -442,6 +505,7 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
         onChange={setTab}
         options={[
           { v: 'stock', label: `Stock actuel (${stock.length})` },
+          { v: 'bilan', label: 'Bilan journalier' },
           { v: 'taches', label: `Tâches à faire (${sfTasks.length + groups.size})` },
         ]}
       />
@@ -546,6 +610,109 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
             </div>
           )}
         </>
+      ) : tab === 'bilan' ? (
+        /* Onglet Bilan journalier Semi-fini */
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-white p-2.5">
+            <span className="font-serif text-sm font-bold text-ink">📊 Bilan journalier Stock Semi-fini</span>
+            <Input
+              type="date"
+              value={bilanDate}
+              onChange={(e) => setBilanDate(e.target.value)}
+              className="!min-h-[38px] text-xs font-semibold"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded border border-blue-200 bg-blue-50/50 p-3 text-center">
+              <div className="text-xl font-bold text-blue-800">+{bilanSelectedDay.ajout}</div>
+              <div className="text-[11px] font-semibold text-blue-900">Ajoutées au stock</div>
+            </div>
+            <div className="rounded border border-amber-300 bg-amber-50/50 p-3 text-center">
+              <div className="text-xl font-bold text-amber-800">{bilanSelectedDay.etiquete}</div>
+              <div className="text-[11px] font-semibold text-amber-900">Étiquetées</div>
+            </div>
+            <div className="rounded border border-green-300 bg-green-50/50 p-3 text-center">
+              <div className="text-xl font-bold text-green-800">{bilanSelectedDay.production}</div>
+              <div className="text-[11px] font-semibold text-green-900">Parties en production</div>
+            </div>
+          </div>
+
+          {loadingMouv ? (
+            <Spinner />
+          ) : (
+            <>
+              {/* Récapitulatif par jour */}
+              {bilanParJour.length > 0 && (
+                <Card className="overflow-hidden p-0">
+                  <div className="border-b border-gray-200 bg-surface px-3 py-2 text-xs font-bold text-ink">
+                    Historique par jour
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-gray-200 bg-surface/50 text-[11px] text-gray-600">
+                        <tr>
+                          <th className="px-3 py-2">Date</th>
+                          <th className="px-3 py-2 text-right">Ajoutées</th>
+                          <th className="px-3 py-2 text-right">Étiquetées</th>
+                          <th className="px-3 py-2 text-right">Parties en prod.</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {bilanParJour.slice(0, 30).map((d) => (
+                          <tr
+                            key={d.date}
+                            onClick={() => setBilanDate(d.date)}
+                            className={`cursor-pointer hover:bg-surface/60 ${d.date === bilanDate ? 'bg-red-50/40 font-semibold' : ''}`}
+                          >
+                            <td className="px-3 py-2">{formatDate(d.date)}</td>
+                            <td className="px-3 py-2 text-right font-bold text-blue-800">+{d.ajout}</td>
+                            <td className="px-3 py-2 text-right font-bold text-amber-800">{d.etiquete}</td>
+                            <td className="px-3 py-2 text-right font-bold text-green-800">{d.production}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+              )}
+
+              {/* Détail des mouvements du jour sélectionné */}
+              <div className="flex flex-col gap-1.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Détail du {formatDate(bilanDate)} ({bilanSelectedDay.rows.length})
+                </div>
+                {!bilanSelectedDay.rows.length ? (
+                  <Empty text="Aucun mouvement enregistré pour cette date." />
+                ) : (
+                  bilanSelectedDay.rows.map((m) => (
+                    <Card key={m.id} className="flex flex-wrap items-center justify-between gap-2 p-2.5 text-xs">
+                      <div>
+                        <span className="font-bold text-ink">{m.article}</span>
+                        {m.couleur ? ` · ${m.couleur}` : ''}
+                        {m.taille ? ` · T.${m.taille}` : ''}
+                        {m.operateur ? ` · 👤 ${m.operateur}` : ''}
+                        {m.destination ? ` · → ${DESTINATION_LABELS[m.destination] ?? m.destination}` : ''}
+                        {m.note && <div className="text-[11px] text-gray-500">{m.note}</div>}
+                      </div>
+                      <span
+                        className={`rounded px-2 py-0.5 font-bold ${
+                          m.type_mouvement === 'ajout'
+                            ? 'bg-blue-100 text-blue-800'
+                            : m.type_mouvement === 'etiquete'
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-green-100 text-green-800'
+                        }`}
+                      >
+                        {m.type_mouvement === 'ajout' ? `+${m.quantite} ajouté` : m.type_mouvement === 'etiquete' ? `−${m.quantite} étiqueté` : `−${m.quantite} prod.`}
+                      </span>
+                    </Card>
+                  ))
+                )}
+              </div>
+            </>
+          )}
+        </div>
       ) : (
         /* Onglet Tâches à faire (tâches du jour + bundles existants) */
         <div className="flex flex-col gap-4">

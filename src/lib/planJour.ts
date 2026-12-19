@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from './supabase';
-import { hasBroderie, hasDTF, ROLE_LABELS, STATUT_JOUR_LABELS } from './constants';
+import { DESTINATION_LABELS, hasBroderie, hasDTF, ROLE_LABELS, STATUT_JOUR_LABELS, STATUT_LIGNE_LABELS } from './constants';
 import { calcDurationMinutes, formatTaskDuration } from './format';
 import type {
   AppRole, CatalogueProduit, Priorite, RegleWorkflow,
-  StatutTacheJour, TacheDetails, TacheJour, TacheModele, TailleQte,
+  StatutLigne, StatutTacheJour, TacheDetails, TacheJour, TacheModele, TailleQte, TaskImage, TypeLigne,
 } from './types';
 
 /** Date du jour au format AAAA-MM-JJ (fuseau Africa/Tunis). */
@@ -318,6 +318,44 @@ export function useCatalogueProduits(search = '') {
   });
 }
 
+/** Charge toutes les images associées à une liste de commande_id (dédupliquées par URL). */
+export function useCommandeImages(commandeIds: string[]) {
+  const key = [...new Set(commandeIds.filter(Boolean))].sort().join(',');
+  return useQuery({
+    queryKey: ['task_images', 'by_commandes', key],
+    enabled: key.length > 0,
+    queryFn: async () => {
+      const ids = key.split(',');
+      const { data, error } = await supabase
+        .from('task_images')
+        .select('*')
+        .in('commande_id', ids)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      const map = new Map<string, TaskImage[]>();
+      for (const row of (data ?? []) as TaskImage[]) {
+        if (!row.commande_id) continue;
+        const arr = map.get(row.commande_id) ?? [];
+        if (!arr.some((x) => x.url === row.url)) arr.push(row);
+        map.set(row.commande_id, arr);
+      }
+      return map;
+    },
+  });
+}
+
+/** Fusionne les images de la tâche et celles de la commande (sans doublons d'URL). */
+export function mergeTaskAndCommandeImages(taskImages?: TaskImage[], cmdImages?: TaskImage[]): TaskImage[] {
+  const out: TaskImage[] = [];
+  const seen = new Set<string>();
+  for (const im of [...(taskImages ?? []), ...(cmdImages ?? [])]) {
+    if (!im?.url || seen.has(im.url)) continue;
+    seen.add(im.url);
+    out.push(im);
+  }
+  return out;
+}
+
 export type BranchStatus = 'absent' | 'a_faire' | 'en_cours' | 'termine' | 'bloque';
 
 export interface CommandeProgress {
@@ -415,6 +453,242 @@ export function computeCommandeProgress(
     bothBranchesDone,
     coupeTerminee,
     livree,
+  };
+}
+
+export type TypeCommande = 'standard' | 'personnalise' | 'mixte';
+
+export interface LigneSuiviInput {
+  id: string;
+  taille: string;
+  couleur: string;
+  quantite: number;
+  expedie?: boolean;
+  type_ligne?: TypeLigne;
+  statut_ligne?: StatutLigne;
+  modele_base_type?: string | null;
+  modeles?: { nom: string } | null;
+}
+
+export interface LigneProgress {
+  id: string;
+  article: string;
+  taille: string;
+  couleur: string;
+  quantite: number;
+  typeLigne: TypeLigne;
+  etape: string;
+  pret: boolean;
+  livree: boolean;
+  bloquee: boolean;
+  motifBlocage?: string;
+}
+
+export interface CommandeDetailedProgress {
+  typeCommande: TypeCommande;
+  lignes: LigneProgress[];
+  totalLignes: number;
+  pretesCount: number;
+  livreesCount: number;
+  rupturesCount: number;
+  enModelisationCount: number;
+  bloqueesCount: number;
+  resume: string;
+}
+
+function inferLineType(l: LigneSuiviInput): TypeLigne {
+  if (l.type_ligne === 'standard' || l.type_ligne === 'personnalise') return l.type_ligne;
+  const nom = (l.modeles?.nom ?? '').toLowerCase();
+  if (nom.includes('personnalis')) return 'personnalise';
+  return 'personnalise';
+}
+
+function matchTasksForLine(
+  tasks: Pick<TacheJour, 'role_cible' | 'statut' | 'modele' | 'tache_details'>[],
+  l: LigneSuiviInput,
+): Pick<TacheJour, 'role_cible' | 'statut' | 'modele' | 'tache_details'>[] {
+  const byId = tasks.filter((t) => t.tache_details?.extras?.commande_ligne_id === l.id);
+  if (byId.length > 0) return byId;
+  const art = (l.modeles?.nom ?? '').trim().toLowerCase();
+  if (!art) return tasks;
+  const byArt = tasks.filter((t) => {
+    const m = (t.modele ?? '').trim().toLowerCase();
+    return m === art || m.includes(art) || art.includes(m);
+  });
+  return byArt.length > 0 ? byArt : tasks;
+}
+
+/** Calcule l'état détaillé par ligne (standard vs personnalisé) puis l'état global d'une commande. */
+export function computeCommandeDetailedProgress(
+  tasks: Pick<TacheJour, 'role_cible' | 'statut' | 'modele' | 'tache_details'>[],
+  lignes: LigneSuiviInput[] = [],
+  chaineProduction?: string | null,
+): CommandeDetailedProgress {
+  const stdCount = lignes.filter((l) => inferLineType(l) === 'standard').length;
+  const persoCount = lignes.length - stdCount;
+  const typeCommande: TypeCommande =
+    stdCount > 0 && persoCount > 0 ? 'mixte' : stdCount > 0 ? 'standard' : 'personnalise';
+
+  const detailed: LigneProgress[] = lignes.map((l) => {
+    const typeLigne = inferLineType(l);
+    const article = l.modeles?.nom ?? 'Article';
+    const lineTasks = matchTasksForLine(tasks, l);
+    const blockedTask = lineTasks.find((t) => t.statut === 'bloque' || t.statut === 'non_fait');
+
+    if (l.expedie || l.statut_ligne === 'livre') {
+      return {
+        id: l.id,
+        article,
+        taille: l.taille,
+        couleur: l.couleur,
+        quantite: l.quantite,
+        typeLigne,
+        etape: 'Livré',
+        pret: true,
+        livree: true,
+        bloquee: false,
+      };
+    }
+
+    if (typeLigne === 'standard') {
+      const st = l.statut_ligne ?? 'a_reserver';
+      const reassortTasks = lineTasks.filter((t) => t.tache_details?.extras?.reassort_stock === '1' || t.role_cible === 'traceur');
+      if (st === 'reserve' || st === 'disponible') {
+        return {
+          id: l.id,
+          article,
+          taille: l.taille,
+          couleur: l.couleur,
+          quantite: l.quantite,
+          typeLigne,
+          etape: STATUT_LIGNE_LABELS[st] ?? 'Réservé',
+          pret: true,
+          livree: false,
+          bloquee: false,
+        };
+      }
+      if (st === 'en_rupture' || st === 'reassort_en_cours') {
+        const activeReassort = reassortTasks.find((t) => t.statut !== 'termine');
+        const allReassortDone = reassortTasks.length > 0 && reassortTasks.every((t) => t.statut === 'termine');
+        if (allReassortDone) {
+          return {
+            id: l.id,
+            article,
+            taille: l.taille,
+            couleur: l.couleur,
+            quantite: l.quantite,
+            typeLigne,
+            etape: 'Disponible',
+            pret: true,
+            livree: false,
+            bloquee: false,
+          };
+        }
+        const etape = activeReassort
+          ? `Réassort (${ROLE_LABELS[activeReassort.role_cible]})`
+          : st === 'reassort_en_cours'
+            ? 'Réassort en cours'
+            : 'En rupture';
+        return {
+          id: l.id,
+          article,
+          taille: l.taille,
+          couleur: l.couleur,
+          quantite: l.quantite,
+          typeLigne,
+          etape,
+          pret: false,
+          livree: false,
+          bloquee: true,
+          motifBlocage: st === 'en_rupture' ? 'Rupture de stock fini' : 'Réassort en cours',
+        };
+      }
+      return {
+        id: l.id,
+        article,
+        taille: l.taille,
+        couleur: l.couleur,
+        quantite: l.quantite,
+        typeLigne,
+        etape: STATUT_LIGNE_LABELS[st] ?? 'À réserver',
+        pret: false,
+        livree: false,
+        bloquee: false,
+      };
+    }
+
+    // Ligne personnalisée : suit les étapes existantes (Modéliste -> Traceur -> Matelassage -> Coupe -> Étiquetage -> Broderie/DTF -> Chaîne -> Livré)
+    const active = lineTasks.filter((t) => t.statut !== 'termine');
+    let etape = 'Modéliste';
+    let pret = false;
+
+    if (active.length > 0) {
+      const activeRoles = [...new Set(active.map((t) => t.role_cible))].sort(
+        (a, b) => STEP_ORDER.indexOf(a) - STEP_ORDER.indexOf(b),
+      );
+      etape = activeRoles.map((r) => ROLE_LABELS[r]).join(' + ');
+    } else if (lineTasks.length > 0) {
+      const doneRoles = [...new Set(lineTasks.map((t) => t.role_cible))].sort(
+        (a, b) => STEP_ORDER.indexOf(b) - STEP_ORDER.indexOf(a),
+      );
+      if (doneRoles[0] === 'responsable_stock') {
+        etape = 'Prête / Livraison';
+        pret = true;
+      } else if (doneRoles[0] === 'etiquetage' && chaineProduction) {
+        etape = DESTINATION_LABELS[chaineProduction] ?? chaineProduction;
+        pret = true;
+      } else {
+        etape = `${ROLE_LABELS[doneRoles[0]]} terminé`;
+      }
+    }
+
+    return {
+      id: l.id,
+      article,
+      taille: l.taille,
+      couleur: l.couleur,
+      quantite: l.quantite,
+      typeLigne,
+      etape,
+      pret,
+      livree: false,
+      bloquee: Boolean(blockedTask),
+      motifBlocage: blockedTask ? `Bloqué à ${ROLE_LABELS[blockedTask.role_cible]}` : undefined,
+    };
+  });
+
+  const totalLignes = detailed.length;
+  const pretesCount = detailed.filter((l) => l.pret || l.livree).length;
+  const livreesCount = detailed.filter((l) => l.livree).length;
+  const rupturesCount = detailed.filter((l) => l.typeLigne === 'standard' && l.bloquee).length;
+  const enModelisationCount = detailed.filter((l) => l.typeLigne === 'personnalise' && l.etape.toLowerCase().includes('modéliste')).length;
+  const bloqueesCount = detailed.filter((l) => l.bloquee).length;
+
+  const parts: string[] = [];
+  if (totalLignes > 0) {
+    if (livreesCount === totalLignes) {
+      parts.push(`${livreesCount}/${totalLignes} livrée(s)`);
+    } else {
+      parts.push(`${pretesCount}/${totalLignes} ligne(s) prête(s)`);
+      if (rupturesCount > 0) parts.push(`${rupturesCount} en rupture`);
+      if (enModelisationCount > 0) parts.push(`${enModelisationCount} en modélisation`);
+      const otherBlocked = bloqueesCount - rupturesCount;
+      if (otherBlocked > 0) parts.push(`${otherBlocked} bloquée(s)`);
+    }
+  } else {
+    parts.push('Aucune ligne');
+  }
+
+  return {
+    typeCommande,
+    lignes: detailed,
+    totalLignes,
+    pretesCount,
+    livreesCount,
+    rupturesCount,
+    enModelisationCount,
+    bloqueesCount,
+    resume: parts.join(', '),
   };
 }
 

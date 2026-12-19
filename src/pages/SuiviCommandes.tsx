@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
-import { useAuth } from '../lib/auth';
-import { computeCommandeProgress, type BranchStatus } from '../lib/planJour';
-import { DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE } from '../lib/constants';
+import { computeCommandeDetailedProgress, computeCommandeProgress, useCommandeImages, type BranchStatus } from '../lib/planJour';
+import { DESTINATION_LABELS } from '../lib/constants';
 import { formatDate } from '../lib/format';
-import type { TacheJour } from '../lib/types';
-import { Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
-import { useToast } from '../components/Toast';
+import type { StatutLigne, TacheJour, TypeLigne } from '../lib/types';
+import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
+import { ImageThumbs } from '../components/ImagePicker';
 
 interface CommandeSuiviRow {
   id: string;
@@ -25,6 +24,9 @@ interface CommandeSuiviRow {
     couleur: string;
     quantite: number;
     expedie: boolean;
+    type_ligne?: TypeLigne;
+    statut_ligne?: StatutLigne;
+    modele_base_type?: string | null;
     modeles?: { nom: string } | null;
   }[];
 }
@@ -46,14 +48,10 @@ const BRANCH_CLASSES: Record<BranchStatus, string> = {
 };
 
 export function CommandesStatusTable({
-  canAssignChaine = false,
   compact = false,
 }: {
-  canAssignChaine?: boolean;
   compact?: boolean;
 }) {
-  const qc = useQueryClient();
-  const toast = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'en_cours' | 'livree'>('all');
 
@@ -62,13 +60,16 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, modele_base_type, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(120);
       if (error) throw error;
       return (data ?? []) as unknown as CommandeSuiviRow[];
     },
   });
+
+  const cmdIds = useMemo(() => commandes.map((c) => c.id), [commandes]);
+  const { data: imagesByCmd } = useCommandeImages(cmdIds);
 
   const { data: allTasks = [], isLoading: loadingTasks } = useQuery({
     queryKey: ['taches_jour', 'suivi_commandes'],
@@ -82,21 +83,6 @@ export function CommandesStatusTable({
       if (error) throw error;
       return (data ?? []) as unknown as Pick<TacheJour, 'id' | 'commande_id' | 'role_cible' | 'statut' | 'modele' | 'tache_details'>[];
     },
-  });
-
-  const updateChaine = useMutation({
-    mutationFn: async ({ commandeId, chaine }: { commandeId: string; chaine: string | null }) => {
-      const { error } = await supabase
-        .from('commandes')
-        .update({ chaine_production: chaine })
-        .eq('id', commandeId);
-      if (error) throw new Error(error.message);
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['commandes'] });
-      toast('Chaîne de production mise à jour ✔', 'ok');
-    },
-    onError: (e: Error) => toast(e.message, 'err'),
   });
 
   const tasksByCommande = useMemo(() => {
@@ -116,15 +102,16 @@ export function CommandesStatusTable({
       .map((c) => {
         const tasks = tasksByCommande.get(c.id) ?? [];
         const progress = computeCommandeProgress(tasks, c.commande_lignes);
+        const detailed = computeCommandeDetailedProgress(tasks, c.commande_lignes ?? [], c.chaine_production);
         const totalPcs = (c.commande_lignes ?? []).reduce((s, l) => s + l.quantite, 0);
         const expPcs = (c.commande_lignes ?? []).filter((l) => l.expedie).reduce((s, l) => s + l.quantite, 0);
-        return { cmd: c, progress, totalPcs, expPcs };
+        return { cmd: c, progress, detailed, totalPcs, expPcs };
       })
-      .filter(({ cmd, progress }) => {
+      .filter(({ cmd, progress, detailed }) => {
         if (statusFilter === 'livree' && !progress.livree) return false;
         if (statusFilter === 'en_cours' && progress.livree) return false;
         if (!q) return true;
-        const hay = `${cmd.reference} ${cmd.clients?.nom ?? ''} ${cmd.commercial_nom ?? ''} ${progress.etapeCourante} ${cmd.notes ?? ''}`.toLowerCase();
+        const hay = `${cmd.reference} ${cmd.clients?.nom ?? ''} ${cmd.commercial_nom ?? ''} ${progress.etapeCourante} ${detailed.resume} ${cmd.notes ?? ''}`.toLowerCase();
         return hay.includes(q);
       });
   }, [commandes, tasksByCommande, search, statusFilter]);
@@ -176,73 +163,110 @@ export function CommandesStatusTable({
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {rows.map(({ cmd, progress, totalPcs, expPcs }) => (
-                <tr key={cmd.id} className="hover:bg-surface/40">
-                  <td className="px-3 py-2.5 align-top">
-                    <div className="font-bold text-ink">{cmd.clients?.nom || '—'}</div>
-                    <div className="text-[11px] text-gray-500">
-                      {cmd.reference} · {totalPcs} pcs{expPcs > 0 ? ` (${expPcs} liv.)` : ''}
-                    </div>
-                  </td>
-                  <td className="px-3 py-2.5 align-top">
-                    <span
-                      className={`inline-block rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                        progress.livree
-                          ? 'border-green-500 bg-green-100 text-green-800'
-                          : 'border-blue-300 bg-blue-50 text-blue-900'
-                      }`}
-                    >
-                      {progress.etapeCourante}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2.5 align-top">
-                    <div className="flex flex-wrap gap-1">
-                      {progress.broderieStatut !== 'absent' && (
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${BRANCH_CLASSES[progress.broderieStatut]}`}>
-                          Broderie : {BRANCH_LABELS[progress.broderieStatut]}
+              {rows.map(({ cmd, progress, detailed, totalPcs, expPcs }) => {
+                const cmdImgs = imagesByCmd?.get(cmd.id) ?? [];
+                const typeBadge =
+                  detailed.typeCommande === 'mixte'
+                    ? { label: 'Mixte', cls: 'bg-purple-100 text-purple-900' }
+                    : detailed.typeCommande === 'standard'
+                      ? { label: 'Standard', cls: 'bg-blue-100 text-blue-900' }
+                      : { label: 'Personnalisée', cls: 'bg-amber-100 text-amber-900' };
+                return (
+                  <tr key={cmd.id} className={`hover:bg-surface/40 ${detailed.bloqueesCount > 0 ? 'bg-red-50/20' : ''}`}>
+                    <td className="px-3 py-2.5 align-top">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-ink">{cmd.clients?.nom || '—'}</span>
+                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${typeBadge.cls}`}>
+                          {typeBadge.label}
                         </span>
+                      </div>
+                      <div className="text-[11px] text-gray-500">
+                        {cmd.reference} · {totalPcs} pcs{expPcs > 0 ? ` (${expPcs} liv.)` : ''}
+                      </div>
+                      {cmdImgs.length > 0 && (
+                        <div className="mt-1.5">
+                          <ImageThumbs
+                            images={cmdImgs.map((im) => ({
+                              source: im.source,
+                              url: im.url,
+                              titre: im.titre,
+                              produit_url: im.produit_url,
+                            }))}
+                          />
+                        </div>
                       )}
-                      {progress.dtfStatut !== 'absent' && (
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${BRANCH_CLASSES[progress.dtfStatut]}`}>
-                          DTF : {BRANCH_LABELS[progress.dtfStatut]}
-                        </span>
-                      )}
-                      {progress.broderieStatut === 'absent' && progress.dtfStatut === 'absent' && (
-                        <span className="text-[11px] text-gray-400">Sans perso.</span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-3 py-2.5 align-top">
-                    {canAssignChaine ? (
-                      <Select
-                        value={cmd.chaine_production ?? ''}
-                        onChange={(e) =>
-                          updateChaine.mutate({
-                            commandeId: cmd.id,
-                            chaine: e.target.value || null,
-                          })
-                        }
-                        className="!min-h-[34px] text-[11px]"
-                        aria-label={`Chaîne de production pour ${cmd.reference}`}
-                      >
-                        <option value="">— Non assignée —</option>
-                        {DESTINATIONS_ETIQUETAGE.map((d) => (
-                          <option key={d.v} value={d.v}>{d.label}</option>
-                        ))}
-                      </Select>
-                    ) : (
+                    </td>
+                    <td className="px-3 py-2.5 align-top">
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span
+                            className={`inline-block rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                              progress.livree
+                                ? 'border-green-500 bg-green-100 text-green-800'
+                                : detailed.bloqueesCount > 0
+                                  ? 'border-brand bg-red-50 text-brand'
+                                  : 'border-blue-300 bg-blue-50 text-blue-900'
+                            }`}
+                          >
+                            {detailed.resume}
+                          </span>
+                        </div>
+                        {detailed.lignes.length > 0 && (
+                          <div className="flex flex-col gap-1">
+                            {detailed.lignes.map((ln) => (
+                              <div
+                                key={ln.id}
+                                className={`flex flex-wrap items-center justify-between gap-1 rounded border px-2 py-1 text-[11px] ${
+                                  ln.bloquee
+                                    ? 'border-brand bg-red-50 font-semibold text-brand'
+                                    : ln.livree || ln.pret
+                                      ? 'border-green-200 bg-green-50/50 text-ink'
+                                      : 'border-gray-200 bg-surface/50 text-ink'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  {ln.bloquee ? '⚠ ' : ''}
+                                  <strong>{ln.quantite}×</strong> {ln.article} ({ln.taille}{ln.couleur ? ` · ${ln.couleur}` : ''})
+                                </span>
+                                <span className="shrink-0 font-semibold">
+                                  {ln.etape}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 align-top">
+                      <div className="flex flex-wrap gap-1">
+                        {progress.broderieStatut !== 'absent' && (
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${BRANCH_CLASSES[progress.broderieStatut]}`}>
+                            Broderie : {BRANCH_LABELS[progress.broderieStatut]}
+                          </span>
+                        )}
+                        {progress.dtfStatut !== 'absent' && (
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${BRANCH_CLASSES[progress.dtfStatut]}`}>
+                            DTF : {BRANCH_LABELS[progress.dtfStatut]}
+                          </span>
+                        )}
+                        {progress.broderieStatut === 'absent' && progress.dtfStatut === 'absent' && (
+                          <span className="text-[11px] text-gray-400">Sans perso.</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 align-top">
                       <span className="font-semibold text-ink">
                         {cmd.chaine_production ? (DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production) : '—'}
                       </span>
-                    )}
-                  </td>
-                  {!compact && (
-                    <td className="px-3 py-2.5 align-top text-[11px] text-gray-600">
-                      {cmd.date_livraison ? formatDate(cmd.date_livraison) : '—'}
                     </td>
-                  )}
-                </tr>
-              ))}
+                    {!compact && (
+                      <td className="px-3 py-2.5 align-top text-[11px] text-gray-600">
+                        {cmd.date_livraison ? formatDate(cmd.date_livraison) : '—'}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -252,16 +276,13 @@ export function CommandesStatusTable({
 }
 
 export default function SuiviCommandes() {
-  const { hasAnyRole } = useAuth();
-  const canAssign = hasAnyRole(['admin', 'responsable']);
-
   return (
     <div className="flex flex-col gap-4">
       <PageTitle>Suivi des commandes</PageTitle>
       <Card className="p-3 text-xs text-gray-600">
-        Vue en temps réel de l'état d'avancement de chaque commande, de son étape actuelle et des branches de personnalisation (Broderie / DTF).
+        Vue en temps réel de l'état de chaque ligne et de l'état global de chaque commande, avec les branches de personnalisation (Broderie / DTF) et la destination choisie par le Manager.
       </Card>
-      <CommandesStatusTable canAssignChaine={canAssign} />
+      <CommandesStatusTable />
     </div>
   );
 }

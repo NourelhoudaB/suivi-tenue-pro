@@ -130,14 +130,47 @@ export function hasDTF(marquage?: string | null): boolean {
 
 export const DESTINATIONS_ETIQUETAGE = [
   { v: 'rd', label: 'R&D' },
+  { v: 'sous_traitance', label: 'Sous-traitance' },
   { v: 'chaine_express', label: 'Chaîne Express' },
   { v: 'chaine_1', label: 'Chaîne 1' },
   { v: 'chaine_2', label: 'Chaîne 2' },
 ] as const;
 
+export const OPERATEURS_ETIQUETAGE = ['Thouraya', 'Charifa'] as const;
+
 export const DESTINATION_LABELS: Record<string, string> = Object.fromEntries(
   DESTINATIONS_ETIQUETAGE.map((d) => [d.v, d.label]),
 );
+
+export const MODELE_BASE_TYPES = [
+  { v: 'existant', label: 'Basé sur un produit existant' },
+  { v: 'nouvelle_base', label: 'Nouvelle base non ordinaire' },
+  { v: 'modification', label: 'Modification' },
+] as const;
+
+export const MODELE_BASE_LABELS: Record<string, string> = Object.fromEntries(
+  MODELE_BASE_TYPES.map((b) => [b.v, b.label]),
+);
+
+export const STATUT_LIGNE_LABELS: Record<string, string> = {
+  a_reserver: 'À réserver',
+  reserve: 'Existant / Réservé',
+  en_rupture: 'En rupture',
+  reassort_en_cours: 'Réassort en cours',
+  disponible: 'Disponible',
+  en_production: 'En production',
+  livre: 'Livré',
+};
+
+export const STATUT_LIGNE_CLASSES: Record<string, string> = {
+  a_reserver: 'bg-gray-100 text-gray-700 border-gray-300',
+  reserve: 'bg-green-100 text-green-800 border-green-400',
+  en_rupture: 'bg-red-50 text-brand border-brand',
+  reassort_en_cours: 'bg-orange-100 text-orange-800 border-orange-400',
+  disponible: 'bg-emerald-100 text-emerald-800 border-emerald-400',
+  en_production: 'bg-blue-50 text-blue-800 border-blue-300',
+  livre: 'bg-green-100 text-green-900 border-green-500',
+};
 
 export const PRIORITE_LABELS: Record<Priorite, string> = {
   haute: 'Haute',

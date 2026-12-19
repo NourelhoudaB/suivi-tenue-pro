@@ -3,26 +3,35 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { computeCommandeProgress, todayDateStr, useTachesJour } from '../lib/planJour';
-import { DESTINATIONS_ETIQUETAGE, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import { computeCommandeProgress, mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesJour } from '../lib/planJour';
+import { DESTINATION_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
-import type { TacheJour } from '../lib/types';
+import type { SemiFiniStock, SortieChaine, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { parseCoupeLignes } from './Coupe';
 import { SemiFiniPanel } from './SemiFini';
 import { useToast } from '../components/Toast';
 
+function parseFirstPositiveInt(raw: string): number {
+  const m = raw.match(/\d+/);
+  if (!m) return 0;
+  const n = parseInt(m[0], 10);
+  return isNaN(n) || n <= 0 ? 0 : n;
+}
+
 function FicheEtiquetageCard({
   task,
   userId,
   cmdLignes,
   cmdTasks,
+  cmdImages,
 }: {
   task: TacheJour;
   userId: string;
   cmdLignes: { id: string; taille: string; couleur: string; quantite: number; modeles?: { nom: string } }[];
   cmdTasks: Pick<TacheJour, 'id' | 'role_cible' | 'statut' | 'modele' | 'tache_details'>[];
+  cmdImages?: TaskImage[];
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -48,23 +57,32 @@ function FicheEtiquetageCard({
   const [pretCouture, setPretCouture] = useState(ex.etiquetage_pret_couture ?? '');
   const [enCoursEtiq, setEnCoursEtiq] = useState(ex.etiquetage_en_cours ?? '');
   const [cestBonQte, setCestBonQte] = useState(ex.etiquetage_cest_bon_qte ?? '');
-  const [destination, setDestination] = useState<string>(ex.etiquetage_destination ?? '');
   const [remarque, setRemarque] = useState(ex.etiquetage_remarque ?? '');
   const [saving, setSaving] = useState(false);
 
+  const destinationManager = ex.etiquetage_destination ?? '';
+  const operateurManager = ex.etiquetage_operateur ?? '';
   const isDone = task.statut === 'termine';
 
   async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
     setSaving(true);
     try {
+      const qteEtiqueteeNow = parseFirstPositiveInt(pretCouture);
+      const qteProdNow = parseFirstPositiveInt(cestBonQte);
+      const prevDeduitEtiq = parseInt(ex.sf_deduit_etiquete || '0', 10) || 0;
+      const prevDeduitProd = parseInt(ex.sf_deduit_production || '0', 10) || 0;
+      const deltaEtiq = Math.max(0, qteEtiqueteeNow - prevDeduitEtiq);
+      const deltaProd = Math.max(0, qteProdNow - prevDeduitProd);
+
       const nextExtras: Record<string, string> = {
         ...ex,
         etiquetage_reste_coupe: resteCoupe.trim(),
         etiquetage_pret_couture: pretCouture.trim(),
         etiquetage_en_cours: enCoursEtiq.trim(),
         etiquetage_cest_bon_qte: cestBonQte.trim(),
-        etiquetage_destination: destination,
         etiquetage_remarque: remarque.trim(),
+        sf_deduit_etiquete: String(prevDeduitEtiq + deltaEtiq),
+        sf_deduit_production: String(prevDeduitProd + deltaProd),
       };
       if (navigator.onLine) {
         const { error } = await supabase.from('tache_details').upsert({
@@ -82,10 +100,79 @@ function FicheEtiquetageCard({
           extras: nextExtras,
         }, { onConflict: 'tache_id' });
         if (error) throw error;
-      }
 
-      if (navigator.onLine && task.commande_id && destination) {
-        await supabase.from('commandes').update({ chaine_production: destination }).eq('id', task.commande_id);
+        // Déduction automatique du stock semi-fini + journalisation pour le bilan journalier
+        const totalDelta = deltaEtiq + deltaProd;
+        if (totalDelta > 0) {
+          const today = todayDateStr();
+          let sfRow: SemiFiniStock | null = null;
+          if (ex.semi_fini_stock_id) {
+            const { data } = await supabase
+              .from('semi_fini_stock')
+              .select('*')
+              .eq('id', ex.semi_fini_stock_id)
+              .maybeSingle();
+            if (data) sfRow = data as unknown as SemiFiniStock;
+          } else if (modele) {
+            const { data } = await supabase
+              .from('semi_fini_stock')
+              .select('*')
+              .ilike('article', `%${modele.trim()}%`)
+              .neq('etat', 'sorti')
+              .order('date_entree', { ascending: false })
+              .limit(1);
+            if (data?.[0]) sfRow = data[0] as unknown as SemiFiniStock;
+          }
+
+          if (sfRow) {
+            const existingSorties: SortieChaine[] = Array.isArray(sfRow.sorties) ? sfRow.sorties : [];
+            const nextSorties: SortieChaine[] = [...existingSorties, { date: today, quantite: totalDelta }];
+            const nextTotalSorti = nextSorties.reduce((s, x) => s + (Number(x.quantite) || 0), 0);
+            const nextEtat =
+              sfRow.qte_coupe_initial != null && nextTotalSorti >= sfRow.qte_coupe_initial
+                ? 'sorti'
+                : deltaProd > 0
+                  ? 'pret a couture'
+                  : sfRow.etat;
+            await supabase
+              .from('semi_fini_stock')
+              .update({ sorties: nextSorties, etat: nextEtat })
+              .eq('id', sfRow.id);
+          }
+
+          if (deltaEtiq > 0) {
+            await supabase.from('semi_fini_mouvements').insert({
+              date_mouvement: today,
+              semi_fini_id: sfRow?.id ?? null,
+              tache_id: task.id,
+              commande_id: task.commande_id,
+              type_mouvement: 'etiquete',
+              article: sfRow?.article || modele,
+              couleur: sfRow?.couleur || d?.tissu_couleur || '',
+              taille: sfRow?.taille || '',
+              quantite: deltaEtiq,
+              destination: destinationManager,
+              operateur: operateurManager,
+              note: `Étiqueté · ${task.titre}`,
+            });
+          }
+          if (deltaProd > 0) {
+            await supabase.from('semi_fini_mouvements').insert({
+              date_mouvement: today,
+              semi_fini_id: sfRow?.id ?? null,
+              tache_id: task.id,
+              commande_id: task.commande_id,
+              type_mouvement: 'production',
+              article: sfRow?.article || modele,
+              couleur: sfRow?.couleur || d?.tissu_couleur || '',
+              taille: sfRow?.taille || '',
+              quantite: deltaProd,
+              destination: destinationManager,
+              operateur: operateurManager,
+              note: `Parti en production (${DESTINATION_LABELS[destinationManager] ?? (destinationManager || 'Chaîne')})`,
+            });
+          }
+        }
       }
 
       if (nextStatut) {
@@ -96,12 +183,14 @@ function FicheEtiquetageCard({
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['commandes'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
       toast(
         nextStatut === 'termine'
           ? 'Étiquetage terminé ✔'
           : nextStatut === 'en_cours'
             ? 'Étiquetage démarré ▶'
-            : 'Fiche Étiquetage enregistrée',
+            : 'Fiche Étiquetage enregistrée (stock semi-fini mis à jour)',
         'ok',
       );
     } catch (e) {
@@ -117,6 +206,21 @@ function FicheEtiquetageCard({
         <div className="min-w-0">
           <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
           <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+            {operateurManager && (
+              <span className="rounded bg-brand px-2 py-0.5 font-bold text-white">
+                👤 {operateurManager}
+              </span>
+            )}
+            {destinationManager && (
+              <span className="rounded bg-green-100 px-2 py-0.5 font-bold text-green-800">
+                → Destination : {DESTINATION_LABELS[destinationManager] ?? destinationManager}
+              </span>
+            )}
+            {ex.semi_fini_etat && (
+              <span className="rounded bg-blue-50 px-2 py-0.5 text-blue-800">
+                📦 Semi-fini : {ex.semi_fini_etat}
+              </span>
+            )}
             {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
             {ofNumero && <span className="rounded bg-surface px-2 py-0.5 text-brand">OF : {ofNumero}</span>}
             {task.started_at && (
@@ -146,7 +250,7 @@ function FicheEtiquetageCard({
         dateMax={ex.date_max || ''}
         modele={modele}
         tailles={d?.tailles}
-        images={task.task_images}
+        images={mergeTaskAndCommandeImages(task.task_images, cmdImages)}
       />
 
       {/* Contenu de la commande : ce qui est coupé vs non coupé + branches personnalisation */}
@@ -238,33 +342,20 @@ function FicheEtiquetageCard({
           </div>
         </div>
 
-        {/* C'est bon : Chaîne Express / Chaîne Réassort / Échantillon */}
+        {/* Destination choisie par le Manager (lecture seule pour Étiquetage) */}
         <div className="flex flex-col gap-2 border-t border-gray-200 pt-2.5">
-          <div className="font-bold text-green-800">✔ « C'est bon » — Destination :</div>
-          <div className="flex flex-wrap gap-1.5">
-            {DESTINATIONS_ETIQUETAGE.map((dest) => {
-              const active = destination === dest.v;
-              return (
-                <button
-                  key={dest.v}
-                  type="button"
-                  disabled={isDone}
-                  onClick={() => setDestination(active ? '' : dest.v)}
-                  className={`min-h-[38px] rounded-full border px-3 text-xs font-semibold ${
-                    active ? 'border-green-600 bg-green-600 text-white' : 'border-gray-300 bg-white text-ink'
-                  } disabled:opacity-60`}
-                >
-                  {active ? '✔ ' : ''}{dest.label}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-green-300 bg-green-50/70 px-3 py-2">
+            <span className="font-bold text-green-900">🏭 Destination après étiquetage (décision Manager) :</span>
+            <span className="rounded bg-white px-2.5 py-0.5 font-bold text-ink shadow-sm">
+              {destinationManager ? (DESTINATION_LABELS[destinationManager] ?? destinationManager) : 'Non encore définie par le Manager'}
+            </span>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             <Input
               disabled={isDone}
               value={cestBonQte}
               onChange={(e) => setCestBonQte(e.target.value)}
-              placeholder="Quantité « C'est bon » (ex: 40 pcs)"
+              placeholder="Quantité partie en production (ex: 40 pcs)"
               className="!min-h-[40px] text-xs"
             />
             <Input
@@ -304,6 +395,7 @@ export default function Etiquetage() {
   const { data: tasks = [], isLoading } = useTachesJour(date);
   const etiqTasks = tasks.filter((t) => t.role_cible === 'etiquetage');
   const cmdIds = [...new Set(etiqTasks.map((t) => t.commande_id).filter(Boolean) as string[])];
+  const { data: imagesByCmd } = useCommandeImages(cmdIds);
 
   const { data: cmdLignesAll = [] } = useQuery({
     queryKey: ['commande_lignes', 'etiquetage', cmdIds.join(',')],
@@ -374,6 +466,7 @@ export default function Etiquetage() {
               userId={session?.user.id ?? ''}
               cmdLignes={t.commande_id ? cmdLignesAll.filter((l) => l.commande_id === t.commande_id) : []}
               cmdTasks={t.commande_id ? cmdTasksAll.filter((ct) => ct.commande_id === t.commande_id) : []}
+              cmdImages={t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined}
             />
           ))
         )

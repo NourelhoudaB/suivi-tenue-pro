@@ -3,10 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow, usePatched } from '../lib/offline';
-import { todayDateStr, useTachesJour } from '../lib/planJour';
+import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesJour } from '../lib/planJour';
 import { PRIORITE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatTaskDuration, isLate } from '../lib/format';
-import type { Priorite, Statut, TacheJour } from '../lib/types';
+import type { Priorite, Statut, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, PrioTag, Seg, Spinner, StatusBadge } from '../components/ui';
 import { StatusActions } from '../components/Ordre';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
@@ -35,7 +35,7 @@ export function parseCoupeLignes(raw: string | undefined, fallbackArticle: strin
   return [{ article: fallbackArticle, taille: '', quantite: '' }];
 }
 
-function FicheCoupeCard({ task, userId }: { task: TacheJour; userId: string }) {
+function FicheCoupeCard({ task, userId, cmdImages }: { task: TacheJour; userId: string; cmdImages?: TaskImage[] }) {
   const qc = useQueryClient();
   const toast = useToast();
   const d = task.tache_details;
@@ -111,6 +111,45 @@ function FicheCoupeCard({ task, userId }: { task: TacheJour; userId: string }) {
         const patch: Record<string, unknown> = { statut: nextStatut };
         if (!task.assigne_a && userId) patch.assigne_a = userId;
         await updateRow('taches_jour', task.id, patch);
+
+        // Ajouter automatiquement les pièces coupées au stock semi-fini et journaliser l'ajout du jour
+        if (nextStatut === 'termine' && navigator.onLine && filledLignes.length > 0) {
+          const today = todayDateStr();
+          for (const fl of filledLignes) {
+            const qte = parseInt(fl.quantite, 10) || 0;
+            if (qte <= 0) continue;
+            const artLabel = client ? `${fl.article.trim()} - ${client}` : fl.article.trim();
+            const { data: sfIns } = await supabase
+              .from('semi_fini_stock')
+              .insert({
+                date_entree: today,
+                article: artLabel,
+                couleur: d?.tissu_couleur ?? '',
+                taille: fl.taille.trim(),
+                qte_coupe_initial: qte,
+                etat: 'coupé',
+                remarque: commandeRef ? `Coupé · ${commandeRef}` : 'Reçu de la Coupe',
+                sorties: [],
+              })
+              .select('id')
+              .maybeSingle();
+
+            await supabase.from('semi_fini_mouvements').insert({
+              date_mouvement: today,
+              semi_fini_id: sfIns?.id ?? null,
+              tache_id: task.id,
+              commande_id: task.commande_id,
+              type_mouvement: 'ajout',
+              article: artLabel,
+              couleur: d?.tissu_couleur ?? '',
+              taille: fl.taille.trim(),
+              quantite: qte,
+              note: commandeRef ? `Ajout Coupe (${commandeRef})` : 'Ajout depuis Coupe',
+            });
+          }
+          qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+          qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
+        }
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
@@ -165,7 +204,7 @@ function FicheCoupeCard({ task, userId }: { task: TacheJour; userId: string }) {
         dateMax={ex.date_max || ''}
         modele={modele}
         tailles={d?.tailles}
-        images={task.task_images}
+        images={mergeTaskAndCommandeImages(task.task_images, cmdImages)}
       />
 
       {d && (d.tissu_ref || d.tissu_couleur || d.laize_cm != null || d.nb_plis != null || task.instructions) && (
@@ -362,6 +401,8 @@ export default function Coupe() {
 
   const { data: tasks = [], isLoading: loadingTasks } = useTachesJour(date);
   const coupeTasks = tasks.filter((t) => t.role_cible === 'coupe');
+  const cmdIds = coupeTasks.map((t) => t.commande_id).filter(Boolean) as string[];
+  const { data: imagesByCmd } = useCommandeImages(cmdIds);
 
   const { data: fileData, isLoading: loadingFile } = useQuery({
     queryKey: ['file_coupe'],
@@ -406,7 +447,14 @@ export default function Coupe() {
         ) : !coupeTasks.length ? (
           <Empty text="Aucune fiche Coupe prévue pour cette date." />
         ) : (
-          coupeTasks.map((t) => <FicheCoupeCard key={t.id} task={t} userId={session?.user.id ?? ''} />)
+          coupeTasks.map((t) => (
+            <FicheCoupeCard
+              key={t.id}
+              task={t}
+              userId={session?.user.id ?? ''}
+              cmdImages={t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined}
+            />
+          ))
         )
       ) : (
         <>

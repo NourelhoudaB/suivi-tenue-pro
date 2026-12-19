@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth';
 import { useCatalogueProduits } from '../lib/planJour';
 import { useToast } from './Toast';
 import { Btn, Input } from './ui';
-import type { SourceImage } from '../lib/types';
+import type { CatalogueProduit, SourceImage } from '../lib/types';
 
 export interface PickedImage {
   source: SourceImage;
@@ -131,16 +131,24 @@ export function ImageThumbs({ images, onRemove }: {
 }
 
 /** Sélecteur d'images : Catalogue Tenue Pro + Upload caméra/galerie + URL. */
-export default function ImagePicker({ images, onChange, onSelectProductTitle }: {
+export default function ImagePicker({
+  images,
+  onChange,
+  onSelectProductTitle,
+  onSelectCatalogueProduct,
+  defaultTab = 'catalogue',
+}: {
   images: PickedImage[];
   onChange: (next: PickedImage[]) => void;
   onSelectProductTitle?: (title: string) => void;
+  onSelectCatalogueProduct?: (product: CatalogueProduit, couleur?: string) => void;
+  defaultTab?: 'catalogue' | 'upload' | 'url';
 }) {
   const { profile } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<'catalogue' | 'upload' | 'url'>('catalogue');
+  const [tab, setTab] = useState<'catalogue' | 'upload' | 'url'>(defaultTab);
   const [search, setSearch] = useState('');
   const [collection, setCollection] = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -162,7 +170,10 @@ export default function ImagePicker({ images, onChange, onSelectProductTitle }: 
       if (error) throw new Error(error.message);
       if (data?.error) throw new Error(data.error);
       qc.invalidateQueries({ queryKey: ['catalogue_produits'] });
-      toast(`Catalogue synchronisé (${data?.count ?? 0} produits)`, 'ok');
+      toast(
+        `Catalogue synchronisé (${data?.count ?? 0} articles · +${data?.added ?? 0} nouveau(x), ${data?.new_colors_count ?? 0} nouvelle(s) couleur(s), ${data?.not_found_count ?? 0} introuvable(s))`,
+        'ok',
+      );
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Synchronisation impossible';
       setSyncError(`Catalogue Tenue Pro temporairement indisponible (${msg}). Utilisez l'import manuel ci-dessous.`);
@@ -268,28 +279,51 @@ export default function ImagePicker({ images, onChange, onSelectProductTitle }: 
                   Aucun produit en cache. {isManager ? 'Cliquez sur « Synchroniser » ou utilisez l\'import manuel.' : 'Demandez à un responsable de synchroniser le catalogue.'}
                 </p>
               ) : (
-                <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3">
-                  {produits.map((p) => (
-                    <button
-                      key={p.id} type="button"
-                      onClick={() => {
-                        onChange([...images, { source: 'catalogue', url: p.image_url, titre: p.titre, produit_url: p.url }]);
-                        onSelectProductTitle?.(p.titre);
-                        toast(`Attaché : ${p.titre}`, 'ok');
-                      }}
-                      className="flex flex-col overflow-hidden rounded border border-gray-200 bg-white text-left hover:border-brand"
-                    >
-                      {p.image_url ? (
-                        <img src={p.image_url} alt={p.titre} className="h-24 w-full object-cover" loading="lazy" />
-                      ) : (
-                        <div className="flex h-24 items-center justify-center bg-gray-100 text-xs text-gray-400">Sans image</div>
-                      )}
-                      <div className="p-2">
-                        <div className="line-clamp-2 text-xs font-semibold text-ink">{p.titre}</div>
-                        {p.prix && <div className="text-[11px] text-gray-500">{p.prix} DT</div>}
-                      </div>
-                    </button>
-                  ))}
+                <div className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3">
+                  {produits.flatMap((p) => {
+                    const colors = Array.isArray(p.couleurs) && p.couleurs.length > 0 ? p.couleurs : [null];
+                    return colors.map((col) => {
+                      const imgUrl = (col && p.couleurs_images?.[col]) || p.image_url;
+                      const label = col ? `${p.titre} — ${col}` : p.titre;
+                      const isNewColor = Boolean(col && p.new_colors?.includes(col));
+                      return (
+                        <button
+                          key={`${p.id}-${col ?? 'default'}`}
+                          type="button"
+                          onClick={() => {
+                            onChange([...images, { source: 'catalogue', url: imgUrl, titre: label, produit_url: p.url }]);
+                            onSelectProductTitle?.(p.titre);
+                            onSelectCatalogueProduct?.(p, col ?? undefined);
+                            toast(`Attaché : ${label}`, 'ok');
+                          }}
+                          className="flex flex-col overflow-hidden rounded border border-gray-200 bg-white text-left hover:border-brand"
+                        >
+                          {imgUrl ? (
+                            <img src={imgUrl} alt={label} className="h-24 w-full object-cover" loading="lazy" />
+                          ) : (
+                            <div className="flex h-24 items-center justify-center bg-gray-100 text-xs text-gray-400">Sans image</div>
+                          )}
+                          <div className="p-2">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {(p.is_new || isNewColor) && (
+                                <span className="rounded bg-green-100 px-1.5 py-0.5 text-[9px] font-bold text-green-800">Nouveau</span>
+                              )}
+                              {p.statut_site === 'introuvable' && (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-900">Introuvable sur le site</span>
+                              )}
+                            </div>
+                            <div className="line-clamp-2 text-xs font-semibold text-ink">{p.titre}</div>
+                            {col && (
+                              <div className="mt-0.5 truncate text-[11px] font-bold text-brand">
+                                🎨 {col}
+                              </div>
+                            )}
+                            {p.prix && <div className="text-[11px] text-gray-500">{p.prix} DT</div>}
+                          </div>
+                        </button>
+                      );
+                    });
+                  })}
                 </div>
               )}
             </div>

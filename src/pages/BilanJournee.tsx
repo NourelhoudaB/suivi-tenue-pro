@@ -485,13 +485,13 @@ export default function BilanJournee() {
         </Card>
       )}
 
-      {/* Compte rendu : tableau d'état des commandes (aide à la décision + assignation chaîne) */}
+      {/* Compte rendu : tableau d'état des commandes (par ligne, résumé global & destination lecture seule) */}
       <Card className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between">
           <h2 className="font-serif text-sm font-bold text-ink">📋 État actuel des commandes (Compte rendu)</h2>
-          <span className="text-[11px] text-gray-500">Étape en cours & assignation chaîne</span>
+          <span className="text-[11px] text-gray-500">État par ligne, blocages & destination</span>
         </div>
-        <CommandesStatusTable canAssignChaine compact />
+        <CommandesStatusTable compact />
       </Card>
 
       {/* Durées par travailleur (tous les comptes) */}

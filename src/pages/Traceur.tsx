@@ -4,10 +4,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { todayDateStr, useTachesHistorique, useTachesJour } from '../lib/planJour';
+import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJour } from '../lib/planJour';
 import { formatTaskDuration } from '../lib/format';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
-import type { TacheJour } from '../lib/types';
+import type { TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn, type FicheHeaderData } from '../components/FicheTenuePro';
 import { uploadToTaskImages } from '../components/ImagePicker';
@@ -18,11 +18,13 @@ function FicheTraceurCard({
   userId,
   isTraceur,
   refTraces,
+  cmdImages,
 }: {
   task: TacheJour;
   userId: string;
   isTraceur: boolean;
   refTraces: TacheJour[];
+  cmdImages?: TaskImage[];
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -189,6 +191,9 @@ function FicheTraceurCard({
         const patch: Record<string, unknown> = { statut: nextStatut };
         if (!task.assigne_a) patch.assigne_a = userId;
         await updateRow('taches_jour', task.id, patch);
+        if (navigator.onLine && ex.reassort_stock === '1' && ex.commande_ligne_id && nextStatut === 'en_cours') {
+          await supabase.from('commande_lignes').update({ statut_ligne: 'reassort_en_cours' }).eq('id', ex.commande_ligne_id);
+        }
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
@@ -230,6 +235,9 @@ function FicheTraceurCard({
         <div className="min-w-0">
           <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
           <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+            {ex.reassort_stock === '1' && (
+              <span className="rounded bg-red-100 px-2 py-0.5 font-bold text-brand">🔄 Réassort stock</span>
+            )}
             {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
             {ofNumero && <span className="rounded bg-surface px-2 py-0.5 text-brand">OF : {ofNumero}</span>}
             {estReference && <span className="rounded bg-amber-100 px-2 py-0.5 text-amber-800">★ Référence</span>}
@@ -281,7 +289,7 @@ function FicheTraceurCard({
         dateMax={header.date_max}
         modele={header.modele}
         tailles={d?.tailles}
-        images={task.task_images}
+        images={mergeTaskAndCommandeImages(task.task_images, cmdImages)}
       />
 
       {/* Utiliser un tracé en référence */}
@@ -465,6 +473,8 @@ export default function Traceur() {
   const { data: tasks = [], isLoading } = useTachesJour(date);
   const { data: histoTraces = [] } = useTachesHistorique('traceur');
   const traceurTasks = tasks.filter((t) => t.role_cible === 'traceur');
+  const cmdIds = traceurTasks.map((t) => t.commande_id).filter(Boolean) as string[];
+  const { data: imagesByCmd } = useCommandeImages(cmdIds);
   const isTraceur = hasRole('traceur');
 
   const refTraces = histoTraces.filter(
@@ -489,6 +499,7 @@ export default function Traceur() {
             userId={session?.user.id ?? ''}
             isTraceur={isTraceur}
             refTraces={refTraces.filter((r) => r.id !== t.id)}
+            cmdImages={t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined}
           />
         ))
       )}

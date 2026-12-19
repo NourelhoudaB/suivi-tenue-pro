@@ -4,16 +4,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useProfiles } from '../lib/queries';
 import {
-  formatTailles, parseTaillesInput, shiftDate, todayDateStr,
-  useTacheModeles, useTachesJour,
+  formatTailles, mergeTaskAndCommandeImages, parseTaillesInput, shiftDate, todayDateStr,
+  useCommandeImages, useTacheModeles, useTachesJour,
 } from '../lib/planJour';
 import {
-  DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE, EMPLACEMENTS_PERSO, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
+  DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE, EMPLACEMENTS_PERSO, OPERATEURS_ETIQUETAGE, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
   STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_LABELS, TYPES_MARQUAGE,
 } from '../lib/constants';
 import { ReservationsStockPanel } from './ReservationsStock';
-import { formatTaskDuration } from '../lib/format';
-import type { AppRole, Priorite, ProductionRole, TacheJour, TacheModele, TypeTravail, UserRoleRow } from '../lib/types';
+import { formatDate, formatTaskDuration } from '../lib/format';
+import type { AppRole, Priorite, ProductionRole, SemiFiniStock, TacheJour, TacheModele, TypeTravail, UserRoleRow } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
@@ -133,6 +133,9 @@ interface FormState {
   consignes_etiquette: string;
   consignes_transfert: string;
   etiquetage_destination: string;
+  etiquetage_operateur: string;
+  semi_fini_stock_id: string;
+  semi_fini_etat: string;
   texte_logo: string;
   dimensions_logo: string;
   produit_fini: boolean;
@@ -151,7 +154,7 @@ const emptyForm = (role: ProductionRole = 'modeliste'): FormState => ({
   tissu_ref: '', tissu_couleur: '', tissu_dispo_m: '', laize_cm: '', nb_plis: '',
   fournisseur: '', longueur_matelas: '', lot: '', tailles_txt: '', quantite_prevue: '',
   ref_trace_tache_id: '', priorite_coupe: '', nb_bundles: '', consignes_etiquette: '',
-  consignes_transfert: '', etiquetage_destination: '', texte_logo: '', dimensions_logo: '',
+  consignes_transfert: '', etiquetage_destination: '', etiquetage_operateur: '', semi_fini_stock_id: '', semi_fini_etat: '', texte_logo: '', dimensions_logo: '',
   produit_fini: false, broderie_provenance: 'etiquetage', wilcom_fiche_notes: '',
   type_marquage: '', emplacements_list: [], emplacements_autre: '', existing_extras: {}, images: [],
 });
@@ -199,6 +202,9 @@ function taskToForm(t: TacheJour): FormState {
     consignes_etiquette: ex.consignes_etiquette ?? '',
     consignes_transfert: ex.consignes_transfert ?? '',
     etiquetage_destination: ex.etiquetage_destination ?? '',
+    etiquetage_operateur: ex.etiquetage_operateur ?? '',
+    semi_fini_stock_id: ex.semi_fini_stock_id ?? '',
+    semi_fini_etat: ex.semi_fini_etat ?? '',
     texte_logo: ex.texte_logo ?? '',
     dimensions_logo: ex.dimensions_logo ?? '',
     produit_fini: ex.produit_fini === '1',
@@ -224,10 +230,48 @@ export default function PlanDuJour() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(() => emptyForm('modeliste'));
   const [dragId, setDragId] = useState<string | null>(null);
+  const [showEtiqPopup, setShowEtiqPopup] = useState(false);
+  const [sfPopupSearch, setSfPopupSearch] = useState('');
+  const [sfPopupFilter, setSfPopupFilter] = useState<'all' | 'coupé' | 'pret a couture' | 'en cours'>('all');
 
   const { data: tasks = [], isLoading } = useTachesJour(date);
   const { data: profiles = [] } = useProfiles();
   const { data: modelesTache = [] } = useTacheModeles();
+
+  const taskCmdIds = useMemo(() => tasks.map((t) => t.commande_id).filter(Boolean) as string[], [tasks]);
+  const { data: imagesByCmd } = useCommandeImages(taskCmdIds);
+
+  const { data: semiFiniList = [] } = useQuery({
+    queryKey: ['semi_fini_stock', 'popup'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('semi_fini_stock')
+        .select('*')
+        .neq('etat', 'sorti')
+        .order('date_entree', { ascending: false })
+        .limit(200);
+      if (error) return [] as SemiFiniStock[];
+      return (data ?? []) as unknown as SemiFiniStock[];
+    },
+  });
+
+  const semiFiniDispo = useMemo(() => {
+    const q = sfPopupSearch.trim().toLowerCase();
+    return semiFiniList
+      .map((row) => {
+        const sorties = Array.isArray(row.sorties) ? row.sorties : [];
+        const totalSorti = sorties.reduce((s, x) => s + (Number(x.quantite) || 0), 0);
+        const restant = row.qte_coupe_initial != null ? Math.max(0, row.qte_coupe_initial - totalSorti) : null;
+        return { row, restant };
+      })
+      .filter(({ row, restant }) => {
+        if (restant !== null && restant <= 0) return false;
+        const et = row.etat.toLowerCase();
+        if (sfPopupFilter !== 'all' && et !== sfPopupFilter) return false;
+        if (!q) return true;
+        return `${row.article} ${row.couleur} ${row.taille} ${row.etat} ${row.remarque}`.toLowerCase().includes(q);
+      });
+  }, [semiFiniList, sfPopupSearch, sfPopupFilter]);
 
   const { data: allUserRoles = [] } = useQuery({
     queryKey: ['user_roles', 'all'],
@@ -319,18 +363,6 @@ export default function PlanDuJour() {
     return counts;
   }, [tasks]);
 
-  const assignChaine = useMutation({
-    mutationFn: async ({ commandeId, chaine }: { commandeId: string; chaine: string | null }) => {
-      const { error } = await supabase.from('commandes').update({ chaine_production: chaine }).eq('id', commandeId);
-      if (error) throw new Error(error.message);
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['commandes'] });
-      toast('Chaîne de production assignée ✔', 'ok');
-    },
-    onError: (e: Error) => toast(e.message, 'err'),
-  });
-
   const dispatchTask = useMutation({
     mutationFn: async ({ taskId, assigneeId }: { taskId: string; assigneeId: string | null }) => {
       const { error } = await supabase
@@ -370,6 +402,11 @@ export default function PlanDuJour() {
       if (f.consignes_etiquette) extras.consignes_etiquette = f.consignes_etiquette;
       if (f.consignes_transfert) extras.consignes_transfert = f.consignes_transfert;
       if (f.etiquetage_destination) extras.etiquetage_destination = f.etiquetage_destination;
+      else delete extras.etiquetage_destination;
+      if (f.etiquetage_operateur.trim()) extras.etiquetage_operateur = f.etiquetage_operateur.trim();
+      else delete extras.etiquetage_operateur;
+      if (f.semi_fini_stock_id) extras.semi_fini_stock_id = f.semi_fini_stock_id;
+      if (f.semi_fini_etat) extras.semi_fini_etat = f.semi_fini_etat;
       if (f.texte_logo.trim()) extras.texte_logo = f.texte_logo.trim();
       if (f.dimensions_logo.trim()) extras.dimensions_logo = f.dimensions_logo.trim();
       const isPf = f.commande_id ? Boolean(autoProduitFini) : f.produit_fini;
@@ -432,6 +469,11 @@ export default function PlanDuJour() {
       const { error: detErr } = await supabase.from('tache_details').upsert(details, { onConflict: 'tache_id' });
       if (detErr) throw detErr;
 
+      // Si le Manager enregistre une destination sur un ordre Étiquetage, la répercuter sur l'état de la commande
+      if (f.role_cible === 'etiquetage' && f.commande_id && f.etiquetage_destination) {
+        await supabase.from('commandes').update({ chaine_production: f.etiquetage_destination }).eq('id', f.commande_id);
+      }
+
       await supabase.from('task_images').delete().eq('tache_id', tacheId);
       if (f.images.length) {
         const { error: imgErr } = await supabase.from('task_images').insert(
@@ -449,6 +491,7 @@ export default function PlanDuJour() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
       toast(form.id ? 'Tâche mise à jour' : 'Tâche ajoutée', 'ok');
       setShowForm(false);
       setShowTech(false);
@@ -636,7 +679,13 @@ export default function PlanDuJour() {
               {PRODUCTION_ROLES.map((r) => (
                 <button
                   key={r} type="button"
-                  onClick={() => setForm((f) => ({ ...f, role_cible: r, assigne_a: '' }))}
+                  onClick={() => {
+                    setForm((f) => ({ ...f, role_cible: r, assigne_a: '' }));
+                    if (r === 'etiquetage') {
+                      setShowTech(true);
+                      setShowEtiqPopup(true);
+                    }
+                  }}
                   className={`min-h-[42px] rounded border px-2 text-xs font-semibold ${form.role_cible === r ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-surface text-ink'}`}
                 >
                   {ROLE_LABELS[r]}
@@ -921,25 +970,73 @@ export default function PlanDuJour() {
 
                 {form.role_cible === 'etiquetage' && (
                   <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-blue-200 bg-blue-50/60 p-2.5 sm:col-span-2">
+                      <div>
+                        <div className="font-bold text-blue-900">📦 Semi-fini disponible & état</div>
+                        <div className="text-[11px] text-blue-800">
+                          {form.semi_fini_stock_id
+                            ? `Article sélectionné (${form.semi_fini_etat || 'Coupé'})`
+                            : `${semiFiniDispo.length} lot(s) semi-fini disponible(s)`}
+                        </div>
+                      </div>
+                      <Btn
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setShowEtiqPopup(true)}
+                        className="!min-h-[36px] border-blue-300 bg-white text-xs text-blue-900"
+                      >
+                        📋 Ouvrir pop-up Semi-fini
+                      </Btn>
+                    </div>
                     <div className="sm:col-span-2">
-                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>
-                      <Input placeholder="Ex: M:40, L:50, XL:20" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
+                      <label className="mb-1 block text-[11px] font-semibold text-gray-600">
+                        Dispatcher à (Étiquetage) *
+                      </label>
+                      <div className="mb-1.5 flex flex-wrap gap-1.5">
+                        {OPERATEURS_ETIQUETAGE.map((op) => {
+                          const active = form.etiquetage_operateur.trim().toLowerCase() === op.toLowerCase();
+                          return (
+                            <button
+                              key={op}
+                              type="button"
+                              onClick={() => setForm((f) => ({ ...f, etiquetage_operateur: op }))}
+                              className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold ${
+                                active ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink hover:border-brand'
+                              }`}
+                            >
+                              {active ? '✔ ' : ''}{op}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <Input
+                        placeholder="Ou saisir un nom libre…"
+                        value={form.etiquetage_operateur}
+                        onChange={(e) => setForm({ ...form, etiquetage_operateur: e.target.value })}
+                        className="w-full"
+                      />
                     </div>
                     <div>
-                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Destination / Chaîne de production</label>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">
+                        Destination après étiquetage (décision Manager) *
+                      </label>
                       <Select value={form.etiquetage_destination} onChange={(e) => setForm({ ...form, etiquetage_destination: e.target.value })} className="w-full">
-                        <option value="">— Choisir la chaîne —</option>
+                        <option value="">— Choisir la destination —</option>
                         {DESTINATIONS_ETIQUETAGE.map((dest) => (
                           <option key={dest.v} value={dest.v}>{dest.label}</option>
                         ))}
                       </Select>
                     </div>
                     <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>
+                      <Input placeholder="Ex: M:40, L:50, XL:20" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
+                    </div>
+                    <div className="sm:col-span-2">
                       <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Consignes d'étiquetage</label>
                       <Input placeholder="Ex: Séparer par taille, étiquettes marque…" value={form.consignes_etiquette} onChange={(e) => setForm({ ...form, consignes_etiquette: e.target.value })} className="w-full" />
                     </div>
                     <p className="text-[11px] text-gray-500 sm:col-span-2">
-                      L'étiquetage suit ce qui est coupé / non coupé et choisit la chaîne suivante (R&D, Chaîne Express, Chaîne 1 ou Chaîne 2).
+                      La destination choisie ici par le Manager sera visible en lecture seule pour le rôle Étiquetage et dans l'état de la commande.
                     </p>
                   </>
                 )}
@@ -1130,6 +1227,7 @@ export default function PlanDuJour() {
             const ofNum = ex.of_numero || t.ordres_production?.numero || '';
             const candidates = usersForRole(t.role_cible);
             const dispatchList = candidates.length ? candidates : activeUsers;
+            const mergedImgs = mergeTaskAndCommandeImages(t.task_images, t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined);
             return (
               <div
                 key={t.id}
@@ -1145,8 +1243,8 @@ export default function PlanDuJour() {
                     onClick={() => setExpandedId(open ? null : t.id)}
                     className="flex min-w-0 flex-1 items-center gap-3 text-left"
                   >
-                    {t.task_images?.[0] && (
-                      <img src={t.task_images[0].url} alt="" className="h-11 w-11 shrink-0 rounded border object-cover" />
+                    {mergedImgs[0] && (
+                      <img src={mergedImgs[0].url} alt="" className="h-11 w-11 shrink-0 rounded border object-cover" />
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
@@ -1155,7 +1253,8 @@ export default function PlanDuJour() {
                         {t.reporte_depuis && <span className="shrink-0 text-[11px] font-bold text-amber-700">↻</span>}
                       </div>
                       <div className="truncate text-xs text-gray-500">
-                        {ROLE_LABELS[t.role_cible]} · {t.assigne?.full_name ?? 'À prendre'}
+                        {ROLE_LABELS[t.role_cible]} · {ex.etiquetage_operateur ? `👤 ${ex.etiquetage_operateur}` : (t.assigne?.full_name ?? 'À prendre')}
+                        {ex.etiquetage_destination ? ` · → ${DESTINATION_LABELS[ex.etiquetage_destination] ?? ex.etiquetage_destination}` : ''}
                         {d?.quantite_prevue ? ` · ${d.quantite_prevue} pcs` : ''}
                         {cmdRef ? ` · ${cmdRef}` : ''}
                         {ofNum ? ` · ${ofNum}` : ''}
@@ -1239,32 +1338,18 @@ export default function PlanDuJour() {
                     {ex.coupe_total && (
                       <div className="text-gray-700"><strong>✂ Coupé :</strong> {ex.coupe_total} pcs</div>
                     )}
-                    {(ex.etiquetage_reste_coupe || ex.etiquetage_pret_couture || ex.etiquetage_en_cours || ex.etiquetage_destination) && (
+                    {(ex.etiquetage_operateur || ex.etiquetage_reste_coupe || ex.etiquetage_pret_couture || ex.etiquetage_en_cours || ex.etiquetage_destination) && (
                       <div className="flex flex-wrap gap-2 rounded bg-white p-2 text-gray-700">
                         <strong className="text-brand">🏷 Étiquetage :</strong>
+                        {ex.etiquetage_operateur && <span className="font-bold text-ink">👤 {ex.etiquetage_operateur}</span>}
                         {ex.etiquetage_reste_coupe && <span>Reste coupé : <strong>{ex.etiquetage_reste_coupe}</strong></span>}
                         {ex.etiquetage_pret_couture && <span>Prêt couture : <strong>{ex.etiquetage_pret_couture}</strong></span>}
                         {ex.etiquetage_en_cours && <span>En cours : <strong>{ex.etiquetage_en_cours}</strong></span>}
                         {ex.etiquetage_destination && (
                           <span className="font-bold text-green-700">
-                            ✔ C'est bon ({DESTINATION_LABELS[ex.etiquetage_destination] ?? ex.etiquetage_destination.replace('_', ' ')}{ex.etiquetage_cest_bon_qte ? ` : ${ex.etiquetage_cest_bon_qte}` : ''})
+                            → {DESTINATION_LABELS[ex.etiquetage_destination] ?? ex.etiquetage_destination.replace('_', ' ')}{ex.etiquetage_cest_bon_qte ? ` (${ex.etiquetage_cest_bon_qte})` : ''}
                           </span>
                         )}
-                      </div>
-                    )}
-                    {t.commande_id && (
-                      <div className="flex flex-wrap items-center gap-2 rounded bg-white p-2">
-                        <span className="font-semibold text-gray-600">Chaîne production :</span>
-                        <Select
-                          defaultValue={ex.etiquetage_destination ?? ''}
-                          onChange={(e) => assignChaine.mutate({ commandeId: t.commande_id!, chaine: e.target.value || null })}
-                          className="!min-h-[34px] text-[11px]"
-                        >
-                          <option value="">— Choisir chaîne —</option>
-                          {DESTINATIONS_ETIQUETAGE.map((dest) => (
-                            <option key={dest.v} value={dest.v}>{dest.label}</option>
-                          ))}
-                        </Select>
                       </div>
                     )}
                     {(ex.fichier_plt_url || ex.fichier_trace_url) && (
@@ -1281,8 +1366,8 @@ export default function PlanDuJour() {
                         )}
                       </div>
                     )}
-                    {!!t.task_images?.length && (
-                      <ImageThumbs images={t.task_images.map((i) => ({ source: i.source, url: i.url, titre: i.titre, produit_url: i.produit_url }))} />
+                    {!!mergedImgs.length && (
+                      <ImageThumbs images={mergedImgs.map((i) => ({ source: i.source, url: i.url, titre: i.titre, produit_url: i.produit_url }))} />
                     )}
                     <div className="flex items-center justify-between gap-2 pt-1">
                       <div className="flex gap-1">
@@ -1313,6 +1398,187 @@ export default function PlanDuJour() {
       <Card className="p-3">
         <ReservationsStockPanel dateFilter={date} embedded />
       </Card>
+
+      {/* Pop-up Manager : Stock Semi-fini disponible & dispatch Étiquetage */}
+      {showEtiqPopup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowEtiqPopup(false)}
+        >
+          <div
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col gap-3 overflow-hidden rounded-lg bg-white p-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-gray-200 pb-2.5">
+              <div>
+                <h2 className="font-serif text-base font-bold text-ink">🏷 Donner un ordre à l'Étiquetage</h2>
+                <p className="text-xs text-gray-500">
+                  Stock semi-fini disponible (Coupé, Prêt à couture, En cours d'étiquetage), opératrice et destination
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEtiqPopup(false)}
+                className="flex h-9 w-9 items-center justify-center rounded border border-gray-200 text-sm font-bold text-gray-600 hover:border-brand hover:text-brand"
+                aria-label="Fermer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Opératrice + Destination */}
+            <div className="grid gap-2.5 rounded border border-gray-200 bg-surface/60 p-3 sm:grid-cols-2">
+              <div>
+                <div className="mb-1 text-[11px] font-bold text-gray-700">Dispatcher à</div>
+                <div className="mb-1.5 flex flex-wrap gap-1.5">
+                  {OPERATEURS_ETIQUETAGE.map((op) => {
+                    const active = form.etiquetage_operateur.trim().toLowerCase() === op.toLowerCase();
+                    return (
+                      <button
+                        key={op}
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, etiquetage_operateur: op }))}
+                        className={`min-h-[34px] rounded-full border px-3 text-xs font-semibold ${
+                          active ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'
+                        }`}
+                      >
+                        {active ? '✔ ' : ''}{op}
+                      </button>
+                    );
+                  })}
+                </div>
+                <Input
+                  placeholder="Ou saisir un nom libre…"
+                  value={form.etiquetage_operateur}
+                  onChange={(e) => setForm((f) => ({ ...f, etiquetage_operateur: e.target.value }))}
+                  className="!min-h-[38px] w-full text-xs"
+                />
+              </div>
+              <div>
+                <div className="mb-1 text-[11px] font-bold text-gray-700">Destination après étiquetage</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {DESTINATIONS_ETIQUETAGE.map((dest) => {
+                    const active = form.etiquetage_destination === dest.v;
+                    return (
+                      <button
+                        key={dest.v}
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, etiquetage_destination: active ? '' : dest.v }))}
+                        className={`min-h-[34px] rounded-full border px-2.5 text-xs font-semibold ${
+                          active ? 'border-green-600 bg-green-600 text-white' : 'border-gray-300 bg-white text-ink'
+                        }`}
+                      >
+                        {active ? '✔ ' : ''}{dest.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Recherche & filtre par état du semi-fini */}
+            <div className="flex flex-col gap-2">
+              <Input
+                type="search"
+                placeholder="Rechercher dans le stock semi-fini (article, couleur, taille)…"
+                value={sfPopupSearch}
+                onChange={(e) => setSfPopupSearch(e.target.value)}
+                className="!min-h-[38px] text-xs"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {([
+                  ['all', `Tous (${semiFiniDispo.length})`],
+                  ['coupé', 'Coupé'],
+                  ['pret a couture', 'Prêt à couture'],
+                  ['en cours', "En cours d'étiquetage"],
+                ] as const).map(([v, lbl]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setSfPopupFilter(v)}
+                    className={`min-h-[32px] rounded-full border px-3 text-xs font-semibold ${
+                      sfPopupFilter === v ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Liste du stock semi-fini disponible */}
+            <div className="flex-1 overflow-y-auto rounded border border-gray-200">
+              {semiFiniDispo.length === 0 ? (
+                <div className="p-6 text-center text-xs text-gray-500">Aucun lot semi-fini disponible pour ce filtre.</div>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {semiFiniDispo.map(({ row, restant }) => {
+                    const etatDisplay =
+                      row.etat.toLowerCase() === 'pret a couture'
+                        ? 'Prêt à couture'
+                        : row.etat.toLowerCase() === 'en cours'
+                          ? "En cours d'étiquetage"
+                          : row.etat || 'Coupé';
+                    const etatCls =
+                      row.etat.toLowerCase() === 'pret a couture'
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : row.etat.toLowerCase() === 'en cours'
+                          ? 'bg-orange-100 text-orange-800 border-orange-300'
+                          : 'bg-blue-50 text-blue-800 border-blue-300';
+                    const selected = form.semi_fini_stock_id === row.id;
+                    return (
+                      <button
+                        key={row.id}
+                        type="button"
+                        onClick={() => {
+                          setForm((f) => ({
+                            ...f,
+                            titre: `${row.article}${row.couleur ? ` · ${row.couleur}` : ''}`,
+                            modele: row.article,
+                            tissu_couleur: row.couleur,
+                            tailles_txt: row.taille && restant ? `${row.taille}:${restant}` : (row.taille || f.tailles_txt),
+                            quantite_prevue: restant != null ? String(restant) : f.quantite_prevue,
+                            semi_fini_stock_id: row.id,
+                            semi_fini_etat: etatDisplay,
+                          }));
+                          setShowEtiqPopup(false);
+                          toast(`Semi-fini sélectionné : ${row.article}`, 'ok');
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs hover:bg-surface ${selected ? 'bg-red-50/50' : ''}`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-bold text-ink">{row.article}</div>
+                          <div className="text-[11px] text-gray-600">
+                            {row.couleur ? `${row.couleur} · ` : ''}
+                            {row.taille ? `T. ${row.taille} · ` : ''}
+                            {formatDate(row.date_entree)}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${etatCls}`}>
+                            {etatDisplay}
+                          </span>
+                          <span className="rounded bg-surface px-2 py-0.5 font-bold text-brand">
+                            {restant != null ? `${restant} pcs` : 'Qté ?'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Btn type="button" variant="ghost" onClick={() => setShowEtiqPopup(false)} className="!min-h-[38px] text-xs">
+                Valider & revenir au formulaire
+              </Btn>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

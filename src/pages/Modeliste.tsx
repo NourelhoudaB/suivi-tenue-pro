@@ -3,10 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { todayDateStr, useTachesHistorique, useTachesJour } from '../lib/planJour';
+import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJour } from '../lib/planJour';
 import { formatDateTime, formatTaskDuration } from '../lib/format';
-import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
-import type { TacheJour } from '../lib/types';
+import { MODELE_BASE_LABELS, MODELE_BASE_TYPES, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import type { TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { uploadToTaskImages } from '../components/ImagePicker';
@@ -17,11 +17,13 @@ function FicheModelisteCard({
   userId,
   userName,
   isManager,
+  cmdImages,
 }: {
   task: TacheJour;
   userId: string;
   userName: string;
   isManager: boolean;
+  cmdImages?: TaskImage[];
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -41,6 +43,7 @@ function FicheModelisteCard({
   const [tissuDispo, setTissuDispo] = useState(d?.tissu_dispo_m != null ? String(d.tissu_dispo_m) : '');
   const [laize, setLaize] = useState(d?.laize_cm != null ? String(d.laize_cm) : '');
   const [travailFait, setTravailFait] = useState(ex.travail_modeliste ?? '');
+  const [baseType, setBaseType] = useState(ex.modele_base_type ?? '');
   const [pltUrl, setPltUrl] = useState(ex.fichier_plt_url ?? '');
   const [pltNom, setPltNom] = useState(ex.fichier_plt_nom ?? '');
   const [uploading, setUploading] = useState(false);
@@ -61,6 +64,7 @@ function FicheModelisteCard({
         date_entree: ex.date_entree || task.date,
         date_sortie: nextStatut === 'termine' ? (ex.date_sortie || todayDateStr()) : (ex.date_sortie || ''),
         travail_modeliste: travailFait.trim(),
+        modele_base_type: baseType,
         fichier_plt_url: pltUrl,
         fichier_plt_nom: pltNom,
         modeliste_nom: userName || auteurNom || 'Modéliste',
@@ -78,6 +82,18 @@ function FicheModelisteCard({
           extras: nextExtras,
         }, { onConflict: 'tache_id' });
         if (error) throw error;
+        if (baseType && task.commande_id) {
+          const ligneId = ex.commande_ligne_id;
+          if (ligneId) {
+            await supabase.from('commande_lignes').update({ modele_base_type: baseType }).eq('id', ligneId);
+          } else {
+            await supabase
+              .from('commande_lignes')
+              .update({ modele_base_type: baseType })
+              .eq('commande_id', task.commande_id)
+              .eq('type_ligne', 'personnalise');
+          }
+        }
       }
 
       const patch: Record<string, unknown> = {};
@@ -155,8 +171,31 @@ function FicheModelisteCard({
         dateMax={ex.date_max || ''}
         modele={modele}
         tailles={d?.tailles}
-        images={task.task_images}
+        images={mergeTaskAndCommandeImages(task.task_images, cmdImages)}
       />
+
+      {/* Type de base Modélisation */}
+      <div className="flex flex-col gap-1.5 rounded border border-gray-300 bg-white p-3 text-xs">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-brand">Type de base (Modélisation)</div>
+        <div className="flex flex-wrap gap-1.5">
+          {MODELE_BASE_TYPES.map((bt) => {
+            const active = baseType === bt.v;
+            return (
+              <button
+                key={bt.v}
+                type="button"
+                disabled={readOnly}
+                onClick={() => setBaseType(active ? '' : bt.v)}
+                className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition-colors ${
+                  active ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-surface text-ink hover:border-brand'
+                } disabled:opacity-60`}
+              >
+                {active ? '✔ ' : ''}{bt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {task.instructions && (
         <div className="rounded border border-gray-200 bg-surface/60 px-3 py-2 text-xs text-ink">
@@ -252,6 +291,11 @@ export default function Modeliste() {
   const { data: tasks = [], isLoading } = useTachesJour(date);
   const { data: historique = [], isLoading: loadingHisto } = useTachesHistorique('modeliste');
   const modelisteTasks = tasks.filter((t) => t.role_cible === 'modeliste');
+  const cmdIds = useMemo(
+    () => modelisteTasks.map((t) => t.commande_id).filter(Boolean) as string[],
+    [modelisteTasks],
+  );
+  const { data: imagesByCmd } = useCommandeImages(cmdIds);
   const isManager = hasAnyRole(['admin', 'responsable']);
 
   const authors = useMemo(() => {
@@ -325,6 +369,7 @@ export default function Modeliste() {
               userId={session?.user.id ?? ''}
               userName={profile?.full_name ?? 'Modéliste'}
               isManager={isManager}
+              cmdImages={t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined}
             />
           ))
         )
@@ -384,6 +429,11 @@ export default function Modeliste() {
                     <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">
                       👤 Modéliste : {auteur}
                     </span>
+                    {ex.modele_base_type && (
+                      <span className="rounded bg-purple-50 px-2 py-0.5 font-semibold text-purple-900">
+                        Base : {MODELE_BASE_LABELS[ex.modele_base_type] ?? ex.modele_base_type}
+                      </span>
+                    )}
                     {ex.nt_ref && <span className="text-gray-600">Réf : <strong>{ex.nt_ref}</strong></span>}
                     {d?.tissu_ref && <span className="text-gray-600">Tissu : <strong>{d.tissu_ref} {d.tissu_couleur}</strong></span>}
                     {d?.laize_cm != null && <span className="text-gray-600">Laize : <strong>{d.laize_cm} cm</strong></span>}

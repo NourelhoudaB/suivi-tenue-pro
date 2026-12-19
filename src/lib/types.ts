@@ -16,6 +16,10 @@ export type MotifReclamation = 'manquant' | 'defectueux' | 'erreur_taille' | 'au
 export type StatutLigneReclamation = 'en_attente' | 'en_coupe' | 'en_preparation' | 'prete' | 'envoyee';
 export type Priorite = 'haute' | 'normale' | 'basse';
 export type SousStatut = 'pret' | 'en_sous_assemblage' | 'en_attente' | 'termine';
+export type TypeLigne = 'standard' | 'personnalise';
+export type StatutLigne = 'a_reserver' | 'reserve' | 'en_rupture' | 'reassort_en_cours' | 'disponible' | 'en_production' | 'livre';
+export type ModeleBaseType = 'existant' | 'nouvelle_base' | 'modification';
+export type TypeMouvementSemiFini = 'ajout' | 'etiquete' | 'production';
 
 export interface Profile {
   id: string;
@@ -29,6 +33,11 @@ export interface Client { id: string; nom: string }
 export interface Ligne {
   id: string; commande_id: string; modele_id: string; taille: string; couleur: string;
   quantite: number; expedie: boolean; expedie_at: string | null; modeles?: Modele;
+  type_ligne?: TypeLigne;
+  statut_ligne?: StatutLigne;
+  produit_fini_id?: string | null;
+  reservation_id?: string | null;
+  modele_base_type?: ModeleBaseType | null;
 }
 export interface Commande {
   id: string; reference: string; client_id: string; date_commande: string;
@@ -214,6 +223,14 @@ export interface CatalogueProduit {
   prix: string;
   collection: string;
   synced_at: string;
+  couleurs?: string[];
+  couleurs_images?: Record<string, string>;
+  tailles?: string[];
+  is_new?: boolean;
+  new_colors?: string[];
+  statut_site?: 'actif' | 'introuvable';
+  source?: 'site' | 'manuel';
+  prix_manuel?: boolean;
 }
 
 export interface RapportJournalier {
@@ -268,6 +285,24 @@ export interface SemiFiniStock {
   sorties: SortieChaine[];
   created_at: string;
   updated_at: string;
+}
+
+export interface SemiFiniMouvement {
+  id: string;
+  date_mouvement: string;
+  semi_fini_id: string | null;
+  tache_id: string | null;
+  commande_id: string | null;
+  type_mouvement: TypeMouvementSemiFini;
+  article: string;
+  couleur: string;
+  taille: string;
+  quantite: number;
+  destination: string;
+  operateur: string;
+  note: string;
+  created_by: string | null;
+  created_at: string;
 }
 
 export interface ReclamationLigne {

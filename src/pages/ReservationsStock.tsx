@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../lib/auth';
 import { todayDateStr, useCatalogueProduits } from '../lib/planJour';
+import { STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
 import { formatDate } from '../lib/format';
-import type { ProduitFiniStock, ReservationStock, StatutReservation } from '../lib/types';
+import type { ProduitFiniStock, ReservationStock, StatutLigne, StatutReservation } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import { useToast } from '../components/Toast';
 
@@ -135,6 +137,20 @@ function SearchableCombo({
   );
 }
 
+interface StandardLigneRow {
+  id: string;
+  commande_id: string;
+  taille: string;
+  couleur: string;
+  quantite: number;
+  expedie: boolean;
+  type_ligne: string;
+  statut_ligne: StatutLigne;
+  produit_fini_id: string | null;
+  modeles?: { nom: string } | null;
+  commandes?: { id: string; reference: string; date_livraison: string | null; clients?: { nom: string } | null } | null;
+}
+
 export function ReservationsStockPanel({
   dateFilter,
   embedded = false,
@@ -155,6 +171,21 @@ export function ReservationsStockPanel({
   const [taille, setTaille] = useState('');
   const [quantite, setQuantite] = useState('1');
   const [remarque, setRemarque] = useState('');
+
+  const { data: standardLignes = [] } = useQuery({
+    queryKey: ['commande_lignes', 'standard_a_traiter'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('commande_lignes')
+        .select('id, commande_id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, produit_fini_id, modeles(nom), commandes(id, reference, date_livraison, clients(nom))')
+        .eq('type_ligne', 'standard')
+        .eq('expedie', false)
+        .order('created_at', { ascending: false })
+        .limit(150);
+      if (error) return [] as StandardLigneRow[];
+      return (data ?? []) as unknown as StandardLigneRow[];
+    },
+  });
 
   const { data: reservations = [], isLoading } = useQuery({
     queryKey: ['reservations_stock', dateFilter ?? 'all'],
@@ -220,20 +251,160 @@ export function ReservationsStockPanel({
   }, [produitsFinis, catalogue]);
 
   const couleurOptions = useMemo<SearchOption[]>(() => {
+    const matchedCat = catalogue.find((c) => c.titre.trim().toLowerCase() === article.trim().toLowerCase());
+    const catColors = Array.isArray(matchedCat?.couleurs) ? matchedCat!.couleurs! : [];
     const set = new Set<string>([
+      ...catColors,
       ...COULEURS_TENUE_PRO,
       ...produitsFinis.map((p) => p.couleur.trim()).filter(Boolean),
     ]);
     return [...set].map((c) => ({ id: `col-${c}`, label: c }));
-  }, [produitsFinis]);
+  }, [produitsFinis, catalogue, article]);
 
   const tailleOptions = useMemo<SearchOption[]>(() => {
+    const matchedCat = catalogue.find((c) => c.titre.trim().toLowerCase() === article.trim().toLowerCase());
+    const catSizes = Array.isArray(matchedCat?.tailles) ? matchedCat!.tailles! : [];
     const set = new Set<string>([
+      ...catSizes,
       ...TAILLES_TENUE_PRO,
       ...produitsFinis.map((p) => p.taille.trim()).filter(Boolean),
     ]);
     return [...set].map((t) => ({ id: `t-${t}`, label: t }));
-  }, [produitsFinis]);
+  }, [produitsFinis, catalogue, article]);
+
+  function findPfForLine(ln: StandardLigneRow): ProduitFiniStock | undefined {
+    const a = (ln.modeles?.nom ?? '').trim().toLowerCase();
+    const c = ln.couleur.trim().toLowerCase();
+    const t = ln.taille.trim().toLowerCase();
+    return (
+      produitsFinis.find(
+        (p) =>
+          p.article.trim().toLowerCase() === a &&
+          (!c || p.couleur.trim().toLowerCase() === c) &&
+          (!t || p.taille.trim().toLowerCase() === t),
+      ) ??
+      produitsFinis.find(
+        (p) =>
+          (p.article.trim().toLowerCase().includes(a) || a.includes(p.article.trim().toLowerCase())) &&
+          (!c || p.couleur.trim().toLowerCase() === c) &&
+          (!t || p.taille.trim().toLowerCase() === t),
+      )
+    );
+  }
+
+  const reserverLigneStandard = useMutation({
+    mutationFn: async (ln: StandardLigneRow) => {
+      const pf = findPfForLine(ln);
+      if (!pf) {
+        throw new Error(`Aucun produit fini correspondant en stock pour ${ln.modeles?.nom ?? 'cet article'} (${ln.couleur} / ${ln.taille})`);
+      }
+      if (pf.quantite_dispo < ln.quantite) {
+        throw new Error(`Stock insuffisant (${pf.quantite_dispo} dispo pour ${ln.quantite} demandé(s)). Utilisez « En rupture ».`);
+      }
+      const { data: resRow, error: resErr } = await supabase
+        .from('reservations_stock')
+        .insert({
+          commande_id: ln.commande_id,
+          produit_fini_id: pf.id,
+          article: pf.article,
+          couleur: ln.couleur || pf.couleur,
+          taille: ln.taille || pf.taille,
+          quantite: ln.quantite,
+          statut: 'reservee',
+          remarque: `Réservation auto ligne commande ${ln.commandes?.reference ?? ''}`.trim(),
+          date_reservation: dateFilter || todayDateStr(),
+        })
+        .select('id')
+        .single();
+      if (resErr) throw new Error(resErr.message);
+
+      const { error: upErr } = await supabase
+        .from('commande_lignes')
+        .update({
+          statut_ligne: 'reserve',
+          produit_fini_id: pf.id,
+          reservation_id: resRow.id,
+        })
+        .eq('id', ln.id);
+      if (upErr) throw new Error(upErr.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['commande_lignes'] });
+      qc.invalidateQueries({ queryKey: ['reservations_stock'] });
+      qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
+      qc.invalidateQueries({ queryKey: ['mouvements_stock'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      toast('Ligne réservée et déduite du stock produits finis ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const marquerRuptureLigne = useMutation({
+    mutationFn: async (ln: StandardLigneRow) => {
+      const nomArticle = ln.modeles?.nom ?? 'Article';
+      const refCmd = ln.commandes?.reference ?? '';
+      const clientNom = ln.commandes?.clients?.nom ?? '';
+
+      const { error: upErr } = await supabase
+        .from('commande_lignes')
+        .update({ statut_ligne: 'en_rupture' })
+        .eq('id', ln.id);
+      if (upErr) throw new Error(upErr.message);
+
+      // Envoyer automatiquement un ordre « Réassort stock » au Traceur (notification auto par trigger)
+      const { data: tache, error: tErr } = await supabase
+        .from('taches_jour')
+        .insert({
+          date: todayDateStr(),
+          role_cible: 'traceur',
+          commande_id: ln.commande_id,
+          modele: nomArticle,
+          titre: `Réassort stock : ${nomArticle} (${ln.taille} · ${ln.couleur})`,
+          instructions: `Rupture de stock fini pour ${refCmd}${clientNom ? ` (${clientNom})` : ''} — ${ln.quantite} pcs à réassortir.`,
+          priorite: 'haute',
+          statut: 'a_faire',
+          origine: 'automatique',
+          origine_note: `Réassort stock · Rupture ${refCmd}`,
+          type_travail: 'fabrication',
+        })
+        .select('id')
+        .single();
+      if (tErr) throw new Error(tErr.message);
+
+      if (tache?.id) {
+        const { error: detErr } = await supabase.from('tache_details').insert({
+          tache_id: tache.id,
+          tissu_couleur: ln.couleur,
+          tailles: [{ taille: `${ln.taille} (${ln.couleur})`, quantite: ln.quantite }],
+          quantite_prevue: ln.quantite,
+          extras: {
+            client_nom: clientNom,
+            commande_ref: refCmd,
+            commande_ligne_id: ln.id,
+            reassort_stock: '1',
+          },
+        });
+        if (detErr) throw new Error(detErr.message);
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['commande_lignes'] });
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      toast('Ligne marquée En rupture → Alerte Réassort stock envoyée au Traceur ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const stdByCommande = useMemo(() => {
+    const map = new Map<string, StandardLigneRow[]>();
+    for (const ln of standardLignes) {
+      const arr = map.get(ln.commande_id) ?? [];
+      arr.push(ln);
+      map.set(ln.commande_id, arr);
+    }
+    return [...map.values()];
+  }, [standardLignes]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -314,6 +485,84 @@ export function ReservationsStockPanel({
 
   return (
     <div className="flex flex-col gap-3.5">
+      {/* Lignes standard des commandes : Réserver (Existant) ou signaler En rupture (→ Réassort Traceur) */}
+      {stdByCommande.length > 0 && (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif text-sm font-bold text-ink">
+              📋 Lignes standard des commandes ({standardLignes.length})
+            </h2>
+            <span className="text-[11px] text-gray-500">Existant (déduit stock fini) ou En rupture (→ Réassort Traceur)</span>
+          </div>
+          {stdByCommande.map((lines) => {
+            const first = lines[0];
+            const resCnt = lines.filter((l) => l.statut_ligne === 'reserve' || l.statut_ligne === 'disponible').length;
+            const rupCnt = lines.filter((l) => l.statut_ligne === 'en_rupture' || l.statut_ligne === 'reassort_en_cours').length;
+            const todoCnt = lines.filter((l) => l.statut_ligne === 'a_reserver').length;
+            return (
+              <Card key={first.commande_id} className="flex flex-col gap-2 border-l-4 border-blue-600 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-ink">{first.commandes?.clients?.nom || 'Client'}</span>
+                    <span className="ml-2 text-gray-500">{first.commandes?.reference}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1 text-[11px] font-semibold">
+                    {resCnt > 0 && <span className="rounded bg-green-100 px-2 py-0.5 text-green-800">✔ {resCnt} réservée(s)</span>}
+                    {rupCnt > 0 && <span className="rounded bg-red-50 px-2 py-0.5 text-brand">⚠ {rupCnt} en rupture</span>}
+                    {todoCnt > 0 && <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-700">{todoCnt} à réserver</span>}
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  {lines.map((ln) => {
+                    const pf = findPfForLine(ln);
+                    const dispo = pf?.quantite_dispo ?? 0;
+                    const enough = dispo >= ln.quantite;
+                    return (
+                      <div key={ln.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-surface/50 px-2.5 py-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-ink">
+                            {ln.quantite} × {ln.modeles?.nom ?? 'Article'}
+                          </span>
+                          <span className="text-gray-600">
+                            {ln.couleur} · T.{ln.taille}
+                          </span>
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[ln.statut_ligne] ?? ''}`}>
+                            {STATUT_LIGNE_LABELS[ln.statut_ligne] ?? ln.statut_ligne}
+                          </span>
+                          <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${enough ? 'bg-green-100 text-green-800' : 'bg-red-50 text-brand'}`}>
+                            Stock fini : {dispo}
+                          </span>
+                        </div>
+                        {ln.statut_ligne === 'a_reserver' && (
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              disabled={!enough || reserverLigneStandard.isPending}
+                              onClick={() => reserverLigneStandard.mutate(ln)}
+                              className="min-h-[32px] rounded bg-green-600 px-2.5 text-[11px] font-semibold text-white hover:bg-green-700 disabled:opacity-40"
+                            >
+                              ✔ Existant / Réserver
+                            </button>
+                            <button
+                              type="button"
+                              disabled={marquerRuptureLigne.isPending}
+                              onClick={() => marquerRuptureLigne.mutate(ln)}
+                              className="min-h-[32px] rounded border border-brand bg-red-50 px-2.5 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
+                            >
+                              ⚠ En rupture (→ Traceur)
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-serif text-base font-bold text-ink">
           📦 Réservation produit existant ({reservations.length})
@@ -535,9 +784,12 @@ export function ReservationsStockPanel({
 }
 
 function CatalogueProduitsFinis() {
+  const { hasAnyRole } = useAuth();
+  const isManager = hasAnyRole(['admin', 'responsable']);
   const qc = useQueryClient();
   const toast = useToast();
   const { data: catalogue = [] } = useCatalogueProduits();
+  const [syncing, setSyncing] = useState(false);
   const [article, setArticle] = useState('');
   const [couleur, setCouleur] = useState('');
   const [taille, setTaille] = useState('');
@@ -545,12 +797,57 @@ function CatalogueProduitsFinis() {
   const [seuil, setSeuil] = useState('5');
   const [emplacement, setEmplacement] = useState('');
 
+  const newCatCount = catalogue.filter((c) => c.is_new).length;
+  const missingCatCount = catalogue.filter((c) => c.statut_site === 'introuvable').length;
+
+  async function syncTenuePro() {
+    setSyncing(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('fetch-catalog', { body: {} });
+      if (error) throw new Error(error.message);
+      if (data?.error) throw new Error(data.error);
+      qc.invalidateQueries({ queryKey: ['catalogue_produits'] });
+      toast(
+        `Synchro tenuepro.tn ✔ (${data?.count ?? 0} articles, +${data?.added ?? 0} nouveau(x), ${data?.new_colors_count ?? 0} nouvelle(s) couleur(s), ${data?.not_found_count ?? 0} introuvable(s))`,
+        'ok',
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur synchronisation tenuepro.tn', 'err');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  const matchedCat = useMemo(
+    () => catalogue.find((c) => c.titre.trim().toLowerCase() === article.trim().toLowerCase()),
+    [catalogue, article],
+  );
+
   const catOptions = useMemo<SearchOption[]>(
-    () => catalogue.map((c) => ({ id: c.id, label: c.titre, sub: c.collection || 'Tenue Pro', img: c.image_url || undefined })),
+    () =>
+      catalogue.map((c) => ({
+        id: c.id,
+        label: c.titre,
+        sub: [
+          c.collection || 'Tenue Pro',
+          c.is_new ? '★ Nouveau' : '',
+          c.statut_site === 'introuvable' ? '⚠ Introuvable sur le site' : '',
+          Array.isArray(c.couleurs) && c.couleurs.length ? `${c.couleurs.length} couleur(s)` : '',
+        ].filter(Boolean).join(' · '),
+        img: c.image_url || undefined,
+      })),
     [catalogue],
   );
-  const colOptions = useMemo<SearchOption[]>(() => COULEURS_TENUE_PRO.map((c) => ({ id: c, label: c })), []);
-  const tOptions = useMemo<SearchOption[]>(() => TAILLES_TENUE_PRO.map((t) => ({ id: t, label: t })), []);
+  const colOptions = useMemo<SearchOption[]>(() => {
+    const catCols = Array.isArray(matchedCat?.couleurs) ? matchedCat!.couleurs! : [];
+    const set = new Set<string>([...catCols, ...COULEURS_TENUE_PRO]);
+    return [...set].map((c) => ({ id: c, label: c }));
+  }, [matchedCat]);
+  const tOptions = useMemo<SearchOption[]>(() => {
+    const catSizes = Array.isArray(matchedCat?.tailles) ? matchedCat!.tailles! : [];
+    const set = new Set<string>([...catSizes, ...TAILLES_TENUE_PRO]);
+    return [...set].map((t) => ({ id: t, label: t }));
+  }, [matchedCat]);
 
   const { data: items = [], isLoading } = useQuery({
     queryKey: ['produits_finis_stock'],
@@ -644,6 +941,23 @@ function CatalogueProduitsFinis() {
 
   return (
     <div className="flex flex-col gap-4">
+      <Card className="flex flex-wrap items-center justify-between gap-2 bg-surface/60 p-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-bold text-ink">🌐 Catalogue tenuepro.tn : {catalogue.length} article(s)</span>
+          {newCatCount > 0 && (
+            <span className="rounded bg-green-100 px-2 py-0.5 font-bold text-green-800">★ {newCatCount} Nouveau(x)</span>
+          )}
+          {missingCatCount > 0 && (
+            <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-900">⚠ {missingCatCount} Introuvable(s) sur le site</span>
+          )}
+        </div>
+        {isManager && (
+          <Btn type="button" variant="ghost" disabled={syncing} onClick={syncTenuePro} className="!min-h-[36px] text-xs">
+            {syncing ? 'Synchronisation…' : '↻ Synchroniser'}
+          </Btn>
+        )}
+      </Card>
+
       <Card className="flex flex-col gap-3 p-4">
         <h2 className="font-serif text-base font-bold text-ink">+ Ajouter un produit fini en stock</h2>
         <div className="grid gap-2.5 sm:grid-cols-3">
