@@ -976,7 +976,7 @@ export default function NouvelleCommande() {
                     : stdCount > 0
                       ? 'bg-blue-100 text-blue-900'
                       : 'bg-amber-100 text-amber-900';
-                const cmdImages = imagesByCmd?.get(c.id) ?? [];
+                const cmdImages = imagesByCmd?.[c.id] ?? [];
 
                 const byArticle = new Map<string, NonNullable<CommandeRow['commande_lignes']>>();
                 for (const l of linesList) {

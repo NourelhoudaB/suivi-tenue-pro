@@ -466,7 +466,7 @@ export default function Etiquetage() {
               userId={session?.user.id ?? ''}
               cmdLignes={t.commande_id ? cmdLignesAll.filter((l) => l.commande_id === t.commande_id) : []}
               cmdTasks={t.commande_id ? cmdTasksAll.filter((ct) => ct.commande_id === t.commande_id) : []}
-              cmdImages={t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined}
+              cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
             />
           ))
         )

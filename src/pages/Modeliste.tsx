@@ -369,7 +369,7 @@ export default function Modeliste() {
               userId={session?.user.id ?? ''}
               userName={profile?.full_name ?? 'Modéliste'}
               isManager={isManager}
-              cmdImages={t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined}
+              cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
             />
           ))
         )

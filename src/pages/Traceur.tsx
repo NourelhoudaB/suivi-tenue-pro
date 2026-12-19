@@ -499,7 +499,7 @@ export default function Traceur() {
             userId={session?.user.id ?? ''}
             isTraceur={isTraceur}
             refTraces={refTraces.filter((r) => r.id !== t.id)}
-            cmdImages={t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined}
+            cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
           />
         ))
       )}

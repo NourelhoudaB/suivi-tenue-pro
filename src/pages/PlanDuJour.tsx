@@ -1303,7 +1303,7 @@ export default function PlanDuJour() {
             const ofNum = ex.of_numero || t.ordres_production?.numero || '';
             const candidates = usersForRole(t.role_cible);
             const dispatchList = candidates.length ? candidates : activeUsers;
-            const mergedImgs = mergeTaskAndCommandeImages(t.task_images, t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined);
+            const mergedImgs = mergeTaskAndCommandeImages(t.task_images, t.commande_id ? imagesByCmd?.[t.commande_id] : undefined);
             return (
               <div
                 key={t.id}

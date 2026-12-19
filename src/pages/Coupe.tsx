@@ -452,7 +452,7 @@ export default function Coupe() {
               key={t.id}
               task={t}
               userId={session?.user.id ?? ''}
-              cmdImages={t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined}
+              cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
             />
           ))
         )

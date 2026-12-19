@@ -166,7 +166,7 @@ export function CommandesStatusTable({
             </thead>
             <tbody className="divide-y divide-gray-100">
               {rows.map(({ cmd, progress, detailed, totalPcs, expPcs }) => {
-                const cmdImgs = imagesByCmd?.get(cmd.id) ?? [];
+                const cmdImgs = imagesByCmd?.[cmd.id] ?? [];
                 const typeBadge =
                   detailed.typeCommande === 'mixte'
                     ? { label: 'Mixte', cls: 'bg-purple-100 text-purple-900' }

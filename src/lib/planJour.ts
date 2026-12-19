@@ -318,7 +318,7 @@ export function useCatalogueProduits(search = '') {
   });
 }
 
-/** Charge toutes les images associées à une liste de commande_id (dédupliquées par URL). */
+/** Charge toutes les images associées à une liste de commande_id (dédupliquées par URL, JSON-sérialisable pour le cache localStorage). */
 export function useCommandeImages(commandeIds: string[]) {
   const key = [...new Set(commandeIds.filter(Boolean))].sort().join(',');
   return useQuery({
@@ -332,12 +332,12 @@ export function useCommandeImages(commandeIds: string[]) {
         .in('commande_id', ids)
         .order('created_at', { ascending: true });
       if (error) throw error;
-      const map = new Map<string, TaskImage[]>();
+      const map: Record<string, TaskImage[]> = {};
       for (const row of (data ?? []) as TaskImage[]) {
         if (!row.commande_id) continue;
-        const arr = map.get(row.commande_id) ?? [];
+        const arr = map[row.commande_id] ?? [];
         if (!arr.some((x) => x.url === row.url)) arr.push(row);
-        map.set(row.commande_id, arr);
+        map[row.commande_id] = arr;
       }
       return map;
     },

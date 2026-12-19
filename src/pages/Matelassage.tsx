@@ -322,7 +322,7 @@ export default function Matelassage() {
               task={t}
               userId={session?.user.id ?? ''}
               commandeTraces={tracesForTask}
-              cmdImages={t.commande_id ? imagesByCmd?.get(t.commande_id) : undefined}
+              cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
             />
           );
         })
