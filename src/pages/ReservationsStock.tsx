@@ -64,10 +64,10 @@ function SearchableCombo({
 
   const filtered = useMemo(() => {
     const q = value.trim().toLowerCase();
-    if (!q) return options.slice(0, 40);
+    if (!q) return options.slice(0, 60);
     return options
-      .filter((o) => `${o.label} ${o.sub ?? ''}`.toLowerCase().includes(q))
-      .slice(0, 40);
+      .filter((o) => `${o.label} ${o.sub ?? ''} ${o.couleur ?? ''}`.toLowerCase().includes(q))
+      .slice(0, 80);
   }, [options, value]);
 
   return (
@@ -244,12 +244,19 @@ export function ReservationsStockPanel({
       taille: p.taille,
       dispo: p.quantite_dispo,
     }));
-    const catOpts: SearchOption[] = catalogue.map((c) => ({
-      id: `cat-${c.id}`,
-      label: c.titre,
-      sub: c.collection ? `Catalogue Tenue Pro · ${c.collection}` : 'Catalogue Tenue Pro',
-      img: c.image_url || undefined,
-    }));
+    const catOpts: SearchOption[] = catalogue.flatMap((c) => {
+      const colors = Array.isArray(c.couleurs) && c.couleurs.length > 0 ? c.couleurs : [null];
+      return colors.map((col) => ({
+        id: `cat-${c.id}-${col ?? 'default'}`,
+        label: c.titre,
+        sub: [
+          col ? `🎨 ${col}` : '',
+          c.collection ? `Catalogue Tenue Pro · ${c.collection}` : 'Catalogue Tenue Pro',
+        ].filter(Boolean).join(' · '),
+        img: ((col && c.couleurs_images?.[col]) || c.image_url) || undefined,
+        couleur: col ?? undefined,
+      }));
+    });
     return [...pfOpts, ...catOpts];
   }, [produitsFinis, catalogue]);
 
@@ -731,10 +738,10 @@ export function ReservationsStockPanel({
                 }}
                 onSelect={(opt) => {
                   setArticle(opt.label);
+                  if (opt.couleur) setCouleur(opt.couleur);
+                  if (opt.taille) setTaille(opt.taille);
                   if (opt.pfId) {
                     setProduitFiniId(opt.pfId);
-                    if (opt.couleur) setCouleur(opt.couleur);
-                    if (opt.taille) setTaille(opt.taille);
                   } else {
                     setProduitFiniId('');
                   }
@@ -962,17 +969,21 @@ function CatalogueProduitsFinis() {
 
   const catOptions = useMemo<SearchOption[]>(
     () =>
-      catalogue.map((c) => ({
-        id: c.id,
-        label: c.titre,
-        sub: [
-          c.collection || 'Tenue Pro',
-          c.is_new ? '★ Nouveau' : '',
-          c.statut_site === 'introuvable' ? '⚠ Introuvable sur le site' : '',
-          Array.isArray(c.couleurs) && c.couleurs.length ? `${c.couleurs.length} couleur(s)` : '',
-        ].filter(Boolean).join(' · '),
-        img: c.image_url || undefined,
-      })),
+      catalogue.flatMap((c) => {
+        const colors = Array.isArray(c.couleurs) && c.couleurs.length > 0 ? c.couleurs : [null];
+        return colors.map((col) => ({
+          id: `${c.id}-${col ?? 'default'}`,
+          label: c.titre,
+          sub: [
+            col ? `🎨 ${col}` : '',
+            c.collection || 'Tenue Pro',
+            c.is_new ? '★ Nouveau' : '',
+            c.statut_site === 'introuvable' ? '⚠ Introuvable sur le site' : '',
+          ].filter(Boolean).join(' · '),
+          img: ((col && c.couleurs_images?.[col]) || c.image_url) || undefined,
+          couleur: col ?? undefined,
+        }));
+      }),
     [catalogue],
   );
   const colOptions = useMemo<SearchOption[]>(() => {
@@ -1104,7 +1115,10 @@ function CatalogueProduitsFinis() {
             value={article}
             options={catOptions}
             onChangeText={setArticle}
-            onSelect={(opt) => setArticle(opt.label)}
+            onSelect={(opt) => {
+              setArticle(opt.label);
+              if (opt.couleur) setCouleur(opt.couleur);
+            }}
           />
           <SearchableCombo
             label="Couleur"
