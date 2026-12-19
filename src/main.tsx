@@ -21,16 +21,73 @@ const persister = createSyncStoragePersister({ storage: window.localStorage, key
 
 registerSW({ immediate: true });
 
+// Si un nouveau déploiement remplace les chunks lazy-loadés, recharger automatiquement au lieu d'afficher un écran blanc
+window.addEventListener('vite:preloadError', () => {
+  const key = 'stp_chunk_reloaded';
+  if (!sessionStorage.getItem(key)) {
+    sessionStorage.setItem(key, '1');
+    window.location.reload();
+  }
+});
+
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Erreur inattendue' };
+  }
+  componentDidCatch(error: Error) {
+    const msg = String(error?.message || '');
+    if (/dynamically imported module|Loading chunk|MIME type/i.test(msg)) {
+      const key = 'stp_chunk_reloaded';
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, '1');
+        window.location.reload();
+      }
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-screen flex-col items-center justify-center bg-surface p-6 text-center">
+          <div className="max-w-sm rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+            <h1 className="font-serif text-lg font-bold text-ink">Mise à jour disponible</h1>
+            <p className="mt-2 text-xs text-gray-600">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem('stp_chunk_reloaded');
+                window.location.reload();
+              }}
+              className="mt-4 min-h-[44px] w-full rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark"
+            >
+              ↻ Actualiser l'application
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: 7 * DAY }}>
-      <ToastProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <App />
-          </BrowserRouter>
-        </AuthProvider>
-      </ToastProvider>
-    </PersistQueryClientProvider>
+    <AppErrorBoundary>
+      <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: 7 * DAY }}>
+        <ToastProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <App />
+            </BrowserRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </PersistQueryClientProvider>
+    </AppErrorBoundary>
   </React.StrictMode>,
 );

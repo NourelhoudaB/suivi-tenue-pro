@@ -12,6 +12,9 @@ services:
       - path: /sw.js
         name: Cache-Control
         value: no-cache
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
     envVars:
       - key: VITE_SUPABASE_URL
         sync: false
