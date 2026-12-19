@@ -33,6 +33,8 @@ interface CommandeSuiviRow {
     qte_reservee?: number;
     qte_manquante?: number;
     modele_base_type?: string | null;
+    rd_express_qte_faite?: number;
+    rd_express_qte_finition?: number;
     modeles?: { nom: string } | null;
   }[];
 }
@@ -70,7 +72,7 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, rd_express_travail_fait, rd_express_finition, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modele_base_type, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, rd_express_travail_fait, rd_express_finition, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modele_base_type, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(120);
       if (error) throw error;
@@ -287,40 +289,70 @@ export function CommandesStatusTable({
                         <span className="font-semibold text-ink">
                           {cmd.chaine_production ? (DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production) : '—'}
                         </span>
-                        {isRdOrExpress(cmd.chaine_production) && (
-                          <div className="flex flex-col gap-1 rounded border border-emerald-200 bg-emerald-50/50 p-1.5 text-[11px]">
-                            <label className="flex items-center gap-1.5 font-medium text-ink">
-                              <input
-                                type="checkbox"
-                                disabled={!canValidateFinition || updateRdExpress.isPending}
-                                checked={Boolean(cmd.rd_express_travail_fait)}
-                                onChange={(e) =>
-                                  updateRdExpress.mutate({
-                                    commandeId: cmd.id,
-                                    patch: { rd_express_travail_fait: e.target.checked },
-                                  })
-                                }
-                                className="h-3.5 w-3.5 accent-emerald-600"
-                              />
-                              <span>Travail terminé</span>
-                            </label>
-                            <label className="flex items-center gap-1.5 font-medium text-ink">
-                              <input
-                                type="checkbox"
-                                disabled={!canValidateFinition || updateRdExpress.isPending}
-                                checked={Boolean(cmd.rd_express_finition)}
-                                onChange={(e) =>
-                                  updateRdExpress.mutate({
-                                    commandeId: cmd.id,
-                                    patch: { rd_express_finition: e.target.checked },
-                                  })
-                                }
-                                className="h-3.5 w-3.5 accent-emerald-600"
-                              />
-                              <span>Descendue à la finition</span>
-                            </label>
-                          </div>
-                        )}
+                        {isRdOrExpress(cmd.chaine_production) && (() => {
+                          const lns = cmd.commande_lignes ?? [];
+                          const tot = lns.reduce((s, l) => s + l.quantite, 0);
+                          const faitPcs = lns.reduce((s, l) => s + Number(l.rd_express_qte_faite ?? 0), 0);
+                          const finPcs = lns.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
+                          const hasPerLine = faitPcs > 0 || finPcs > 0;
+                          return (
+                            <div className="flex flex-col gap-1 rounded border border-emerald-200 bg-emerald-50/50 p-1.5 text-[11px]">
+                              {tot > 0 && (
+                                <div className="flex flex-wrap gap-1 text-[10px] font-bold">
+                                  <span className="rounded bg-white px-1.5 py-0.5 text-emerald-900">
+                                    Fait : {faitPcs}/{tot} pcs
+                                  </span>
+                                  <span className={`rounded px-1.5 py-0.5 ${finPcs >= tot ? 'bg-green-600 text-white' : finPcs > 0 ? 'bg-blue-100 text-blue-900' : 'bg-white text-gray-600'}`}>
+                                    Finition : {finPcs}/{tot} pcs
+                                  </span>
+                                </div>
+                              )}
+                              {hasPerLine && lns.length > 0 && (
+                                <div className="flex flex-col gap-0.5 text-[10px] text-gray-700">
+                                  {lns.map((l) => {
+                                    const lf = Number(l.rd_express_qte_faite ?? 0);
+                                    const lfin = Number(l.rd_express_qte_finition ?? 0);
+                                    return (
+                                      <div key={l.id} className="truncate">
+                                        {l.modeles?.nom ?? 'Article'} ({l.taille}): <strong>{lf}/{l.quantite}</strong> fait · <strong className="text-green-800">{lfin}/{l.quantite}</strong> fin.
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              <label className="flex items-center gap-1.5 font-medium text-ink">
+                                <input
+                                  type="checkbox"
+                                  disabled={!canValidateFinition || updateRdExpress.isPending}
+                                  checked={Boolean(cmd.rd_express_travail_fait)}
+                                  onChange={(e) =>
+                                    updateRdExpress.mutate({
+                                      commandeId: cmd.id,
+                                      patch: { rd_express_travail_fait: e.target.checked },
+                                    })
+                                  }
+                                  className="h-3.5 w-3.5 accent-emerald-600"
+                                />
+                                <span>Tout terminé</span>
+                              </label>
+                              <label className="flex items-center gap-1.5 font-medium text-ink">
+                                <input
+                                  type="checkbox"
+                                  disabled={!canValidateFinition || updateRdExpress.isPending}
+                                  checked={Boolean(cmd.rd_express_finition)}
+                                  onChange={(e) =>
+                                    updateRdExpress.mutate({
+                                      commandeId: cmd.id,
+                                      patch: { rd_express_finition: e.target.checked },
+                                    })
+                                  }
+                                  className="h-3.5 w-3.5 accent-emerald-600"
+                                />
+                                <span>Tout en finition</span>
+                              </label>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </td>
                     {!compact && (

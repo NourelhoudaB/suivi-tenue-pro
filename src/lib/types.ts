@@ -48,6 +48,8 @@ export interface Ligne {
   qte_reservee?: number;
   qte_manquante?: number;
   modele_base_type?: ModeleBaseType | null;
+  rd_express_qte_faite?: number;
+  rd_express_qte_finition?: number;
 }
 export interface Commande {
   id: string; reference: string; client_id: string; date_commande: string;

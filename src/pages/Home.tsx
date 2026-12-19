@@ -242,7 +242,7 @@ export default function Home() {
         </>
       )}
 
-      {hasRole('commercial') && !['admin', 'responsable', 'traceur', 'responsable_impression', 'responsable_picage', 'responsable_broderie'].includes(r) && (
+      {hasRole('commercial') && !['admin', 'responsable', 'traceur', 'responsable_impression', 'responsable_picage', 'responsable_broderie', 'responsable_rd_express'].includes(r) && (
         <>
           <Link
             to="/nouvelle-commande"
