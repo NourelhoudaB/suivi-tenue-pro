@@ -25,11 +25,14 @@ export default function Layout() {
   useLateAlerts();
   const unread = notifs?.filter((n) => !n.lu).length ?? 0;
   const baseItems = profile ? (NAV[profile.role] ?? []) : [];
-  const denyCommercialNav = ['traceur', 'responsable_impression', 'responsable_picage', 'responsable_broderie'];
-  const items =
+  const denyCommercialNav = ['traceur', 'responsable_impression', 'responsable_picage', 'responsable_broderie', 'responsable_rd_express'];
+  const items = (
     profile && !denyCommercialNav.includes(profile.role) && hasRole('commercial') && !baseItems.some((i) => i.to === '/nouvelle-commande')
-      ? [...baseItems.slice(0, -1), { to: '/nouvelle-commande', label: '+ Commande', icon: 'box' as const }, baseItems[baseItems.length - 1]]
-      : baseItems;
+      ? (baseItems.length > 0
+          ? [...baseItems.slice(0, -1), { to: '/nouvelle-commande', label: '+ Commande', icon: 'box' as const }, baseItems[baseItems.length - 1]]
+          : [{ to: '/nouvelle-commande', label: '+ Commande', icon: 'box' as const }])
+      : baseItems
+  ).filter(Boolean);
 
   return (
     <div className="flex min-h-screen flex-col bg-white">
