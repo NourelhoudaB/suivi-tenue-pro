@@ -10,7 +10,14 @@ export type Statut = 'a_faire' | 'en_cours' | 'termine' | 'bloque';
 export type StatutTacheJour = 'a_faire' | 'en_cours' | 'termine' | 'bloque' | 'non_fait';
 export type OrigineTache = 'manuelle' | 'automatique';
 export type SourceImage = 'catalogue' | 'upload' | 'url';
-export type TypeTravail = 'fabrication' | 'reparation' | 'reclamation_sous_traitant' | 'restes';
+export type TypeTravail =
+  | 'fabrication'
+  | 'modification_base_ordinaire'
+  | 'modification_base_non_ordinaire'
+  | 'rupture'
+  | 'reparation'
+  | 'reclamation_sous_traitant'
+  | 'restes';
 export type StatutReclamation = 'signalee' | 'validee' | 'en_coupe' | 'prete' | 'envoyee' | 'cloturee';
 export type MotifReclamation = 'manquant' | 'defectueux' | 'erreur_taille' | 'autre';
 export type StatutLigneReclamation = 'en_attente' | 'en_coupe' | 'en_preparation' | 'prete' | 'envoyee';

@@ -78,10 +78,20 @@ export const RAISONS_BLOCAGE = [
 
 export const TYPE_TRAVAIL_LABELS: Record<TypeTravail, string> = {
   fabrication: 'Fabrication',
+  modification_base_ordinaire: 'Modification base ordinaire',
+  modification_base_non_ordinaire: 'Modification base non ordinaire',
+  rupture: 'Rupture',
   reparation: 'Réparation',
   reclamation_sous_traitant: 'Réclamation sous-traitant',
   restes: 'Restes / État de stock',
 };
+
+export const TYPE_TRAVAIL_FORM_OPTIONS: TypeTravail[] = [
+  'fabrication',
+  'modification_base_ordinaire',
+  'modification_base_non_ordinaire',
+  'rupture',
+];
 
 export const STATUT_RECLAMATION_LABELS: Record<StatutReclamation, string> = {
   signalee: 'Signalée',

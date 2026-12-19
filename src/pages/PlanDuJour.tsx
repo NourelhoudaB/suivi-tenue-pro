@@ -9,7 +9,7 @@ import {
 } from '../lib/planJour';
 import {
   DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE, EMPLACEMENTS_PERSO, OPERATEURS_ETIQUETAGE, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
-  STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_LABELS, TYPES_MARQUAGE,
+  STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_FORM_OPTIONS, TYPE_TRAVAIL_LABELS, TYPES_MARQUAGE,
 } from '../lib/constants';
 import { ReservationsStockPanel } from './ReservationsStock';
 import { formatDate, formatTaskDuration } from '../lib/format';
@@ -803,7 +803,7 @@ export default function PlanDuJour() {
                   <div>
                     <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Type de travail</label>
                     <Select value={form.type_travail} onChange={(e) => setForm({ ...form, type_travail: e.target.value as TypeTravail })} className="!min-h-[42px] w-full bg-white text-xs">
-                      {(Object.keys(TYPE_TRAVAIL_LABELS) as TypeTravail[]).map((tw) => (
+                      {TYPE_TRAVAIL_FORM_OPTIONS.map((tw) => (
                         <option key={tw} value={tw}>{TYPE_TRAVAIL_LABELS[tw]}</option>
                       ))}
                     </Select>
