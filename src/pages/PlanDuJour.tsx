@@ -644,199 +644,255 @@ export default function PlanDuJour() {
         </div>
       </div>
 
-      {/* Formulaire */}
+      {/* Formulaire Nouvelle tâche — organisé en sections claires */}
       {showForm && (
-        <Card className="border-2 border-brand">
+        <Card className="overflow-hidden border-2 border-brand p-0 shadow-md">
           <form
-            className="flex flex-col gap-3"
+            className="flex flex-col"
             onSubmit={(e) => {
               e.preventDefault();
               if (!form.titre.trim()) return toast('Indiquez un titre', 'err');
               saveTask.mutate(form);
             }}
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-serif text-lg font-bold">{form.id ? 'Modifier la tâche' : 'Nouvelle tâche'}</h2>
-              {modelesTache.length > 0 && !form.id && (
-                <Select
-                  value=""
-                  onChange={(e) => {
-                    const m = modelesTache.find((x) => x.id === e.target.value);
-                    if (m) applyTemplate(m);
-                  }}
-                  className="!min-h-[40px] text-xs"
-                >
-                  <option value="">Depuis un modèle…</option>
-                  {modelesTache.map((m) => (
-                    <option key={m.id} value={m.id}>{m.nom}</option>
-                  ))}
-                </Select>
-              )}
-            </div>
-
-            {/* 1. L'essentiel */}
-            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
-              {PRODUCTION_ROLES.map((r) => (
+            {/* En-tête du formulaire */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-ink px-4 py-3 text-white">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-brand" />
+                <h2 className="font-serif text-base font-bold sm:text-lg">
+                  {form.id ? 'Modifier la tâche' : 'Nouvelle tâche'}
+                </h2>
+              </div>
+              <div className="flex items-center gap-2">
+                {modelesTache.length > 0 && !form.id && (
+                  <Select
+                    value=""
+                    onChange={(e) => {
+                      const m = modelesTache.find((x) => x.id === e.target.value);
+                      if (m) applyTemplate(m);
+                    }}
+                    className="!min-h-[36px] border-white/20 bg-white text-xs text-ink"
+                  >
+                    <option value="">★ Charger un modèle…</option>
+                    {modelesTache.map((m) => (
+                      <option key={m.id} value={m.id}>{m.nom}</option>
+                    ))}
+                  </Select>
+                )}
                 <button
-                  key={r} type="button"
-                  onClick={() => {
-                    setForm((f) => ({ ...f, role_cible: r, assigne_a: '' }));
-                    if (r === 'etiquetage') {
-                      setShowTech(true);
-                      setShowEtiqPopup(true);
-                    }
-                  }}
-                  className={`min-h-[42px] rounded border px-2 text-xs font-semibold ${form.role_cible === r ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-surface text-ink'}`}
+                  type="button"
+                  onClick={() => setShowForm(false)}
+                  className="flex h-8 w-8 items-center justify-center rounded border border-white/25 text-xs font-bold text-white/80 hover:bg-white/10"
+                  aria-label="Fermer le formulaire"
                 >
-                  {ROLE_LABELS[r]}
+                  ✕
                 </button>
-              ))}
+              </div>
             </div>
 
-            <Input
-              placeholder="Titre de la tâche *"
-              value={form.titre}
-              onChange={(e) => setForm({ ...form, titre: e.target.value })}
-              required
-            />
+            <div className="flex flex-col gap-5 p-4 sm:p-5">
+              {/* Section 1 : Poste cible */}
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-white">1</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-ink">Poste cible</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                  {PRODUCTION_ROLES.map((r) => (
+                    <button
+                      key={r} type="button"
+                      onClick={() => {
+                        setForm((f) => ({ ...f, role_cible: r, assigne_a: '' }));
+                        if (r === 'etiquetage') {
+                          setShowTech(true);
+                          setShowEtiqPopup(true);
+                        }
+                      }}
+                      className={`min-h-[38px] rounded border px-2 text-xs font-semibold transition-colors ${
+                        form.role_cible === r
+                          ? 'border-brand bg-brand text-white shadow-sm'
+                          : 'border-gray-200 bg-surface text-ink hover:border-gray-400'
+                      }`}
+                    >
+                      {ROLE_LABELS[r]}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-            {/* Commande & OF production : saisie directe OU liste pop-up */}
-            <div className="grid gap-2 sm:grid-cols-2">
-              <ComboField
-                label="Commande (saisir ou choisir)"
-                placeholder="Ex: CMD-2026-001 ou choisir…"
-                value={form.commande_ref}
-                options={commandeOptions}
-                onChangeText={(txt) => {
-                  const match = commandes.find((c) => c.reference.toLowerCase() === txt.trim().toLowerCase());
-                  setForm((f) => ({ ...f, commande_ref: txt, commande_id: match?.id ?? '' }));
-                }}
-                onSelectOption={(opt) => {
-                  setForm((f) => ({ ...f, commande_id: opt.id, commande_ref: opt.label }));
-                }}
-              />
-              <ComboField
-                label="OF Production (saisir ou choisir)"
-                placeholder="Ex: OP-0001 ou choisir…"
-                value={form.of_numero}
-                options={ordreOptions}
-                onChangeText={(txt) => {
-                  const match = ordres.find((o) => o.numero.toLowerCase() === txt.trim().toLowerCase());
-                  setForm((f) => ({ ...f, of_numero: txt, ordre_id: match?.id ?? '' }));
-                }}
-                onSelectOption={(opt) => {
-                  const o = ordres.find((x) => x.id === opt.id);
-                  const linkedCmd = commandes.find((c) => c.id === o?.commande_id);
-                  setForm((f) => ({
-                    ...f,
-                    ordre_id: opt.id,
-                    of_numero: opt.label,
-                    commande_id: o?.commande_id ?? f.commande_id,
-                    commande_ref: linkedCmd?.reference ?? f.commande_ref,
-                    modele: o?.modeles?.nom || o?.modeles?.code || f.modele,
-                    quantite_prevue: o ? String(o.quantite) : f.quantite_prevue,
-                  }));
-                }}
-              />
-            </div>
+              {/* Section 2 : Informations principales */}
+              <div className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-surface/40 p-3.5">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-white">2</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-ink">Informations principales</span>
+                </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">
-                  Dispatcher à {roleUsers.length > 1 ? `(${roleUsers.length} travailleurs)` : ''}
-                </label>
-                <Select value={form.assigne_a} onChange={(e) => setForm({ ...form, assigne_a: e.target.value })} className="w-full">
-                  <option value="">À prendre (équipe)</option>
-                  {(roleUsers.length ? roleUsers : activeUsers).map((u) => {
-                    const cnt = taskCountByUser.get(u.id) ?? 0;
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-gray-600">Titre de la tâche *</label>
+                  <Input
+                    placeholder="Ex: Coupe pantalon industriel — Client X"
+                    value={form.titre}
+                    onChange={(e) => setForm({ ...form, titre: e.target.value })}
+                    required
+                    className="!min-h-[42px] w-full bg-white text-sm"
+                  />
+                </div>
+
+                {/* Commande & OF production */}
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <ComboField
+                    label="Commande (saisir ou choisir)"
+                    placeholder="Ex: CMD-2026-001 ou choisir…"
+                    value={form.commande_ref}
+                    options={commandeOptions}
+                    onChangeText={(txt) => {
+                      const match = commandes.find((c) => c.reference.toLowerCase() === txt.trim().toLowerCase());
+                      setForm((f) => ({ ...f, commande_ref: txt, commande_id: match?.id ?? '' }));
+                    }}
+                    onSelectOption={(opt) => {
+                      setForm((f) => ({ ...f, commande_id: opt.id, commande_ref: opt.label }));
+                    }}
+                  />
+                  <ComboField
+                    label="OF Production (saisir ou choisir)"
+                    placeholder="Ex: OP-0001 ou choisir…"
+                    value={form.of_numero}
+                    options={ordreOptions}
+                    onChangeText={(txt) => {
+                      const match = ordres.find((o) => o.numero.toLowerCase() === txt.trim().toLowerCase());
+                      setForm((f) => ({ ...f, of_numero: txt, ordre_id: match?.id ?? '' }));
+                    }}
+                    onSelectOption={(opt) => {
+                      const o = ordres.find((x) => x.id === opt.id);
+                      const linkedCmd = commandes.find((c) => c.id === o?.commande_id);
+                      setForm((f) => ({
+                        ...f,
+                        ordre_id: opt.id,
+                        of_numero: opt.label,
+                        commande_id: o?.commande_id ?? f.commande_id,
+                        commande_ref: linkedCmd?.reference ?? f.commande_ref,
+                        modele: o?.modeles?.nom || o?.modeles?.code || f.modele,
+                        quantite_prevue: o ? String(o.quantite) : f.quantite_prevue,
+                      }));
+                    }}
+                  />
+                </div>
+
+                {/* Assignation, Quantité & Type de travail */}
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">
+                      Dispatcher à {roleUsers.length > 1 ? `(${roleUsers.length})` : ''}
+                    </label>
+                    <Select value={form.assigne_a} onChange={(e) => setForm({ ...form, assigne_a: e.target.value })} className="!min-h-[42px] w-full bg-white text-xs">
+                      <option value="">À prendre (équipe)</option>
+                      {(roleUsers.length ? roleUsers : activeUsers).map((u) => {
+                        const cnt = taskCountByUser.get(u.id) ?? 0;
+                        return (
+                          <option key={u.id} value={u.id}>
+                            {u.full_name} ({cnt} en cours)
+                          </option>
+                        );
+                      })}
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Quantité (pcs)</label>
+                    <Input type="number" min={0} placeholder="0" value={form.quantite_prevue} onChange={(e) => setForm({ ...form, quantite_prevue: e.target.value })} className="!min-h-[42px] w-full bg-white text-xs" />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Type de travail</label>
+                    <Select value={form.type_travail} onChange={(e) => setForm({ ...form, type_travail: e.target.value as TypeTravail })} className="!min-h-[42px] w-full bg-white text-xs">
+                      {(Object.keys(TYPE_TRAVAIL_LABELS) as TypeTravail[]).map((tw) => (
+                        <option key={tw} value={tw}>{TYPE_TRAVAIL_LABELS[tw]}</option>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Priorité */}
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-gray-600">Priorité</label>
+                  <Seg
+                    value={form.priorite}
+                    onChange={(p) => setForm({ ...form, priorite: p })}
+                    options={(['haute', 'normale', 'basse'] as Priorite[]).map((p) => ({ v: p, label: PRIORITE_LABELS[p] }))}
+                  />
+                </div>
+              </div>
+
+              {/* Section 3 : Personnalisation (Broderie / Impression & Places) */}
+              <div className="flex flex-col gap-2.5 rounded-lg border border-gray-200 bg-white p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ink text-[11px] font-bold text-white">3</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-ink">Personnalisation</span>
+                  </div>
+                  <span className="text-[11px] text-gray-400">Visible Traceur, Coupe, Étiquetage</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {TYPES_MARQUAGE.map((m) => {
+                    const active = form.type_marquage === m;
                     return (
-                      <option key={u.id} value={u.id}>
-                        {u.full_name} ({cnt} en cours)
-                      </option>
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, type_marquage: active ? '' : m }))}
+                        className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                          active ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-surface/60 text-ink hover:border-brand'
+                        }`}
+                      >
+                        {active ? '✔ ' : ''}{m}
+                      </button>
                     );
                   })}
-                </Select>
-              </div>
-              <div>
-                <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Quantité (pcs)</label>
-                <Input type="number" min={0} placeholder="Quantité (pcs)" value={form.quantite_prevue} onChange={(e) => setForm({ ...form, quantite_prevue: e.target.value })} className="w-full" />
-              </div>
-            </div>
-
-            <Select value={form.type_travail} onChange={(e) => setForm({ ...form, type_travail: e.target.value as TypeTravail })} className="!min-h-[42px] text-xs">
-              {(Object.keys(TYPE_TRAVAIL_LABELS) as TypeTravail[]).map((tw) => (
-                <option key={tw} value={tw}>Type : {TYPE_TRAVAIL_LABELS[tw]}</option>
-              ))}
-            </Select>
-
-            <Seg
-              value={form.priorite}
-              onChange={(p) => setForm({ ...form, priorite: p })}
-              options={(['haute', 'normale', 'basse'] as Priorite[]).map((p) => ({ v: p, label: PRIORITE_LABELS[p] }))}
-            />
-
-            {/* Personnalisation : Broderie / Impression & Places */}
-            <div className="flex flex-col gap-2 rounded border border-gray-200 bg-surface/60 p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-brand">
-                Personnalisation (visible Traceur, Coupe, Étiquetage)
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {TYPES_MARQUAGE.map((m) => {
-                  const active = form.type_marquage === m;
-                  return (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setForm((f) => ({ ...f, type_marquage: active ? '' : m }))}
-                      className={`rounded-full border px-3 py-1 text-xs font-semibold ${active ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-ink'}`}
-                    >
-                      {active ? '✔ ' : ''}{m}
-                    </button>
-                  );
-                })}
-              </div>
-              {form.type_marquage && form.type_marquage !== 'Sans marquage' && (
-                <>
-                  <div className="flex flex-wrap gap-1.5">
-                    {EMPLACEMENTS_PERSO.map((emp) => {
-                      const active = form.emplacements_list.includes(emp);
-                      return (
-                        <button
-                          key={emp}
-                          type="button"
-                          onClick={() =>
-                            setForm((f) => ({
-                              ...f,
-                              emplacements_list: active
-                                ? f.emplacements_list.filter((x) => x !== emp)
-                                : [...f.emplacements_list, emp],
-                            }))
-                          }
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${active ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'}`}
-                        >
-                          {active ? '✔ ' : '+ '}{emp}
-                        </button>
-                      );
-                    })}
+                </div>
+                {form.type_marquage && form.type_marquage !== 'Sans marquage' && (
+                  <div className="flex flex-col gap-2 border-t border-gray-100 pt-2.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {EMPLACEMENTS_PERSO.map((emp) => {
+                        const active = form.emplacements_list.includes(emp);
+                        return (
+                          <button
+                            key={emp}
+                            type="button"
+                            onClick={() =>
+                              setForm((f) => ({
+                                ...f,
+                                emplacements_list: active
+                                  ? f.emplacements_list.filter((x) => x !== emp)
+                                  : [...f.emplacements_list, emp],
+                              }))
+                            }
+                            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${active ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'}`}
+                          >
+                            {active ? '✔ ' : '+ '}{emp}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <Input
+                      placeholder="Autre(s) place(s) de personnalisation (optionnel)"
+                      value={form.emplacements_autre}
+                      onChange={(e) => setForm({ ...form, emplacements_autre: e.target.value })}
+                      className="!min-h-[38px] text-xs"
+                    />
                   </div>
-                  <Input
-                    placeholder="Autre(s) place(s) de personnalisation (optionnel)"
-                    value={form.emplacements_autre}
-                    onChange={(e) => setForm({ ...form, emplacements_autre: e.target.value })}
-                    className="!min-h-[38px] text-xs"
-                  />
-                </>
-              )}
-            </div>
+                )}
+              </div>
 
-            {/* 2. Détails techniques (repliable) */}
-            <button
-              type="button" onClick={() => setShowTech((v) => !v)}
-              className="flex min-h-[42px] items-center justify-between rounded bg-surface px-3 text-xs font-semibold text-ink"
-            >
-              <span>{showTech ? '▾' : '▸'} Détails techniques ({ROLE_LABELS[form.role_cible]})</span>
-              <span className="text-gray-400">optionnel</span>
-            </button>
+              {/* Section 4 : Détails techniques & Options (accordéons propres) */}
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button" onClick={() => setShowTech((v) => !v)}
+                  className="flex min-h-[42px] items-center justify-between rounded-lg border border-gray-200 bg-surface px-3.5 text-xs font-bold text-ink hover:border-brand"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gray-600 text-[10px] font-bold text-white">4</span>
+                    <span>{showTech ? '▾' : '▸'} Détails techniques ({ROLE_LABELS[form.role_cible]})</span>
+                  </span>
+                  <span className="font-normal text-gray-500">optionnel</span>
+                </button>
 
             {showTech && (
               <div className="grid gap-2.5 rounded border border-gray-200 p-3 text-xs sm:grid-cols-2">
@@ -1140,28 +1196,40 @@ export default function PlanDuJour() {
               </div>
             )}
 
-            {/* 3. Modèle, instructions & photo (repliable) */}
+            {/* Modèle, instructions & photo (repliable) */}
             <button
               type="button" onClick={() => setShowExtra((v) => !v)}
-              className="flex min-h-[42px] items-center justify-between rounded bg-surface px-3 text-xs font-semibold text-ink"
+              className="flex min-h-[42px] items-center justify-between rounded-lg border border-gray-200 bg-surface px-3.5 text-xs font-bold text-ink hover:border-brand"
             >
-              <span>{showExtra ? '▾' : '▸'} Modèle, échéance, instructions & photo {form.images.length ? `(${form.images.length})` : ''}</span>
-              <span className="text-gray-400">optionnel</span>
+              <span className="flex items-center gap-2">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gray-500 text-[10px] font-bold text-white">5</span>
+                <span>{showExtra ? '▾' : '▸'} Modèle, échéance, instructions & photo {form.images.length ? `(${form.images.length})` : ''}</span>
+              </span>
+              <span className="font-normal text-gray-500">optionnel</span>
             </button>
 
             {showExtra && (
-              <div className="flex flex-col gap-2 rounded border border-gray-200 p-3">
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <Input placeholder="Modèle" value={form.modele} onChange={(e) => setForm({ ...form, modele: e.target.value })} />
-                  <Input type="datetime-local" value={form.echeance} onChange={(e) => setForm({ ...form, echeance: e.target.value })} />
+              <div className="flex flex-col gap-2.5 rounded-lg border border-gray-200 bg-white p-3.5">
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Modèle</label>
+                    <Input placeholder="Nom du modèle" value={form.modele} onChange={(e) => setForm({ ...form, modele: e.target.value })} className="w-full" />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Échéance</label>
+                    <Input type="datetime-local" value={form.echeance} onChange={(e) => setForm({ ...form, echeance: e.target.value })} className="w-full" />
+                  </div>
                 </div>
-                <textarea
-                  rows={2}
-                  placeholder="Instructions pour l'ouvrier…"
-                  value={form.instructions}
-                  onChange={(e) => setForm({ ...form, instructions: e.target.value })}
-                  className="rounded border border-gray-300 bg-white p-2.5 text-sm"
-                />
+                <div>
+                  <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Instructions pour l'ouvrier</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Instructions particulières…"
+                    value={form.instructions}
+                    onChange={(e) => setForm({ ...form, instructions: e.target.value })}
+                    className="w-full rounded border border-gray-300 bg-white p-2.5 text-sm"
+                  />
+                </div>
                 <ImagePicker
                   images={form.images}
                   onChange={(imgs) => setForm((f) => ({ ...f, images: imgs }))}
@@ -1169,14 +1237,22 @@ export default function PlanDuJour() {
                 />
               </div>
             )}
+              </div>
+            </div>
 
-            <div className="flex gap-2 pt-1">
-              <Btn type="submit" disabled={saveTask.isPending} className="flex-1">
-                {saveTask.isPending ? 'Enregistrement…' : form.id ? 'Enregistrer' : 'Ajouter au plan'}
+            {/* Barre d'actions en pied de formulaire */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-surface px-4 py-3">
+              <Btn type="button" variant="ghost" onClick={() => saveAsTemplate.mutate(form)} className="!min-h-[40px] bg-white text-xs">
+                ★ Enregistrer comme modèle
               </Btn>
-              <Btn type="button" variant="ghost" onClick={() => saveAsTemplate.mutate(form)} className="text-xs">
-                ★ Modèle
-              </Btn>
+              <div className="flex flex-1 justify-end gap-2 sm:flex-none">
+                <Btn type="button" variant="ghost" onClick={() => setShowForm(false)} className="!min-h-[40px] bg-white text-xs">
+                  Annuler
+                </Btn>
+                <Btn type="submit" disabled={saveTask.isPending} className="!min-h-[40px] px-5 text-xs">
+                  {saveTask.isPending ? 'Enregistrement…' : form.id ? '✔ Enregistrer' : '✔ Ajouter au plan'}
+                </Btn>
+              </div>
             </div>
           </form>
         </Card>
