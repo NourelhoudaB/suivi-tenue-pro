@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../lib/auth';
 import { computeCommandeDetailedProgress, computeCommandeProgress, useCommandeImages, type BranchStatus } from '../lib/planJour';
-import { DESTINATION_LABELS } from '../lib/constants';
+import { DESTINATION_LABELS, isRdOrExpress } from '../lib/constants';
 import { formatDate } from '../lib/format';
 import type { StatutLigne, TacheJour, TypeLigne } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs } from '../components/ImagePicker';
+import { useToast } from '../components/Toast';
 
 interface CommandeSuiviRow {
   id: string;
@@ -17,6 +19,8 @@ interface CommandeSuiviRow {
   notes: string | null;
   commercial_nom: string | null;
   chaine_production: string | null;
+  rd_express_travail_fait?: boolean;
+  rd_express_finition?: boolean;
   clients?: { nom: string } | null;
   commande_lignes?: {
     id: string;
@@ -54,6 +58,10 @@ export function CommandesStatusTable({
 }: {
   compact?: boolean;
 }) {
+  const { hasAnyRole } = useAuth();
+  const canValidateFinition = hasAnyRole(['admin', 'responsable', 'etiquetage', 'responsable_stock']);
+  const qc = useQueryClient();
+  const toast = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'en_cours' | 'livree'>('all');
 
@@ -62,12 +70,30 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modele_base_type, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, rd_express_travail_fait, rd_express_finition, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modele_base_type, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(120);
       if (error) throw error;
       return (data ?? []) as unknown as CommandeSuiviRow[];
     },
+  });
+
+  const updateRdExpress = useMutation({
+    mutationFn: async ({
+      commandeId,
+      patch,
+    }: {
+      commandeId: string;
+      patch: { rd_express_travail_fait?: boolean; rd_express_finition?: boolean };
+    }) => {
+      const { error } = await supabase.from('commandes').update(patch).eq('id', commandeId);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      toast('Suivi R&D / Chaîne Express mis à jour ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
   });
 
   const cmdIds = useMemo(() => commandes.map((c) => c.id), [commandes]);
@@ -257,9 +283,45 @@ export function CommandesStatusTable({
                       </div>
                     </td>
                     <td className="px-3 py-2.5 align-top">
-                      <span className="font-semibold text-ink">
-                        {cmd.chaine_production ? (DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production) : '—'}
-                      </span>
+                      <div className="flex flex-col gap-1.5">
+                        <span className="font-semibold text-ink">
+                          {cmd.chaine_production ? (DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production) : '—'}
+                        </span>
+                        {isRdOrExpress(cmd.chaine_production) && (
+                          <div className="flex flex-col gap-1 rounded border border-emerald-200 bg-emerald-50/50 p-1.5 text-[11px]">
+                            <label className="flex items-center gap-1.5 font-medium text-ink">
+                              <input
+                                type="checkbox"
+                                disabled={!canValidateFinition || updateRdExpress.isPending}
+                                checked={Boolean(cmd.rd_express_travail_fait)}
+                                onChange={(e) =>
+                                  updateRdExpress.mutate({
+                                    commandeId: cmd.id,
+                                    patch: { rd_express_travail_fait: e.target.checked },
+                                  })
+                                }
+                                className="h-3.5 w-3.5 accent-emerald-600"
+                              />
+                              <span>Travail terminé</span>
+                            </label>
+                            <label className="flex items-center gap-1.5 font-medium text-ink">
+                              <input
+                                type="checkbox"
+                                disabled={!canValidateFinition || updateRdExpress.isPending}
+                                checked={Boolean(cmd.rd_express_finition)}
+                                onChange={(e) =>
+                                  updateRdExpress.mutate({
+                                    commandeId: cmd.id,
+                                    patch: { rd_express_finition: e.target.checked },
+                                  })
+                                }
+                                className="h-3.5 w-3.5 accent-emerald-600"
+                              />
+                              <span>Descendue à la finition</span>
+                            </label>
+                          </div>
+                        )}
+                      </div>
                     </td>
                     {!compact && (
                       <td className="px-3 py-2.5 align-top text-[11px] text-gray-600">

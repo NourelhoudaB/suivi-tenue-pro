@@ -53,6 +53,8 @@ export interface Commande {
   date_livraison: string | null; statut: Statut; notes: string | null;
   commercial_nom?: string | null;
   chaine_production?: string | null;
+  rd_express_travail_fait?: boolean;
+  rd_express_finition?: boolean;
   clients?: Client; commande_lignes?: Ligne[];
 }
 

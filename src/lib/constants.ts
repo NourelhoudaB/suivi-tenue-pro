@@ -152,6 +152,10 @@ export const DESTINATION_LABELS: Record<string, string> = Object.fromEntries(
   DESTINATIONS_ETIQUETAGE.map((d) => [d.v, d.label]),
 );
 
+export function isRdOrExpress(chaine?: string | null): boolean {
+  return chaine === 'rd' || chaine === 'chaine_express';
+}
+
 export const MODELE_BASE_TYPES = [
   { v: 'existant', label: 'Basé sur un produit existant' },
   { v: 'nouvelle_base', label: 'Nouvelle base non ordinaire' },

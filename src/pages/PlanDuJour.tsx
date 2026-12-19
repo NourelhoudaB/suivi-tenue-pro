@@ -8,7 +8,7 @@ import {
   useCommandeImages, useTacheModeles, useTachesJour,
 } from '../lib/planJour';
 import {
-  DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE, EMPLACEMENTS_PERSO, OPERATEURS_ETIQUETAGE, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
+  DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE, EMPLACEMENTS_PERSO, isRdOrExpress, OPERATEURS_ETIQUETAGE, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
   STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_FORM_OPTIONS, TYPE_TRAVAIL_LABELS, TYPES_MARQUAGE,
 } from '../lib/constants';
 import { ReservationsStockPanel } from './ReservationsStock';
@@ -362,6 +362,35 @@ export default function PlanDuJour() {
     }
     return counts;
   }, [tasks]);
+
+  const toggleRdExpressCheck = useMutation({
+    mutationFn: async ({
+      task,
+      field,
+      checked,
+    }: {
+      task: TacheJour;
+      field: 'rd_express_travail_fait' | 'rd_express_finition';
+      checked: boolean;
+    }) => {
+      const prevExtras = task.tache_details?.extras ?? {};
+      const nextExtras = { ...prevExtras, [field]: checked ? '1' : '' };
+      const { error } = await supabase
+        .from('tache_details')
+        .update({ extras: nextExtras })
+        .eq('tache_id', task.id);
+      if (error) throw new Error(error.message);
+      if (task.commande_id) {
+        await supabase.from('commandes').update({ [field]: checked }).eq('id', task.commande_id);
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      toast('Suivi R&D / Chaîne Express mis à jour ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
 
   const dispatchTask = useMutation({
     mutationFn: async ({ taskId, assigneeId }: { taskId: string; assigneeId: string | null }) => {
@@ -1426,6 +1455,45 @@ export default function PlanDuJour() {
                             → {DESTINATION_LABELS[ex.etiquetage_destination] ?? ex.etiquetage_destination.replace('_', ' ')}{ex.etiquetage_cest_bon_qte ? ` (${ex.etiquetage_cest_bon_qte})` : ''}
                           </span>
                         )}
+                      </div>
+                    )}
+                    {isRdOrExpress(ex.etiquetage_destination) && (
+                      <div className="flex flex-wrap items-center gap-4 rounded border border-emerald-300 bg-emerald-50/70 px-3 py-2 text-xs">
+                        <span className="font-bold text-emerald-900">
+                          ✔ Validation {DESTINATION_LABELS[ex.etiquetage_destination] ?? ex.etiquetage_destination} :
+                        </span>
+                        <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-ink">
+                          <input
+                            type="checkbox"
+                            disabled={toggleRdExpressCheck.isPending}
+                            checked={ex.rd_express_travail_fait === '1'}
+                            onChange={(e) =>
+                              toggleRdExpressCheck.mutate({
+                                task: t,
+                                field: 'rd_express_travail_fait',
+                                checked: e.target.checked,
+                              })
+                            }
+                            className="h-4 w-4 accent-emerald-600"
+                          />
+                          Travail terminé
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-ink">
+                          <input
+                            type="checkbox"
+                            disabled={toggleRdExpressCheck.isPending}
+                            checked={ex.rd_express_finition === '1'}
+                            onChange={(e) =>
+                              toggleRdExpressCheck.mutate({
+                                task: t,
+                                field: 'rd_express_finition',
+                                checked: e.target.checked,
+                              })
+                            }
+                            className="h-4 w-4 accent-emerald-600"
+                          />
+                          Pièce descendue à la finition
+                        </label>
                       </div>
                     )}
                     {(ex.fichier_plt_url || ex.fichier_trace_url) && (
