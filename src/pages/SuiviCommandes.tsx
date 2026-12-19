@@ -161,163 +161,154 @@ export function CommandesStatusTable({
       {!rows.length ? (
         <Empty text="Aucune commande à afficher." />
       ) : (
-        <div className="overflow-x-auto rounded border border-gray-200 bg-white">
-          <table className="w-full min-w-[640px] text-left text-xs">
-            <thead className="border-b border-gray-200 bg-surface text-[11px] uppercase tracking-wider text-gray-600">
-              <tr>
-                <th className="px-3 py-2">Commande / Client</th>
-                <th className="px-3 py-2">Étape actuelle</th>
-                <th className="px-3 py-2">Personnalisation</th>
-                <th className="px-3 py-2">Chaîne prod.</th>
-                {!compact && <th className="px-3 py-2">Livraison</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {rows.map(({ cmd, progress, detailed, totalPcs, expPcs }) => {
-                const cmdImgs = imagesByCmd?.[cmd.id] ?? [];
-                const typeBadge =
-                  detailed.typeCommande === 'mixte'
-                    ? { label: 'Mixte', cls: 'bg-purple-100 text-purple-900' }
-                    : detailed.typeCommande === 'standard'
-                      ? { label: 'Standard', cls: 'bg-blue-100 text-blue-900' }
-                      : { label: 'Personnalisée', cls: 'bg-amber-100 text-amber-900' };
-                return (
-                  <tr key={cmd.id} className={`hover:bg-surface/40 ${detailed.bloqueesCount > 0 ? 'bg-red-50/20' : ''}`}>
-                    <td className="px-3 py-2.5 align-top">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-ink">{cmd.clients?.nom || '—'}</span>
-                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${typeBadge.cls}`}>
-                          {typeBadge.label}
+        <div className="flex flex-col gap-3">
+          {rows.map(({ cmd, progress, detailed, totalPcs, expPcs }) => {
+            const cmdImgs = imagesByCmd?.[cmd.id] ?? [];
+            const typeBadge =
+              detailed.typeCommande === 'mixte'
+                ? { label: 'Mixte', cls: 'bg-purple-100 text-purple-900' }
+                : detailed.typeCommande === 'standard'
+                  ? { label: 'Standard', cls: 'bg-blue-100 text-blue-900' }
+                  : { label: 'Personnalisée', cls: 'bg-amber-100 text-amber-900' };
+
+            const rdExpress = isRdOrExpress(cmd.chaine_production);
+            const rawLines = cmd.commande_lignes ?? [];
+            const rdTotal = rawLines.reduce((s, l) => s + l.quantite, 0);
+            const rdFait = rawLines.reduce((s, l) => s + Number(l.rd_express_qte_faite ?? 0), 0);
+            const rdFin = rawLines.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
+            const rdAllFin = rdTotal > 0 ? rdFin >= rdTotal : Boolean(cmd.rd_express_finition);
+            const rdPartFin = !rdAllFin && rdFin > 0;
+
+            return (
+              <div
+                key={cmd.id}
+                className={`overflow-hidden rounded-lg border bg-white shadow-sm ${
+                  detailed.bloqueesCount > 0
+                    ? 'border-brand/50 border-l-4 border-l-brand'
+                    : progress.livree
+                      ? 'border-gray-200 border-l-4 border-l-green-600'
+                      : 'border-gray-200 border-l-4 border-l-ink'
+                }`}
+              >
+                {/* En-tête : Client, type, référence, statut global & livraison */}
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 bg-surface/50 px-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-serif text-base font-bold text-ink">{cmd.clients?.nom || '—'}</span>
+                      <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${typeBadge.cls}`}>
+                        {typeBadge.label}
+                      </span>
+                      {cmd.chaine_production && (
+                        <span className="rounded bg-ink px-2 py-0.5 text-[10px] font-bold text-white">
+                          {DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production}
                         </span>
-                      </div>
-                      <div className="text-[11px] text-gray-500">
-                        {cmd.reference} · {totalPcs} pcs{expPcs > 0 ? ` (${expPcs} liv.)` : ''}
-                      </div>
-                      {cmdImgs.length > 0 && (
-                        <div className="mt-1.5">
-                          <ImageThumbs
-                            images={cmdImgs.map((im) => ({
-                              source: im.source,
-                              url: im.url,
-                              titre: im.titre,
-                              produit_url: im.produit_url,
-                            }))}
-                          />
-                        </div>
                       )}
-                    </td>
-                    <td className="px-3 py-2.5 align-top">
-                      <div className="flex flex-col gap-1.5">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <span
-                            className={`inline-block rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                              progress.livree
-                                ? 'border-green-500 bg-green-100 text-green-800'
-                                : detailed.bloqueesCount > 0
-                                  ? 'border-brand bg-red-50 text-brand'
-                                  : 'border-blue-300 bg-blue-50 text-blue-900'
-                            }`}
-                          >
-                            {detailed.resume}
-                          </span>
-                        </div>
-                        {detailed.lignes.length > 0 && (
-                          <div className="flex flex-col gap-1">
-                            {detailed.lignes.map((ln) => (
-                              <div
-                                key={ln.id}
-                                className={`flex flex-wrap items-center justify-between gap-1 rounded border px-2 py-1 text-[11px] ${
-                                  ln.bloquee
-                                    ? 'border-brand bg-red-50 font-semibold text-brand'
-                                    : ln.livree || ln.pret
-                                      ? 'border-green-200 bg-green-50/50 text-ink'
-                                      : 'border-gray-200 bg-surface/50 text-ink'
-                                }`}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-gray-500">
+                      <span className="font-mono text-[11px] font-medium text-gray-700">{cmd.reference}</span>
+                      <span>· {totalPcs} pcs{expPcs > 0 ? ` (${expPcs} liv.)` : ''}</span>
+                      {!compact && cmd.date_livraison && (
+                        <span>· Livraison : <strong className="text-ink">{formatDate(cmd.date_livraison)}</strong></span>
+                      )}
+                    </div>
+                  </div>
+
+                  <span
+                    className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                      progress.livree
+                        ? 'border-green-500 bg-green-100 text-green-800'
+                        : detailed.bloqueesCount > 0
+                          ? 'border-brand bg-red-50 text-brand'
+                          : 'border-blue-300 bg-blue-50 text-blue-900'
+                    }`}
+                  >
+                    {detailed.resume}
+                  </span>
+                </div>
+
+                {/* Corps : Infos Chaîne / Perso / Photos + Liste des articles */}
+                <div className="flex flex-col gap-3 px-4 py-3">
+                  {/* Bandeau métadonnées compact (Chaîne R&D/Express + Personnalisation + Photos) */}
+                  {(rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent' || cmdImgs.length > 0) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {rdExpress && (
+                          <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/60 px-2.5 py-1 text-[11px]">
+                            <span className="font-semibold text-emerald-950">
+                              Fait : <strong>{rdFait}/{rdTotal}</strong>
+                            </span>
+                            <span className="text-gray-300">·</span>
+                            <span
+                              className={`font-semibold ${
+                                rdAllFin ? 'text-green-700' : rdPartFin ? 'text-blue-800' : 'text-gray-700'
+                              }`}
+                            >
+                              Finition : <strong>{rdFin}/{rdTotal}</strong>
+                            </span>
+                            {canManageRdExpress && (
+                              <Link
+                                to="/etape/rd-express"
+                                className="ml-1 rounded bg-white px-2 py-0.5 text-[11px] font-bold text-brand shadow-sm ring-1 ring-gray-200 hover:bg-brand hover:text-white"
                               >
-                                <span className="truncate">
-                                  {ln.bloquee ? '⚠ ' : ''}
-                                  <strong>{ln.quantite}×</strong> {ln.article} ({ln.taille}{ln.couleur ? ` · ${ln.couleur}` : ''})
-                                </span>
-                                <span className="shrink-0 font-semibold">
-                                  {ln.etape}
-                                </span>
-                              </div>
-                            ))}
+                                Gérer →
+                              </Link>
+                            )}
                           </div>
                         )}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5 align-top">
-                      <div className="flex flex-wrap gap-1">
+
                         {progress.broderieStatut !== 'absent' && (
-                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${BRANCH_CLASSES[progress.broderieStatut]}`}>
+                          <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${BRANCH_CLASSES[progress.broderieStatut]}`}>
                             Broderie : {BRANCH_LABELS[progress.broderieStatut]}
                           </span>
                         )}
                         {progress.dtfStatut !== 'absent' && (
-                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${BRANCH_CLASSES[progress.dtfStatut]}`}>
+                          <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${BRANCH_CLASSES[progress.dtfStatut]}`}>
                             DTF : {BRANCH_LABELS[progress.dtfStatut]}
                           </span>
                         )}
-                        {progress.broderieStatut === 'absent' && progress.dtfStatut === 'absent' && (
-                          <span className="text-[11px] text-gray-400">Sans perso.</span>
-                        )}
                       </div>
-                    </td>
-                    <td className="px-3 py-2.5 align-top whitespace-nowrap">
-                      <div className="flex flex-col gap-1.5">
-                        <span className="inline-flex w-fit items-center rounded bg-surface px-2 py-0.5 font-semibold text-ink">
-                          {cmd.chaine_production ? (DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production) : '—'}
-                        </span>
-                        {isRdOrExpress(cmd.chaine_production) && (() => {
-                          const lns = cmd.commande_lignes ?? [];
-                          const tot = lns.reduce((s, l) => s + l.quantite, 0);
-                          const faitPcs = lns.reduce((s, l) => s + Number(l.rd_express_qte_faite ?? 0), 0);
-                          const finPcs = lns.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
-                          const allFin = tot > 0 ? finPcs >= tot : Boolean(cmd.rd_express_finition);
-                          const partFin = !allFin && finPcs > 0;
-                          return (
-                            <div className="flex flex-col gap-1 text-[11px]">
-                              <span
-                                className={`inline-flex w-fit items-center rounded px-2 py-0.5 font-semibold ${
-                                  allFin
-                                    ? 'bg-green-100 text-green-800'
-                                    : partFin
-                                      ? 'bg-blue-100 text-blue-900'
-                                      : faitPcs > 0
-                                        ? 'bg-amber-100 text-amber-900'
-                                        : 'bg-gray-100 text-gray-600'
-                                }`}
-                              >
-                                {allFin
-                                  ? `✔ Finition ${finPcs}/${tot}`
-                                  : partFin
-                                    ? `Partiel ${finPcs}/${tot} fin.`
-                                    : `Fait ${faitPcs}/${tot} · Fin. ${finPcs}/${tot}`}
-                              </span>
-                              {canManageRdExpress && (
-                                <Link
-                                  to="/etape/rd-express"
-                                  className="text-[11px] font-semibold text-brand hover:underline"
-                                >
-                                  Gérer →
-                                </Link>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    </td>
-                    {!compact && (
-                      <td className="whitespace-nowrap px-3 py-2.5 align-top text-[11px] text-gray-600">
-                        {cmd.date_livraison ? formatDate(cmd.date_livraison) : '—'}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+
+                      {cmdImgs.length > 0 && (
+                        <ImageThumbs
+                          images={cmdImgs.map((im) => ({
+                            source: im.source,
+                            url: im.url,
+                            titre: im.titre,
+                            produit_url: im.produit_url,
+                          }))}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {/* Liste des articles / lignes */}
+                  {detailed.lignes.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      {detailed.lignes.map((ln) => (
+                        <div
+                          key={ln.id}
+                          className={`flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-xs ${
+                            ln.bloquee
+                              ? 'border-brand bg-red-50 font-semibold text-brand'
+                              : ln.livree || ln.pret
+                                ? 'border-green-200 bg-green-50/40 text-ink'
+                                : 'border-gray-200 bg-surface/50 text-ink'
+                          }`}
+                        >
+                          <span className="min-w-0 truncate">
+                            {ln.bloquee ? '⚠ ' : ''}
+                            <strong>{ln.quantite}×</strong> {ln.article}
+                            <span className="text-gray-500"> · T. {ln.taille}{ln.couleur ? ` · ${ln.couleur}` : ''}</span>
+                          </span>
+                          <span className="shrink-0 font-semibold">{ln.etape}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
