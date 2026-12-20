@@ -668,25 +668,35 @@ export function ReservationsStockPanel({
   });
 
   const sendSupplierAlert = useMutation({
-    mutationFn: async () => {
-      if (!supArticle.trim()) throw new Error("Indiquez l'article (ex: PML) à commander chez le fournisseur");
-      const qty = supQte.trim() ? Math.max(1, parseInt(supQte, 10) || 0) : null;
+    mutationFn: async (override?: { article: string; qte?: number | null; cmdRef?: string | null; note?: string }) => {
+      const art = (override?.article ?? supArticle).trim();
+      if (!art) throw new Error("Indiquez l'article (ex: PML) à commander chez le fournisseur");
+      const qty =
+        override !== undefined
+          ? override.qte ?? null
+          : supQte.trim()
+            ? Math.max(1, parseInt(supQte, 10) || 0)
+            : null;
+      const cmdRef = (override?.cmdRef ?? supCmdRef).trim() || null;
+      const note = (override?.note ?? supNote).trim();
       const { error } = await supabase.rpc('envoyer_alerte_fournisseur', {
-        p_article: supArticle.trim(),
+        p_article: art,
         p_quantite: qty,
-        p_commande_ref: supCmdRef.trim() || null,
-        p_note: supNote.trim(),
+        p_commande_ref: cmdRef,
+        p_note: note,
       });
       if (error) throw new Error(error.message);
     },
-    onSuccess: () => {
+    onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ['notifications'] });
       toast('Alerte appel fournisseur envoyée à Ordo & Manager ✔', 'ok');
-      setSupArticle('');
-      setSupQte('');
-      setSupCmdRef('');
-      setSupNote('');
-      setShowSupplierAlert(false);
+      if (!vars) {
+        setSupArticle('');
+        setSupQte('');
+        setSupCmdRef('');
+        setSupNote('');
+        setShowSupplierAlert(false);
+      }
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -699,72 +709,254 @@ export function ReservationsStockPanel({
     setShowSupplierAlert(true);
   }
 
+  // Détection automatique des articles en manque / rupture (par article · couleur · taille)
+  const missingArticles = useMemo(() => {
+    interface MissingEntry {
+      key: string;
+      article: string;
+      couleur: string;
+      taille: string;
+      qteDemandee: number;
+      stockDispo: number;
+      qteManquante: number;
+      sources: Set<string>;
+      commandes: Set<string>;
+    }
+    const map = new Map<string, MissingEntry>();
+    const norm = (s: string) => s.trim().toLowerCase();
+
+    const addMissing = (
+      article: string,
+      couleur: string,
+      taille: string,
+      demandee: number,
+      dispo: number,
+      manquante: number,
+      source: string,
+      cmdLabel?: string,
+    ) => {
+      if (manquante <= 0) return;
+      const k = `${norm(article)}|${norm(couleur)}|${norm(taille)}`;
+      const cur = map.get(k);
+      if (cur) {
+        cur.qteDemandee += demandee;
+        cur.stockDispo = dispo;
+        cur.qteManquante += manquante;
+        cur.sources.add(source);
+        if (cmdLabel) cur.commandes.add(cmdLabel);
+      } else {
+        map.set(k, {
+          key: k,
+          article: article.trim(),
+          couleur: couleur.trim(),
+          taille: taille.trim(),
+          qteDemandee: demandee,
+          stockDispo: dispo,
+          qteManquante: manquante,
+          sources: new Set([source]),
+          commandes: new Set(cmdLabel ? [cmdLabel] : []),
+        });
+      }
+    };
+
+    // 1. Lignes de commandes actives en rupture confirmée ou avec stock fini insuffisant
+    for (const ln of activeLignes) {
+      if (ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.statut_ligne === 'livre') continue;
+      const artNom = ln.modeles?.nom ?? 'Article';
+      const pf = findPfForLine(ln);
+      const dispo = pf?.quantite_dispo ?? 0;
+      const cmdLabel = ln.commandes?.reference
+        ? `${ln.commandes.reference}${ln.commandes.clients?.nom ? ` (${ln.commandes.clients.nom})` : ''}`
+        : undefined;
+
+      if (ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours' || ln.qte_manquante > 0) {
+        const manq = ln.qte_manquante > 0 ? ln.qte_manquante : ln.quantite;
+        addMissing(artNom, ln.couleur, ln.taille, ln.quantite, dispo, manq, 'Rupture commande', cmdLabel);
+      } else if (ln.type_ligne === 'standard' && dispo < ln.quantite) {
+        addMissing(artNom, ln.couleur, ln.taille, ln.quantite, dispo, ln.quantite - dispo, 'Stock insuffisant', cmdLabel);
+      }
+    }
+
+    // 2. Réservations produit existant marquées en rupture
+    for (const r of reservations) {
+      if (r.confirmation_stock !== 'rupture') continue;
+      const pf = r.produit_fini_id ? produitsFinis.find((p) => p.id === r.produit_fini_id) : undefined;
+      const cmdLabel = r.commandes?.reference
+        ? `${r.commandes.reference}${r.commandes.clients?.nom ? ` (${r.commandes.clients.nom})` : ''}`
+        : undefined;
+      addMissing(r.article, r.couleur, r.taille, r.quantite, pf?.quantite_dispo ?? 0, r.quantite, 'Réservation en rupture', cmdLabel);
+    }
+
+    // 3. Produits finis en stock sous le seuil d'alerte (si non déjà couverts)
+    for (const p of produitsFinis) {
+      if (p.quantite_dispo > p.seuil_alerte) continue;
+      const k = `${norm(p.article)}|${norm(p.couleur)}|${norm(p.taille)}`;
+      if (map.has(k)) continue;
+      const manq = Math.max(1, p.seuil_alerte - p.quantite_dispo);
+      addMissing(p.article, p.couleur, p.taille, p.seuil_alerte, p.quantite_dispo, manq, 'Stock bas (seuil)');
+    }
+
+    return [...map.values()].sort((a, b) => b.qteManquante - a.qteManquante);
+  }, [activeLignes, reservations, produitsFinis]);
+
+  const totalMissingPcs = useMemo(
+    () => missingArticles.reduce((s, m) => s + m.qteManquante, 0),
+    [missingArticles],
+  );
+
   return (
     <div className="flex flex-col gap-3.5">
-      {/* Alerte fournisseur / achat (Responsable Stock -> Ordo & Manager) */}
+      {/* Détection automatique des articles en manque / rupture -> Alerte Fournisseur vers Ordo & Manager */}
       {canConfirmStock && (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50/70 px-3 py-2">
-            <div className="text-xs text-amber-950">
-              <strong>📞 Besoin d&apos;achat fournisseur (ex: PML) ?</strong> Alertez Ordo &amp; Manager pour appeler le fournisseur (sinon envoi en production).
+        <Card className="overflow-hidden border border-red-200 p-0 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-200 bg-red-50/80 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-serif text-sm font-bold text-ink">
+                🚨 Articles en état de manque détectés
+              </span>
+              {missingArticles.length > 0 ? (
+                <span className="rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-bold text-white">
+                  {missingArticles.length} article{missingArticles.length > 1 ? 's' : ''} · {totalMissingPcs} pcs manquantes
+                </span>
+              ) : (
+                <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-bold text-green-800">
+                  ✔ Aucun manque détecté
+                </span>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => setShowSupplierAlert((v) => !v)}
-              className="min-h-[34px] shrink-0 rounded bg-brand px-3 text-xs font-bold text-white hover:opacity-90"
-            >
-              {showSupplierAlert ? 'Fermer' : '📞 Alerter Ordo & Manager'}
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {missingArticles.length > 0 && (
+                <button
+                  type="button"
+                  disabled={sendSupplierAlert.isPending}
+                  onClick={() => {
+                    const summary = missingArticles
+                      .map(
+                        (m) =>
+                          `${m.article}${m.couleur ? ` ${m.couleur}` : ''}${m.taille ? ` T.${m.taille}` : ''} : manque ${m.qteManquante} pcs (stock ${m.stockDispo})`,
+                      )
+                      .join(' | ');
+                    sendSupplierAlert.mutate({
+                      article: `${missingArticles.length} article(s) en manque`,
+                      qte: totalMissingPcs,
+                      cmdRef: null,
+                      note: `Appeler fournisseur pour achat — ${summary}`,
+                    });
+                  }}
+                  className="min-h-[34px] rounded bg-brand px-3 text-xs font-bold text-white hover:opacity-90 disabled:opacity-40"
+                >
+                  📞 Tout alerter Ordo &amp; Manager ({totalMissingPcs} pcs)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowSupplierAlert((v) => !v)}
+                className="min-h-[34px] rounded border border-gray-300 bg-white px-2.5 text-xs font-semibold text-ink hover:border-brand hover:text-brand"
+              >
+                {showSupplierAlert ? 'Fermer' : '+ Autre article (ex: PML)'}
+              </button>
+            </div>
           </div>
+
+          {missingArticles.length > 0 && (
+            <div className="divide-y divide-gray-100 bg-white">
+              {missingArticles.map((m) => {
+                const fullLabel = `${m.article}${m.couleur ? ` · ${m.couleur}` : ''}${m.taille ? ` · T.${m.taille}` : ''}`;
+                const cmdsList = [...m.commandes];
+                return (
+                  <div key={m.key} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold capitalize text-ink">{m.article}</span>
+                        {m.couleur && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-700">🎨 {m.couleur}</span>}
+                        {m.taille && <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-bold text-ink">T. {m.taille}</span>}
+                        {[...m.sources].map((src) => (
+                          <span key={src} className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                            {src}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-gray-600">
+                        <span>Demandé : <strong className="text-ink">{m.qteDemandee}</strong></span>
+                        <span>Stock dispo : <strong className={m.stockDispo > 0 ? 'text-blue-800' : 'text-brand'}>{m.stockDispo}</strong></span>
+                        <span className="rounded bg-red-50 px-1.5 py-0.5 font-bold text-brand">
+                          Manque : {m.qteManquante} pcs
+                        </span>
+                        {cmdsList.length > 0 && (
+                          <span className="text-gray-500">Cmd : {cmdsList.join(', ')}</span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={sendSupplierAlert.isPending}
+                      onClick={() =>
+                        sendSupplierAlert.mutate({
+                          article: fullLabel,
+                          qte: m.qteManquante,
+                          cmdRef: cmdsList.join(', ') || null,
+                          note: `Appeler fournisseur (stock dispo : ${m.stockDispo}, manque ${m.qteManquante} pcs)`,
+                        })
+                      }
+                      className="min-h-[32px] shrink-0 rounded border border-brand bg-red-50 px-2.5 text-[11px] font-bold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
+                    >
+                      📞 Alerter ({m.qteManquante} pcs)
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {showSupplierAlert && (
-            <Card className="flex flex-col gap-2.5 border-2 border-amber-400 bg-amber-50/30 p-3.5">
-              <div className="font-serif text-sm font-bold text-ink">
-                📞 Envoyer une alerte Appel Fournisseur / Achat (Ordo &amp; Manager)
+            <div className="flex flex-col gap-2.5 border-t border-amber-200 bg-amber-50/40 p-3.5">
+              <div className="text-xs font-bold text-ink">
+                📞 Saisie manuelle — Alerte Appel Fournisseur / Achat (Ordo &amp; Manager)
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
                 <Input
                   placeholder="Article à acheter * (ex: PML, Polo…)"
                   value={supArticle}
                   onChange={(e) => setSupArticle(e.target.value)}
-                  className="!min-h-[40px] text-xs"
+                  className="!min-h-[38px] text-xs"
                 />
                 <Input
                   type="number"
                   min={1}
-                  placeholder="Quantité (optionnel)"
+                  placeholder="Quantité manquante"
                   value={supQte}
                   onChange={(e) => setSupQte(e.target.value)}
-                  className="!min-h-[40px] text-xs"
+                  className="!min-h-[38px] text-xs"
                 />
                 <Input
                   placeholder="Réf. commande (optionnel)"
                   value={supCmdRef}
                   onChange={(e) => setSupCmdRef(e.target.value)}
-                  className="!min-h-[40px] text-xs"
+                  className="!min-h-[38px] text-xs"
                 />
               </div>
               <Input
                 placeholder="Note (ex: Appeler fournisseur — si pas de réponse, envoyer en production)"
                 value={supNote}
                 onChange={(e) => setSupNote(e.target.value)}
-                className="!min-h-[40px] w-full text-xs"
+                className="!min-h-[38px] w-full text-xs"
               />
               <div className="flex justify-end gap-2">
-                <Btn type="button" variant="ghost" onClick={() => setShowSupplierAlert(false)} className="!min-h-[36px] text-xs">
+                <Btn type="button" variant="ghost" onClick={() => setShowSupplierAlert(false)} className="!min-h-[34px] text-xs">
                   Annuler
                 </Btn>
                 <Btn
                   type="button"
                   disabled={sendSupplierAlert.isPending || !supArticle.trim()}
-                  onClick={() => sendSupplierAlert.mutate()}
-                  className="!min-h-[36px] text-xs"
+                  onClick={() => sendSupplierAlert.mutate(undefined)}
+                  className="!min-h-[34px] text-xs"
                 >
-                  {sendSupplierAlert.isPending ? 'Envoi…' : '📞 Envoyer l’alerte à Ordo & Manager'}
+                  {sendSupplierAlert.isPending ? 'Envoi…' : '📞 Envoyer l’alerte'}
                 </Btn>
               </div>
-            </Card>
+            </div>
           )}
-        </div>
+        </Card>
       )}
 
       {/* Vérification stock par commande et par article (Responsable Stock & Manager) */}
