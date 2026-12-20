@@ -29,7 +29,7 @@ export const NAV: Record<AppRole, NavItem[]> = {
 
 /** Accès aux routes (en plus de la RLS côté base) */
 export const ROUTE_ROLES: Record<string, AppRole[]> = {
-  import: ['responsable', 'ordo', 'commercial'],
+  import: ['commercial'],
   aExpedier: ['responsable', 'ordo', 'commercial', 'responsable_stock'],
   besoin: ['responsable', 'ordo', 'responsable_stock', 'traceur'],
   matieres: ['responsable', 'ordo', 'responsable_stock'],
@@ -42,7 +42,7 @@ export const ROUTE_ROLES: Record<string, AppRole[]> = {
   bilan: ['admin', 'responsable', 'ordo'],
   workflow: ['ordo', 'responsable'],
   reclamations: ['responsable', 'ordo', 'etiquetage', 'responsable_stock'],
-  nouvelleCommande: ['responsable', 'ordo', 'commercial'],
+  nouvelleCommande: ['commercial'],
   suiviCommandes: ['admin', 'responsable', 'ordo', 'commercial', 'responsable_stock', 'responsable_rd_express'],
   reservations: ['responsable', 'ordo', 'responsable_stock'],
   impression: ['responsable', 'ordo', 'responsable_impression'],
