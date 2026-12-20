@@ -712,8 +712,8 @@ export default function Traceur() {
   );
   const { data: imagesByCmd } = useCommandeImages(traceCmdIds);
 
-  // Associer les images par (commande_id + modele) depuis TOUTES les tâches de ces commandes (pas seulement aujourd'hui)
-  const { data: articleImgsByKey = new Map<string, TaskImage[]>() } = useQuery({
+  // Associer les images par (commande_id + modele) depuis TOUTES les tâches de ces commandes (objet plain JSON-safe pour le cache React Query)
+  const { data: articleImgsByKey = {} } = useQuery({
     queryKey: ['traceur_article_images', traceCmdIds.join(',')],
     enabled: traceCmdIds.length > 0,
     queryFn: async () => {
@@ -721,11 +721,11 @@ export default function Traceur() {
         .from('taches_jour')
         .select('commande_id, modele, task_images(*)')
         .in('commande_id', traceCmdIds);
-      const map = new Map<string, TaskImage[]>();
+      const map: Record<string, TaskImage[]> = {};
       for (const t of (data ?? []) as unknown as { commande_id: string | null; modele: string; task_images?: TaskImage[] }[]) {
         if (!t.commande_id || !t.modele || !t.task_images?.length) continue;
         const k = `${t.commande_id}|${t.modele.trim().toLowerCase()}`;
-        if (!map.has(k)) map.set(k, t.task_images);
+        if (!map[k]) map[k] = t.task_images;
       }
       return map;
     },
@@ -851,7 +851,7 @@ export default function Traceur() {
       ) : (
         traceurTasks.map((t) => {
           const artKey = t.commande_id && t.modele ? `${t.commande_id}|${t.modele.trim().toLowerCase()}` : '';
-          const matchedArtImgs = artKey ? articleImgsByKey.get(artKey) : undefined;
+          const matchedArtImgs = artKey ? articleImgsByKey[artKey] : undefined;
           // Ne jamais mélanger toutes les images de la commande si plusieurs articles existent :
           // utiliser les images de l'article correspondant, ou imagesByCmd seulement si la commande n'a qu'1 image
           const cmdAll = t.commande_id ? imagesByCmd?.[t.commande_id] : undefined;
