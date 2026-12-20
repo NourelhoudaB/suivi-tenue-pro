@@ -1312,14 +1312,14 @@ export default function PlanDuJour() {
               </div>
             )}
 
-            {/* Modèle, instructions & photo (repliable) */}
+            {/* Modèle, échéance & instructions (repliable) */}
             <button
               type="button" onClick={() => setShowExtra((v) => !v)}
               className="flex min-h-[42px] items-center justify-between rounded-lg border border-gray-200 bg-surface px-3.5 text-xs font-bold text-ink hover:border-brand"
             >
               <span className="flex items-center gap-2">
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gray-500 text-[10px] font-bold text-white">5</span>
-                <span>{showExtra ? '▾' : '▸'} Modèle, échéance, instructions & photo {form.images.length ? `(${form.images.length})` : ''}</span>
+                <span>{showExtra ? '▾' : '▸'} Modèle, échéance & instructions</span>
               </span>
               <span className="font-normal text-gray-500">optionnel</span>
             </button>
