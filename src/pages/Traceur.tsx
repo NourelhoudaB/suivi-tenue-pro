@@ -707,21 +707,29 @@ export default function Traceur() {
   );
 
   const traceCmdIds = useMemo(
-    () => traceurTasks.map((t) => t.commande_id).filter(Boolean) as string[],
+    () => [...new Set(traceurTasks.map((t) => t.commande_id).filter(Boolean) as string[])],
     [traceurTasks],
   );
   const { data: imagesByCmd } = useCommandeImages(traceCmdIds);
 
-  // Associer les images par (commande_id + modele) depuis les tâches existantes (ex: Modéliste) pour ne pas mélanger les articles
-  const articleImgsByKey = useMemo(() => {
-    const map = new Map<string, TaskImage[]>();
-    for (const t of tasks) {
-      if (!t.commande_id || !t.modele || !t.task_images?.length) continue;
-      const k = `${t.commande_id}|${t.modele.trim().toLowerCase()}`;
-      if (!map.has(k)) map.set(k, t.task_images);
-    }
-    return map;
-  }, [tasks]);
+  // Associer les images par (commande_id + modele) depuis TOUTES les tâches de ces commandes (pas seulement aujourd'hui)
+  const { data: articleImgsByKey = new Map<string, TaskImage[]>() } = useQuery({
+    queryKey: ['traceur_article_images', traceCmdIds.join(',')],
+    enabled: traceCmdIds.length > 0,
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('taches_jour')
+        .select('commande_id, modele, task_images(*)')
+        .in('commande_id', traceCmdIds);
+      const map = new Map<string, TaskImage[]>();
+      for (const t of (data ?? []) as unknown as { commande_id: string | null; modele: string; task_images?: TaskImage[] }[]) {
+        if (!t.commande_id || !t.modele || !t.task_images?.length) continue;
+        const k = `${t.commande_id}|${t.modele.trim().toLowerCase()}`;
+        if (!map.has(k)) map.set(k, t.task_images);
+      }
+      return map;
+    },
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -843,9 +851,11 @@ export default function Traceur() {
       ) : (
         traceurTasks.map((t) => {
           const artKey = t.commande_id && t.modele ? `${t.commande_id}|${t.modele.trim().toLowerCase()}` : '';
-          const fallbackImgs =
-            (artKey && articleImgsByKey.get(artKey)) ||
-            (t.commande_id ? imagesByCmd?.[t.commande_id] : undefined);
+          const matchedArtImgs = artKey ? articleImgsByKey.get(artKey) : undefined;
+          // Ne jamais mélanger toutes les images de la commande si plusieurs articles existent :
+          // utiliser les images de l'article correspondant, ou imagesByCmd seulement si la commande n'a qu'1 image
+          const cmdAll = t.commande_id ? imagesByCmd?.[t.commande_id] : undefined;
+          const fallbackImgs = matchedArtImgs ?? (cmdAll && cmdAll.length === 1 ? cmdAll : undefined);
           return (
           <FicheTraceurCard
             key={t.id}

@@ -393,7 +393,7 @@ export function CommandesStatusTable({
                     >
                       {isPendingDispatch ? '⏳ En attente Ordo' : detailed.resume}
                     </span>
-                    {!compact && commercialCanEdit && (
+                    {commercialCanEdit && (
                       <button
                         type="button"
                         onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCmd(cmd))}
@@ -414,13 +414,13 @@ export function CommandesStatusTable({
                   </div>
                 </div>
 
-                {!compact && isCommercial && !commercialCanEdit && (
+                {isCommercial && !commercialCanEdit && (
                   <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs font-medium text-amber-900">
                     🔒 Lecture seule — modification impossible : {commercialLockReason}.
                   </div>
                 )}
 
-                {!compact && commercialCanEdit && isEditingThis && (
+                {commercialCanEdit && isEditingThis && (
                   <div className="border-b border-brand/30 bg-brand/5 p-4">
                     <div className="mb-3 text-xs font-bold uppercase tracking-wide text-brand">
                       Modifier la commande {cmd.reference}

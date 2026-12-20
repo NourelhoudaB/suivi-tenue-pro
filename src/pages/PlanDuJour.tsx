@@ -322,40 +322,44 @@ export default function PlanDuJour() {
     const titreAuto = modeleNom && clientNom ? `${modeleNom} – ${clientNom}` : modeleNom || clientNom || c.reference;
     const dateMax = c.date_livraison ? `Livraison ${c.date_livraison.split('-').reverse().join('/')}` : '';
 
-    // Charger les images propres à l'article ciblé (ou de la commande si aucun article spécifique)
+    // Charger les images propres à l'article ciblé (ne pas mélanger les images de plusieurs articles)
+    const distinctArts = new Set(allLines.map((l) => l.modeles?.nom ?? 'Article'));
     let fetchedImgs: PickedImage[] | null = null;
-    if (specificArticle) {
-      const { data: artTasks } = await supabase
-        .from('taches_jour')
-        .select('id, task_images(source, url, titre, produit_url)')
-        .eq('commande_id', c.id)
-        .eq('modele', specificArticle)
-        .limit(5);
-      const artImgs = (artTasks ?? []).flatMap(
-        (t) => ((t as unknown as { task_images?: PickedImage[] }).task_images ?? []),
-      );
-      if (artImgs.length) {
-        const seen = new Set<string>();
-        fetchedImgs = artImgs.filter((im) => {
-          if (seen.has(im.url)) return false;
-          seen.add(im.url);
-          return true;
-        });
+    if (specificArticle || distinctArts.size <= 1) {
+      const targetArt = specificArticle || [...distinctArts][0];
+      if (targetArt) {
+        const { data: artTasks } = await supabase
+          .from('taches_jour')
+          .select('id, task_images(source, url, titre, produit_url)')
+          .eq('commande_id', c.id)
+          .eq('modele', targetArt)
+          .limit(5);
+        const artImgs = (artTasks ?? []).flatMap(
+          (t) => ((t as unknown as { task_images?: PickedImage[] }).task_images ?? []),
+        );
+        if (artImgs.length) {
+          const seen = new Set<string>();
+          fetchedImgs = artImgs.filter((im) => {
+            if (seen.has(im.url)) return false;
+            seen.add(im.url);
+            return true;
+          });
+        }
       }
-    }
-    if (!fetchedImgs && form.images.length === 0) {
-      const { data: imgs } = await supabase
-        .from('task_images')
-        .select('source, url, titre, produit_url')
-        .eq('commande_id', c.id)
-        .limit(8);
-      if (imgs?.length) {
-        const seen = new Set<string>();
-        fetchedImgs = (imgs as PickedImage[]).filter((im) => {
-          if (seen.has(im.url)) return false;
-          seen.add(im.url);
-          return true;
-        });
+      if (!fetchedImgs && distinctArts.size <= 1 && form.images.length === 0) {
+        const { data: imgs } = await supabase
+          .from('task_images')
+          .select('source, url, titre, produit_url')
+          .eq('commande_id', c.id)
+          .limit(8);
+        if (imgs?.length) {
+          const seen = new Set<string>();
+          fetchedImgs = (imgs as PickedImage[]).filter((im) => {
+            if (seen.has(im.url)) return false;
+            seen.add(im.url);
+            return true;
+          });
+        }
       }
     }
 
@@ -578,6 +582,82 @@ export default function PlanDuJour() {
         type_travail: f.type_travail,
         echeance: f.echeance ? new Date(f.echeance).toISOString() : null,
       };
+
+      // Si Ordo crée une nouvelle tâche Traceur (ou Modéliste) sur une commande multi-articles sans cibler 1 seul article,
+      // créer automatiquement 1 fiche séparée par article avec UNIQUEMENT les tailles et images propres à chaque article.
+      if (!f.id && f.commande_id && (f.role_cible === 'traceur' || f.role_cible === 'modeliste')) {
+        const selCmd = commandes.find((c) => c.id === f.commande_id);
+        const byArt = new Map<string, { taille: string; couleur: string; quantite: number }[]>();
+        for (const l of selCmd?.commande_lignes ?? []) {
+          const k = l.modeles?.nom ?? 'Article';
+          byArt.set(k, [...(byArt.get(k) ?? []), { taille: l.taille, couleur: l.couleur, quantite: l.quantite }]);
+        }
+        const singleArtMatch = f.modele.trim() && byArt.has(f.modele.trim());
+        if (byArt.size > 1 && !singleArtMatch) {
+          const { data: existingArtTasks } = await supabase
+            .from('taches_jour')
+            .select('modele, task_images(source, url, titre, produit_url)')
+            .eq('commande_id', f.commande_id);
+          const imgsByArt = new Map<string, PickedImage[]>();
+          for (const et of (existingArtTasks ?? []) as unknown as { modele: string; task_images?: PickedImage[] }[]) {
+            if (!et.modele || !et.task_images?.length) continue;
+            const k = et.modele.trim().toLowerCase();
+            if (!imgsByArt.has(k)) imgsByArt.set(k, et.task_images);
+          }
+          let maxOrder = tasks.reduce((m, t) => Math.max(m, t.ordre_affichage), 0);
+          const clientNom = selCmd?.clients?.nom ?? extras.client_nom ?? '';
+          for (const [artName, artLines] of byArt.entries()) {
+            maxOrder += 1;
+            const artQte = artLines.reduce((s, l) => s + l.quantite, 0);
+            const artCouleurs = [...new Set(artLines.map((l) => l.couleur).filter(Boolean))].join(', ');
+            const artTailles = artLines.map((l) => ({ taille: `${l.taille} (${l.couleur})`, quantite: l.quantite }));
+            const artTitre = clientNom ? `${artName} – ${clientNom}` : artName;
+            const { data: newT, error: insErr } = await supabase
+              .from('taches_jour')
+              .insert({
+                ...payload,
+                modele: artName,
+                titre: artTitre,
+                ordre_affichage: maxOrder,
+              })
+              .select('id')
+              .single();
+            if (insErr) throw insErr;
+            const { error: dErr } = await supabase.from('tache_details').upsert(
+              {
+                tache_id: newT.id,
+                tissu_ref: f.tissu_ref.trim(),
+                tissu_couleur: artCouleurs || f.tissu_couleur.trim(),
+                tissu_dispo_m: f.tissu_dispo_m !== '' ? Number(f.tissu_dispo_m) : null,
+                laize_cm: f.laize_cm !== '' ? Number(f.laize_cm) : null,
+                nb_plis: f.nb_plis !== '' ? parseInt(f.nb_plis, 10) : null,
+                fournisseur: f.fournisseur.trim(),
+                longueur_matelas: f.longueur_matelas !== '' ? Number(f.longueur_matelas) : null,
+                lot: f.lot.trim(),
+                tailles: artTailles,
+                quantite_prevue: artQte,
+                extras,
+              },
+              { onConflict: 'tache_id' },
+            );
+            if (dErr) throw dErr;
+            const artImgs = imgsByArt.get(artName.trim().toLowerCase()) ?? [];
+            if (artImgs.length) {
+              await supabase.from('task_images').insert(
+                artImgs.map((im) => ({
+                  tache_id: newT.id,
+                  commande_id: f.commande_id || null,
+                  source: im.source,
+                  url: im.url,
+                  titre: im.titre,
+                  produit_url: im.produit_url ?? null,
+                })),
+              );
+            }
+          }
+          return;
+        }
+      }
 
       let tacheId = f.id;
       if (tacheId) {
