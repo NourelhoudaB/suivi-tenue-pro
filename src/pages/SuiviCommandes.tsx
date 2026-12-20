@@ -38,6 +38,7 @@ interface CommandeSuiviRow {
     statut_ligne?: StatutLigne;
     qte_reservee?: number;
     qte_manquante?: number;
+    reservation_id?: string | null;
     modele_base_type?: string | null;
     rd_express_qte_faite?: number;
     rd_express_qte_finition?: number;
@@ -118,7 +119,7 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modele_base_type, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(120);
       if (error) throw error;

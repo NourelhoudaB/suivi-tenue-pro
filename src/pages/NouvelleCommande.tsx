@@ -8,7 +8,7 @@ import { formatDate, formatDateTime } from '../lib/format';
 import type { ProduitFiniStock, ReservationStock, StatutLigne, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
-import { recordLastUpdate } from '../components/CommandeNotesAndUpdate';
+import { LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
 type TypeMarquage = 'DTF' | 'Broderie' | 'Broderie + DTF' | 'Sans marquage';
@@ -133,6 +133,10 @@ interface CommandeRow {
   commercial_nom: string | null;
   created_by?: string | null;
   chaine_production?: string | null;
+  last_update_at?: string | null;
+  last_update_by?: string | null;
+  last_update_role?: string | null;
+  last_update_summary?: string | null;
   created_at: string;
   clients?: { nom: string; telephone: string | null };
   commande_lignes?: {
@@ -219,7 +223,7 @@ export default function NouvelleCommande() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, created_by, chaine_production, created_at, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, created_by, chaine_production, last_update_at, last_update_by, last_update_role, last_update_summary, created_at, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(100);
       if (error) throw error;
@@ -1380,12 +1384,18 @@ export default function NouvelleCommande() {
                     </div>
 
                     <div className="flex flex-col gap-3 p-4">
+                      <LastUpdateBadge
+                        at={c.last_update_at}
+                        by={c.last_update_by}
+                        role={c.last_update_role}
+                        summary={c.last_update_summary}
+                      />
                       {/* Synthèse Réservation / Rupture visible par le Commercial */}
                       <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-gray-200 bg-surface/60 px-3 py-2 text-xs">
                         <span className="font-bold text-gray-600">📦 État Stock / Réservation :</span>
                         {totalReservePcs > 0 && (
                           <span className="rounded bg-green-100 px-2 py-0.5 font-bold text-green-800">
-                            ✔ Réservé : {totalReservePcs} pcs
+                            ✔ Accordé / Réservé : {totalReservePcs} pcs
                           </span>
                         )}
                         {totalRupturePcs > 0 && (
@@ -1520,11 +1530,15 @@ export default function NouvelleCommande() {
                                                   : (STATUT_LIGNE_LABELS[st] ?? st)}
                                               </span>
                                             )}
-                                            {l.qte_reservee != null && l.qte_reservee > 0 && l.qte_manquante != null && l.qte_manquante > 0 && (
+                                            {l.qte_reservee != null && l.qte_reservee > 0 && l.qte_manquante != null && l.qte_manquante > 0 ? (
                                               <span className="rounded border border-orange-300 bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-orange-900">
-                                                ⚡ {l.qte_reservee} rés. / manque {l.qte_manquante}
+                                                ⚡ Accordé {l.qte_reservee}/{l.quantite}
                                               </span>
-                                            )}
+                                            ) : l.qte_reservee != null && l.qte_reservee >= l.quantite ? (
+                                              <span className="rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-bold text-green-800">
+                                                ✔ Accordé {l.qte_reservee}/{l.quantite}
+                                              </span>
+                                            ) : null}
                                             {isStd && dispo !== null && st === 'a_reserver' && (
                                               <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${rupture ? 'bg-red-50 text-brand' : 'bg-green-100 text-green-800'}`}>
                                                 {rupture ? `⚠ Rupture (${dispo})` : `Stock : ${dispo}`}

@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth';
 import { formatDateTime } from '../lib/format';
 import type { SemiFiniMouvement, StockReception, StockReceptionHistorique } from '../lib/types';
 import { Input } from './ui';
+import { recordLastUpdate } from './CommandeNotesAndUpdate';
 import { useToast } from './Toast';
 
 interface LigneRef {
@@ -12,6 +13,10 @@ interface LigneRef {
   taille: string;
   couleur: string;
   quantite: number;
+  type_ligne?: string;
+  statut_ligne?: string;
+  qte_reservee?: number;
+  reservation_id?: string | null;
   modeles?: { nom: string } | null;
 }
 
@@ -38,6 +43,11 @@ export function StockReceptionsPanel({
   const [openAddLineId, setOpenAddLineId] = useState<string | null>(null);
   const [addQte, setAddQte] = useState('');
   const [addNote, setAddNote] = useState('');
+
+  // Accorder / Retirer des produits directement sur la commande
+  const [allocLineId, setAllocLineId] = useState<string | null>(null);
+  const [allocMode, setAllocMode] = useState<'accorder' | 'retirer'>('accorder');
+  const [allocQte, setAllocQte] = useState('');
 
   const [editingRecId, setEditingRecId] = useState<string | null>(null);
   const [editQte, setEditQte] = useState('');
@@ -132,6 +142,76 @@ export function StockReceptionsPanel({
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
+  const updateAllocation = useMutation({
+    mutationFn: async ({ ln, mode, qte }: { ln: LigneRef; mode: 'accorder' | 'retirer'; qte: number }) => {
+      const current = Number(ln.qte_reservee ?? 0);
+      const artNom = ln.modeles?.nom ?? 'Article';
+      const label = `${artNom}${ln.couleur ? ` ${ln.couleur}` : ''} T.${ln.taille}`;
+      if (!Number.isFinite(qte) || qte <= 0) throw new Error('Indiquez une quantité > 0');
+
+      if (mode === 'accorder') {
+        const nextRes = Math.min(ln.quantite, current + qte);
+        const added = nextRes - current;
+        if (added <= 0) throw new Error('Toute la quantité est déjà accordée');
+        const { error } = await supabase
+          .from('commande_lignes')
+          .update({
+            qte_reservee: nextRes,
+            qte_manquante: Math.max(0, ln.quantite - nextRes),
+            statut_ligne: nextRes >= ln.quantite ? 'reserve' : 'en_rupture',
+          })
+          .eq('id', ln.id);
+        if (error) throw new Error(error.message);
+        await recordLastUpdate(commandeId, null, `Stock : +${added} pcs accordée(s) (${label})`);
+        return { mode, delta: added };
+      } else {
+        const nextRes = Math.max(0, current - qte);
+        const removed = current - nextRes;
+        if (removed <= 0) throw new Error('Aucune pièce accordée à retirer');
+        if (nextRes === 0 && ln.reservation_id) {
+          const { error } = await supabase.rpc('reaffecter_reservation_stock', {
+            p_reservation_id: ln.reservation_id,
+            p_nouvelle_commande_id: null,
+            p_note: 'Retiré depuis suivi commande',
+          });
+          if (error) throw new Error(error.message);
+        } else {
+          const { error } = await supabase
+            .from('commande_lignes')
+            .update({
+              qte_reservee: nextRes,
+              qte_manquante: nextRes === 0 ? 0 : Math.max(0, ln.quantite - nextRes),
+              statut_ligne:
+                nextRes === 0
+                  ? ln.type_ligne === 'standard'
+                    ? 'a_reserver'
+                    : 'en_production'
+                  : 'en_rupture',
+            })
+            .eq('id', ln.id);
+          if (error) throw new Error(error.message);
+        }
+        await recordLastUpdate(commandeId, null, `Stock : −${removed} pcs retirée(s) (${label})`);
+        return { mode, delta: removed };
+      }
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      qc.invalidateQueries({ queryKey: ['commande_lignes'] });
+      qc.invalidateQueries({ queryKey: ['reservations_stock'] });
+      qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
+      setAllocLineId(null);
+      setAllocQte('');
+      toast(
+        res.mode === 'accorder'
+          ? `✔ ${res.delta} pcs accordée(s) à la commande`
+          : `↩ ${res.delta} pcs retirée(s) de la commande`,
+        'ok',
+      );
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
   const rows = useMemo(() => {
     return lignes.map((ln) => {
       const art = (ln.modeles?.nom ?? 'Article').trim();
@@ -173,6 +253,7 @@ export function StockReceptionsPanel({
 
   const anyMismatch = rows.some((r) => r.hasMismatch);
   const totalCmd = rows.reduce((s, r) => s + r.ln.quantite, 0);
+  const totalAccorde = rows.reduce((s, r) => s + Number(r.ln.qte_reservee ?? 0), 0);
   const totalProd = rows.reduce((s, r) => s + r.qteProd, 0);
   const totalRecu = rows.reduce((s, r) => s + r.qteRecue, 0);
   const totalDiff = totalRecu - totalProd;
@@ -203,6 +284,9 @@ export function StockReceptionsPanel({
           <span className="font-bold text-ink">📦 Suivi Stock (Reçu vs Prod)</span>
           <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-gray-700 ring-1 ring-gray-200">
             Cmd : <strong>{totalCmd}</strong>
+          </span>
+          <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${totalAccorde > 0 ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
+            Accordé : <strong>{totalAccorde}</strong>
           </span>
           <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-900">
             Prod : <strong>{totalProd}</strong>
@@ -267,6 +351,7 @@ export function StockReceptionsPanel({
                       <tr className="border-b border-gray-100 bg-gray-50/70 text-[10px] font-bold uppercase text-gray-500">
                         <th className="px-3 py-1.5">Couleur · Taille</th>
                         <th className="px-2 py-1.5 text-center">Cmd</th>
+                        <th className="px-2 py-1.5 text-center">Accordé</th>
                         <th className="px-2 py-1.5 text-center">Prod</th>
                         <th className="px-2 py-1.5 text-center">Reçu</th>
                         <th className="px-2 py-1.5 text-center">Écart</th>
@@ -343,6 +428,44 @@ export function StockReceptionsPanel({
                                 })}
                               </div>
                             )}
+                            {canEdit && allocLineId === ln.id && (
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded border border-green-300 bg-green-50/50 p-1.5">
+                                <span className="text-[11px] font-bold text-ink">
+                                  {allocMode === 'accorder' ? 'Accorder :' : 'Retirer :'}
+                                </span>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  max={allocMode === 'accorder' ? Math.max(1, ln.quantite - Number(ln.qte_reservee ?? 0)) : Math.max(1, Number(ln.qte_reservee ?? 0))}
+                                  value={allocQte}
+                                  onChange={(e) => setAllocQte(e.target.value)}
+                                  className="!min-h-[30px] w-20 text-xs font-bold"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={updateAllocation.isPending}
+                                  onClick={() =>
+                                    updateAllocation.mutate({
+                                      ln,
+                                      mode: allocMode,
+                                      qte: parseInt(allocQte, 10) || 0,
+                                    })
+                                  }
+                                  className={`min-h-[30px] rounded px-2.5 text-[11px] font-bold text-white disabled:opacity-40 ${
+                                    allocMode === 'accorder' ? 'bg-green-600 hover:bg-green-700' : 'bg-amber-600 hover:bg-amber-700'
+                                  }`}
+                                >
+                                  ✔ Valider
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setAllocLineId(null)}
+                                  className="min-h-[30px] px-1.5 text-[11px] text-gray-500 hover:text-ink"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            )}
                             {canEdit && openAddLineId === ln.id && (
                               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded border border-brand/30 bg-surface p-1.5">
                                 <Input
@@ -371,6 +494,19 @@ export function StockReceptionsPanel({
                             )}
                           </td>
                           <td className="px-2 py-1.5 text-center font-semibold text-gray-700">{ln.quantite}</td>
+                          <td className="px-2 py-1.5 text-center">
+                            <span
+                              className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-bold ${
+                                Number(ln.qte_reservee ?? 0) >= ln.quantite
+                                  ? 'bg-green-100 text-green-800'
+                                  : Number(ln.qte_reservee ?? 0) > 0
+                                    ? 'bg-amber-100 text-amber-900'
+                                    : 'text-gray-400'
+                              }`}
+                            >
+                              {Number(ln.qte_reservee ?? 0)}
+                            </span>
+                          </td>
                           <td className="px-2 py-1.5 text-center font-semibold text-blue-900">{qteProd}</td>
                           <td className="px-2 py-1.5 text-center font-bold text-emerald-800">{qteRecue}</td>
                           <td className="px-2 py-1.5 text-center">
@@ -384,17 +520,48 @@ export function StockReceptionsPanel({
                           </td>
                           {canEdit && (
                             <td className="px-3 py-1.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenAddLineId(openAddLineId === ln.id ? null : ln.id);
-                                  setAddQte('');
-                                  setAddNote('');
-                                }}
-                                className="rounded border border-brand bg-red-50 px-2 py-0.5 text-[11px] font-bold text-brand hover:bg-brand hover:text-white"
-                              >
-                                {openAddLineId === ln.id ? '✕' : '+ Reçu'}
-                              </button>
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                                {Number(ln.qte_reservee ?? 0) < ln.quantite && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenAddLineId(null);
+                                      setAllocMode('accorder');
+                                      setAllocLineId(allocLineId === ln.id && allocMode === 'accorder' ? null : ln.id);
+                                      setAllocQte(String(Math.max(1, ln.quantite - Number(ln.qte_reservee ?? 0))));
+                                    }}
+                                    className="rounded border border-green-500 bg-green-50 px-2 py-0.5 text-[11px] font-bold text-green-800 hover:bg-green-600 hover:text-white"
+                                  >
+                                    + Accorder
+                                  </button>
+                                )}
+                                {Number(ln.qte_reservee ?? 0) > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenAddLineId(null);
+                                      setAllocMode('retirer');
+                                      setAllocLineId(allocLineId === ln.id && allocMode === 'retirer' ? null : ln.id);
+                                      setAllocQte(String(Number(ln.qte_reservee ?? 0)));
+                                    }}
+                                    className="rounded border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900 hover:bg-amber-600 hover:text-white"
+                                  >
+                                    − Retirer
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAllocLineId(null);
+                                    setOpenAddLineId(openAddLineId === ln.id ? null : ln.id);
+                                    setAddQte('');
+                                    setAddNote('');
+                                  }}
+                                  className="rounded border border-brand bg-red-50 px-2 py-0.5 text-[11px] font-bold text-brand hover:bg-brand hover:text-white"
+                                >
+                                  {openAddLineId === ln.id ? '✕' : '+ Reçu'}
+                                </button>
+                              </div>
                             </td>
                           )}
                         </tr>
