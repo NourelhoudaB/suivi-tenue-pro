@@ -88,7 +88,7 @@ function useStockDashboardKpis(enabled: boolean) {
 }
 
 export default function Home() {
-  const { profile, hasRole } = useAuth();
+  const { profile } = useAuth();
   const toShip = useToShipCount();
   const { data: notifs } = useNotifications();
   const [showMore, setShowMore] = useState(false);
@@ -280,7 +280,7 @@ export default function Home() {
         </>
       )}
 
-      {hasRole('commercial') && !['admin', 'responsable', 'ordo', 'modeliste', 'traceur', 'responsable_impression', 'responsable_picage', 'responsable_broderie', 'responsable_rd_express', 'chef_chaine_1', 'chef_chaine_2'].includes(r) && (
+      {r === 'commercial' && (
         <>
           <Link
             to="/nouvelle-commande"
