@@ -656,6 +656,26 @@ export default function NouvelleCommande() {
                       </div>
                     </div>
 
+                    {/* Photo / Produit catalogue en haut (auto-remplissage ou saisie manuelle ci-dessous) */}
+                    <div className="rounded-lg border border-gray-200 bg-surface/40 p-3">
+                      <ImagePicker
+                        key={`${art.key}-${art.typeLigne}`}
+                        defaultTab={art.typeLigne === 'standard' ? 'catalogue' : 'upload'}
+                        images={art.images}
+                        onChange={(imgs) => updateArticle(idx, { images: imgs })}
+                        onSelectProductTitle={(title) =>
+                          updateArticle(idx, { modeleNom: art.modeleNom || title })
+                        }
+                        onSelectCatalogueProduct={(prod, chosenColor) =>
+                          updateArticle(idx, {
+                            modeleNom: prod.titre,
+                            couleur: chosenColor || prod.couleurs?.[0] || art.couleur,
+                            taille: prod.tailles?.[0] || art.taille,
+                          })
+                        }
+                      />
+                    </div>
+
                     {/* A. Modèle & Quantités */}
                     <div className="flex flex-col gap-2.5">
                       <div>
@@ -852,23 +872,6 @@ export default function NouvelleCommande() {
                           className="w-full rounded border border-gray-300 p-2.5 text-sm"
                         />
                       </div>
-
-                      <ImagePicker
-                        key={`${art.key}-${art.typeLigne}`}
-                        defaultTab={art.typeLigne === 'standard' ? 'catalogue' : 'upload'}
-                        images={art.images}
-                        onChange={(imgs) => updateArticle(idx, { images: imgs })}
-                        onSelectProductTitle={(title) =>
-                          updateArticle(idx, { modeleNom: art.modeleNom || title })
-                        }
-                        onSelectCatalogueProduct={(prod, chosenColor) =>
-                          updateArticle(idx, {
-                            modeleNom: prod.titre,
-                            couleur: chosenColor || prod.couleurs?.[0] || art.couleur,
-                            taille: prod.tailles?.[0] || art.taille,
-                          })
-                        }
-                      />
                     </div>
                   </div>
                 </Card>
