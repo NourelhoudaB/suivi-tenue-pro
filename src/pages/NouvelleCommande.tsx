@@ -175,7 +175,7 @@ function findMatchingStock(
 }
 
 export default function NouvelleCommande() {
-  const { hasAnyRole, hasRole, session } = useAuth();
+  const { hasAnyRole, hasRole } = useAuth();
   const canMarkStock = hasAnyRole(['admin', 'responsable', 'responsable_stock']);
   const isCommercial = hasRole('commercial');
   const qc = useQueryClient();
@@ -282,9 +282,6 @@ export default function NouvelleCommande() {
   });
 
   function getCommercialEditStatus(c: CommandeRow): { editable: boolean; reason: string | null } {
-    if (c.created_by && session?.user.id && c.created_by !== session.user.id) {
-      return { editable: false, reason: 'Créée par un autre commercial' };
-    }
     const tasks = tasksByCmd[c.id] ?? [];
     if (c.chaine_production || tasks.some((t) => t.assigne_a != null)) {
       return { editable: false, reason: 'Commande déjà dispatchée' };
