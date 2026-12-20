@@ -786,6 +786,39 @@ export default function PlanDuJour() {
                     </button>
                   ))}
                 </div>
+
+                {/* Sélection du travailleur */}
+                <div className="pt-1">
+                  <label className="mb-1 block text-[11px] font-semibold text-gray-600">
+                    Travailleur (Dispatcher à){roleUsers.length > 1 ? ` (${roleUsers.length})` : ''}
+                  </label>
+                  <Select value={form.assigne_a} onChange={(e) => setForm({ ...form, assigne_a: e.target.value })} className="!min-h-[42px] w-full bg-white text-xs">
+                    <option value="">À prendre (équipe)</option>
+                    {(roleUsers.length ? roleUsers : activeUsers).map((u) => {
+                      const cnt = taskCountByUser.get(u.id) ?? 0;
+                      return (
+                        <option key={u.id} value={u.id}>
+                          {u.full_name} ({cnt} en cours)
+                        </option>
+                      );
+                    })}
+                  </Select>
+                </div>
+
+                {/* Ajout d'image / produit catalogue en haut (auto-remplissage ou saisie manuelle ci-dessous) */}
+                <div className="rounded-lg border border-gray-200 bg-surface/40 p-3">
+                  <ImagePicker
+                    images={form.images}
+                    onChange={(imgs) => setForm((f) => ({ ...f, images: imgs }))}
+                    onSelectProductTitle={(title) =>
+                      setForm((f) => ({
+                        ...f,
+                        modele: f.modele || title,
+                        titre: f.titre || title,
+                      }))
+                    }
+                  />
+                </div>
               </div>
 
               {/* Section 2 : Informations principales */}
@@ -846,24 +879,8 @@ export default function PlanDuJour() {
                   />
                 </div>
 
-                {/* Assignation, Quantité & Type de travail */}
-                <div className="grid gap-2.5 sm:grid-cols-3">
-                  <div>
-                    <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">
-                      Dispatcher à {roleUsers.length > 1 ? `(${roleUsers.length})` : ''}
-                    </label>
-                    <Select value={form.assigne_a} onChange={(e) => setForm({ ...form, assigne_a: e.target.value })} className="!min-h-[42px] w-full bg-white text-xs">
-                      <option value="">À prendre (équipe)</option>
-                      {(roleUsers.length ? roleUsers : activeUsers).map((u) => {
-                        const cnt = taskCountByUser.get(u.id) ?? 0;
-                        return (
-                          <option key={u.id} value={u.id}>
-                            {u.full_name} ({cnt} en cours)
-                          </option>
-                        );
-                      })}
-                    </Select>
-                  </div>
+                {/* Quantité & Type de travail */}
+                <div className="grid gap-2.5 sm:grid-cols-2">
                   <div>
                     <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Quantité (pcs)</label>
                     <Input type="number" min={0} placeholder="0" value={form.quantite_prevue} onChange={(e) => setForm({ ...form, quantite_prevue: e.target.value })} className="!min-h-[42px] w-full bg-white text-xs" />
@@ -1324,11 +1341,6 @@ export default function PlanDuJour() {
                     className="w-full rounded border border-gray-300 bg-white p-2.5 text-sm"
                   />
                 </div>
-                <ImagePicker
-                  images={form.images}
-                  onChange={(imgs) => setForm((f) => ({ ...f, images: imgs }))}
-                  onSelectProductTitle={(title) => setForm((f) => ({ ...f, modele: f.modele || title }))}
-                />
               </div>
             )}
               </div>
