@@ -15,7 +15,7 @@ import type { AppRole, Notif } from '../lib/types';
 const ICON: Record<string, string> = {
   etape: '➡️', assignation: '👤', stock: '📉', retard: '⏰',
   blocage: '🚨', auto_tache: '⚡', rapport: '📊', reclamation: '🔁',
-  finition: '🏭', message: '💬',
+  finition: '🏭', message: '💬', fournisseur: '📞',
 };
 
 const MSG_TARGETS: { v: 'all' | AppRole; label: string }[] = [

@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth';
 import { hasBroderie, hasDTF, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
 import { todayDateStr, useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime } from '../lib/format';
-import type { ProduitFiniStock, StatutLigne, TypeLigne } from '../lib/types';
+import type { ProduitFiniStock, ReservationStock, StatutLigne, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
 import { recordLastUpdate } from '../components/CommandeNotesAndUpdate';
@@ -143,6 +143,8 @@ interface CommandeRow {
     expedie?: boolean;
     type_ligne?: TypeLigne;
     statut_ligne?: StatutLigne;
+    qte_reservee?: number;
+    qte_manquante?: number;
     modeles?: { nom: string };
   }[];
 }
@@ -217,7 +219,7 @@ export default function NouvelleCommande() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, created_by, chaine_production, created_at, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, created_by, chaine_production, created_at, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(100);
       if (error) throw error;
@@ -238,6 +240,25 @@ export default function NouvelleCommande() {
 
   const orderIds = useMemo(() => orders.map((o) => o.id), [orders]);
   const { data: imagesByCmd } = useCommandeImages(orderIds);
+
+  const { data: reservationsByCmd = {} } = useQuery({
+    queryKey: ['reservations_stock', 'by_cmd', orderIds.join(',')],
+    enabled: orderIds.length > 0 && tab === 'liste',
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('reservations_stock')
+        .select('id, commande_id, article, couleur, taille, quantite, statut, confirmation_stock, remarque, date_reservation')
+        .in('commande_id', orderIds)
+        .order('created_at', { ascending: false });
+      if (error) return {} as Record<string, ReservationStock[]>;
+      const map: Record<string, ReservationStock[]> = {};
+      for (const r of (data ?? []) as unknown as ReservationStock[]) {
+        if (!r.commande_id) continue;
+        (map[r.commande_id] ??= []).push(r);
+      }
+      return map;
+    },
+  });
 
   const { data: tasksByCmd = {} } = useQuery({
     queryKey: ['commandes', 'tasks_lock_check', orderIds.join(',')],
@@ -1119,6 +1140,28 @@ export default function NouvelleCommande() {
                 const editStatus = getCommercialEditStatus(c);
                 const isEditingThis = editingCmdId === c.id;
                 const isHistoryOpen = openHistoryCmdId === c.id;
+                const cmdRes = reservationsByCmd[c.id] ?? [];
+                const totalReservePcs = linesList.reduce(
+                  (s, l) =>
+                    s +
+                    (l.qte_reservee && l.qte_reservee > 0
+                      ? l.qte_reservee
+                      : l.statut_ligne === 'reserve' || l.statut_ligne === 'disponible'
+                        ? l.quantite
+                        : 0),
+                  0,
+                );
+                const totalRupturePcs = linesList.reduce(
+                  (s, l) =>
+                    s +
+                    (l.qte_manquante && l.qte_manquante > 0
+                      ? l.qte_manquante
+                      : l.statut_ligne === 'en_rupture' || l.statut_ligne === 'reassort_en_cours'
+                        ? l.quantite
+                        : 0),
+                  0,
+                );
+                const totalNonReservePcs = Math.max(0, total - totalReservePcs - totalRupturePcs);
 
                 return (
                   <Card key={c.id} className="overflow-hidden border border-gray-200 p-0 text-sm shadow-sm">
@@ -1332,6 +1375,26 @@ export default function NouvelleCommande() {
                     </div>
 
                     <div className="flex flex-col gap-3 p-4">
+                      {/* Synthèse Réservation / Rupture visible par le Commercial */}
+                      <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-gray-200 bg-surface/60 px-3 py-2 text-xs">
+                        <span className="font-bold text-gray-600">📦 État Stock / Réservation :</span>
+                        {totalReservePcs > 0 && (
+                          <span className="rounded bg-green-100 px-2 py-0.5 font-bold text-green-800">
+                            ✔ Réservé : {totalReservePcs} pcs
+                          </span>
+                        )}
+                        {totalRupturePcs > 0 && (
+                          <span className="rounded bg-red-50 px-2 py-0.5 font-bold text-brand">
+                            ⚠ Rupture / Manquant : {totalRupturePcs} pcs
+                          </span>
+                        )}
+                        {totalNonReservePcs > 0 && (
+                          <span className="rounded bg-gray-100 px-2 py-0.5 font-semibold text-gray-700">
+                            ⏳ Non réservé / Production : {totalNonReservePcs} pcs
+                          </span>
+                        )}
+                      </div>
+
                       {/* Images enregistrées avec la commande (en haut si présentes) */}
                       {cmdImages.length > 0 && (
                         <div className="flex flex-col gap-1.5">
@@ -1434,6 +1497,11 @@ export default function NouvelleCommande() {
                                                 {STATUT_LIGNE_LABELS[st] ?? st}
                                               </span>
                                             )}
+                                            {l.qte_reservee != null && l.qte_reservee > 0 && l.qte_manquante != null && l.qte_manquante > 0 && (
+                                              <span className="rounded border border-orange-300 bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-orange-900">
+                                                ⚡ {l.qte_reservee} rés. / manque {l.qte_manquante}
+                                              </span>
+                                            )}
                                             {isStd && dispo !== null && st === 'a_reserver' && (
                                               <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${rupture ? 'bg-red-50 text-brand' : 'bg-green-100 text-green-800'}`}>
                                                 {rupture ? `⚠ Rupture (${dispo})` : `Stock : ${dispo}`}
@@ -1479,6 +1547,39 @@ export default function NouvelleCommande() {
                               </div>
                               {articleCards}
                             </div>
+
+                            {cmdRes.length > 0 && (
+                              <div className="flex flex-col gap-1.5">
+                                <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                                  Réservations Stock liées ({cmdRes.length})
+                                </div>
+                                <div className="flex flex-col gap-1">
+                                  {cmdRes.map((r) => (
+                                    <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-surface/50 px-3 py-1.5 text-xs">
+                                      <span className="font-semibold text-ink">
+                                        {r.quantite} × <span className="capitalize">{r.article}</span>
+                                        {r.couleur ? ` · ${r.couleur}` : ''}
+                                        {r.taille ? ` · T.${r.taille}` : ''}
+                                      </span>
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {r.confirmation_stock === 'existe' && r.statut !== 'annulee' && (
+                                          <span className="rounded bg-green-100 px-2 py-0.5 text-[10px] font-bold text-green-800">✔ Réservé</span>
+                                        )}
+                                        {r.confirmation_stock === 'en_attente' && r.statut !== 'annulee' && (
+                                          <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">⏳ En attente Stock</span>
+                                        )}
+                                        {r.confirmation_stock === 'rupture' && (
+                                          <span className="rounded bg-red-50 px-2 py-0.5 text-[10px] font-bold text-brand">⚠ Rupture</span>
+                                        )}
+                                        {r.statut === 'annulee' && r.confirmation_stock !== 'rupture' && (
+                                          <span className="rounded bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-600">↩ Retirée / Annulée</span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
 
                             {remainingNotes.length > 0 && (
                               <div className="flex flex-col gap-1.5">

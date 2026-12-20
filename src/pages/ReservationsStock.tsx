@@ -147,6 +147,7 @@ interface CommandeLigneStockRow {
   type_ligne: string;
   statut_ligne: StatutLigne;
   produit_fini_id: string | null;
+  reservation_id?: string | null;
   qte_reservee: number;
   qte_manquante: number;
   modeles?: { nom: string } | null;
@@ -195,12 +196,24 @@ export function ReservationsStockPanel({
   const [commandeId, setCommandeId] = useState('');
   const [resItems, setResItems] = useState<ReservationItemDraft[]>(() => [createEmptyResItem()]);
 
+  // Transfert / réaffectation d'une réservation vers une autre commande
+  const [transferResId, setTransferResId] = useState<string | null>(null);
+  const [transferTargetCmdId, setTransferTargetCmdId] = useState('');
+  const [transferNote, setTransferNote] = useState('');
+
+  // Alerte fournisseur / achat (Responsable Stock -> Ordo & Manager)
+  const [showSupplierAlert, setShowSupplierAlert] = useState(false);
+  const [supArticle, setSupArticle] = useState('');
+  const [supQte, setSupQte] = useState('');
+  const [supCmdRef, setSupCmdRef] = useState('');
+  const [supNote, setSupNote] = useState('');
+
   const { data: activeLignes = [] } = useQuery({
     queryKey: ['commande_lignes', 'verification_stock'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commande_lignes')
-        .select('id, commande_id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, produit_fini_id, qte_reservee, qte_manquante, modeles(nom), commandes(id, reference, date_livraison, clients(nom))')
+        .select('id, commande_id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, produit_fini_id, reservation_id, qte_reservee, qte_manquante, modeles(nom), commandes(id, reference, date_livraison, clients(nom))')
         .eq('expedie', false)
         .order('created_at', { ascending: false })
         .limit(200);
@@ -624,8 +637,136 @@ export function ReservationsStockPanel({
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
+  const reaffecterRes = useMutation({
+    mutationFn: async ({ resId, targetCmdId, note }: { resId: string; targetCmdId: string | null; note?: string }) => {
+      const { error } = await supabase.rpc('reaffecter_reservation_stock', {
+        p_reservation_id: resId,
+        p_nouvelle_commande_id: targetCmdId,
+        p_note: note?.trim() ?? '',
+      });
+      if (error) throw new Error(error.message);
+      return targetCmdId;
+    },
+    onSuccess: (targetCmdId) => {
+      qc.invalidateQueries({ queryKey: ['reservations_stock'] });
+      qc.invalidateQueries({ queryKey: ['commande_lignes'] });
+      qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
+      qc.invalidateQueries({ queryKey: ['mouvements_stock'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      qc.invalidateQueries({ queryKey: ['stock_dashboard_kpis'] });
+      setTransferResId(null);
+      setTransferTargetCmdId('');
+      setTransferNote('');
+      toast(
+        targetCmdId
+          ? 'Réservation transférée vers la nouvelle commande ✔'
+          : 'Réservation retirée et stock restitué ✔',
+        'ok',
+      );
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const sendSupplierAlert = useMutation({
+    mutationFn: async () => {
+      if (!supArticle.trim()) throw new Error("Indiquez l'article (ex: PML) à commander chez le fournisseur");
+      const qty = supQte.trim() ? Math.max(1, parseInt(supQte, 10) || 0) : null;
+      const { error } = await supabase.rpc('envoyer_alerte_fournisseur', {
+        p_article: supArticle.trim(),
+        p_quantite: qty,
+        p_commande_ref: supCmdRef.trim() || null,
+        p_note: supNote.trim(),
+      });
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      toast('Alerte appel fournisseur envoyée à Ordo & Manager ✔', 'ok');
+      setSupArticle('');
+      setSupQte('');
+      setSupCmdRef('');
+      setSupNote('');
+      setShowSupplierAlert(false);
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  function openSupplierAlertFor(articleNom: string, qte?: number, cmdRef?: string) {
+    setSupArticle(articleNom);
+    setSupQte(qte && qte > 0 ? String(qte) : '');
+    setSupCmdRef(cmdRef ?? '');
+    setSupNote("Appeler fournisseur pour achat — si pas de réponse, prévoir l'envoi en production");
+    setShowSupplierAlert(true);
+  }
+
   return (
     <div className="flex flex-col gap-3.5">
+      {/* Alerte fournisseur / achat (Responsable Stock -> Ordo & Manager) */}
+      {canConfirmStock && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50/70 px-3 py-2">
+            <div className="text-xs text-amber-950">
+              <strong>📞 Besoin d&apos;achat fournisseur (ex: PML) ?</strong> Alertez Ordo &amp; Manager pour appeler le fournisseur (sinon envoi en production).
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSupplierAlert((v) => !v)}
+              className="min-h-[34px] shrink-0 rounded bg-brand px-3 text-xs font-bold text-white hover:opacity-90"
+            >
+              {showSupplierAlert ? 'Fermer' : '📞 Alerter Ordo & Manager'}
+            </button>
+          </div>
+          {showSupplierAlert && (
+            <Card className="flex flex-col gap-2.5 border-2 border-amber-400 bg-amber-50/30 p-3.5">
+              <div className="font-serif text-sm font-bold text-ink">
+                📞 Envoyer une alerte Appel Fournisseur / Achat (Ordo &amp; Manager)
+              </div>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <Input
+                  placeholder="Article à acheter * (ex: PML, Polo…)"
+                  value={supArticle}
+                  onChange={(e) => setSupArticle(e.target.value)}
+                  className="!min-h-[40px] text-xs"
+                />
+                <Input
+                  type="number"
+                  min={1}
+                  placeholder="Quantité (optionnel)"
+                  value={supQte}
+                  onChange={(e) => setSupQte(e.target.value)}
+                  className="!min-h-[40px] text-xs"
+                />
+                <Input
+                  placeholder="Réf. commande (optionnel)"
+                  value={supCmdRef}
+                  onChange={(e) => setSupCmdRef(e.target.value)}
+                  className="!min-h-[40px] text-xs"
+                />
+              </div>
+              <Input
+                placeholder="Note (ex: Appeler fournisseur — si pas de réponse, envoyer en production)"
+                value={supNote}
+                onChange={(e) => setSupNote(e.target.value)}
+                className="!min-h-[40px] w-full text-xs"
+              />
+              <div className="flex justify-end gap-2">
+                <Btn type="button" variant="ghost" onClick={() => setShowSupplierAlert(false)} className="!min-h-[36px] text-xs">
+                  Annuler
+                </Btn>
+                <Btn
+                  type="button"
+                  disabled={sendSupplierAlert.isPending || !supArticle.trim()}
+                  onClick={() => sendSupplierAlert.mutate()}
+                  className="!min-h-[36px] text-xs"
+                >
+                  {sendSupplierAlert.isPending ? 'Envoi…' : '📞 Envoyer l’alerte à Ordo & Manager'}
+                </Btn>
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
+
       {/* Vérification stock par commande et par article (Responsable Stock & Manager) */}
       {lignesByCommande.length > 0 && (
         <div className="flex flex-col gap-2.5">
@@ -697,7 +838,7 @@ export function ReservationsStockPanel({
                             )}
                           </div>
 
-                          {!alreadyDone && (
+                          {!alreadyDone ? (
                             <div className="flex flex-wrap gap-1.5">
                               <button
                                 type="button"
@@ -728,6 +869,38 @@ export function ReservationsStockPanel({
                               >
                                 ⚠ Rupture
                               </button>
+                            </div>
+                          ) : canConfirmStock && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {ln.reservation_id && (ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.qte_reservee > 0) && (
+                                <button
+                                  type="button"
+                                  disabled={reaffecterRes.isPending}
+                                  onClick={() => {
+                                    if (confirm('Retirer cette réservation et remettre les pièces en stock pour une autre commande ?')) {
+                                      reaffecterRes.mutate({ resId: ln.reservation_id!, targetCmdId: null });
+                                    }
+                                  }}
+                                  className="min-h-[30px] rounded border border-amber-400 bg-amber-50 px-2 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-40"
+                                >
+                                  ↩ Retirer réservation
+                                </button>
+                              )}
+                              {(ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours' || ln.qte_manquante > 0) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSupplierAlertFor(
+                                      `${ln.modeles?.nom ?? 'Article'}${ln.couleur ? ` ${ln.couleur}` : ''}${ln.taille ? ` T.${ln.taille}` : ''}`,
+                                      ln.qte_manquante || ln.quantite,
+                                      ln.commandes?.reference,
+                                    )
+                                  }
+                                  className="min-h-[30px] rounded border border-brand bg-red-50 px-2 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white"
+                                >
+                                  📞 Alerter fournisseur
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1022,6 +1195,35 @@ export function ReservationsStockPanel({
                       ✔ Livrée
                     </button>
                   )}
+                  {canConfirmStock && (r.statut === 'reservee' || r.statut === 'preparee') && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTransferResId(transferResId === r.id ? null : r.id);
+                          setTransferTargetCmdId('');
+                          setTransferNote('');
+                        }}
+                        className="min-h-[34px] rounded border border-blue-300 bg-blue-50 px-2.5 text-xs font-semibold text-blue-900 hover:bg-blue-100"
+                        title="Réaffecter cette réservation à une autre commande"
+                      >
+                        🔁 Transférer
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reaffecterRes.isPending}
+                        onClick={() => {
+                          if (confirm('Retirer cette réservation et remettre le produit en stock disponible ?')) {
+                            reaffecterRes.mutate({ resId: r.id, targetCmdId: null });
+                          }
+                        }}
+                        className="min-h-[34px] rounded border border-amber-400 bg-amber-50 px-2.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-40"
+                        title="Retirer de cette commande et remettre en stock"
+                      >
+                        ↩ Retirer
+                      </button>
+                    </>
+                  )}
                   <Select
                     value={r.statut}
                     onChange={(e) => updateStatut.mutate({ id: r.id, statut: e.target.value as StatutReservation })}
@@ -1044,6 +1246,53 @@ export function ReservationsStockPanel({
                   </button>
                 </div>
               </div>
+
+              {canConfirmStock && transferResId === r.id && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-blue-200 bg-blue-50/50 p-2.5 text-xs">
+                  <span className="font-bold text-blue-950">🔁 Donner à une autre commande :</span>
+                  <Select
+                    value={transferTargetCmdId}
+                    onChange={(e) => setTransferTargetCmdId(e.target.value)}
+                    className="!min-h-[36px] min-w-[200px] flex-1 text-xs"
+                  >
+                    <option value="">— Choisir la nouvelle commande —</option>
+                    {commandes
+                      .filter((c) => c.id !== r.commande_id)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.reference}{c.clients?.nom ? ` · ${c.clients.nom}` : ''}
+                        </option>
+                      ))}
+                  </Select>
+                  <Input
+                    placeholder="Motif (optionnel)"
+                    value={transferNote}
+                    onChange={(e) => setTransferNote(e.target.value)}
+                    className="!min-h-[36px] w-44 text-xs"
+                  />
+                  <Btn
+                    type="button"
+                    disabled={reaffecterRes.isPending || !transferTargetCmdId}
+                    onClick={() =>
+                      reaffecterRes.mutate({
+                        resId: r.id,
+                        targetCmdId: transferTargetCmdId,
+                        note: transferNote,
+                      })
+                    }
+                    className="!min-h-[36px] px-3 text-xs"
+                  >
+                    ✓ Transférer
+                  </Btn>
+                  <button
+                    type="button"
+                    onClick={() => setTransferResId(null)}
+                    className="min-h-[36px] px-2 text-xs text-gray-500 hover:text-ink"
+                  >
+                    Annuler
+                  </button>
+                </div>
+              )}
             </Card>
           ))}
         </div>
