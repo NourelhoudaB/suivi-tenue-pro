@@ -414,7 +414,16 @@ export default function BilanJournee() {
           <button type="button" onClick={() => setDate(shiftDate(date, -1))} className="h-10 w-9 rounded border border-gray-200 font-bold" aria-label="Jour précédent">◀</button>
           <div className="flex items-center gap-1 text-xs font-semibold text-gray-600">
             <span>Du</span>
-            <Input type="date" value={date} onChange={(e) => setSearchParams({ date: e.target.value })} className="!min-h-[40px] font-semibold" />
+            <Input
+              type="date"
+              value={date}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSearchParams({ date: next });
+                if (next > dateTo) setDateTo(next);
+              }}
+              className="!min-h-[40px] font-semibold"
+            />
             <span>au</span>
             <Input type="date" value={dateTo} min={date} onChange={(e) => setDateTo(e.target.value)} className="!min-h-[40px] font-semibold" />
           </div>

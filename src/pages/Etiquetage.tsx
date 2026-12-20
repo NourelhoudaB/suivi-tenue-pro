@@ -86,11 +86,22 @@ function FicheEtiquetageCard({
         sf_deduit_production: String(prevDeduitProd + deltaProd),
       };
       if (navigator.onLine) {
-        // Vérification & déduction automatique du stock semi-fini (UI + DB atomique via deduire_stock_semi_fini)
+        // Cas A : Ordo a déjà remis et déduit un lot semi-fini pour cette tâche -> ne pas redéduire semi_fini_stock,
+        //         mais bloquer toute quantité dépassant la quantité remise par Ordo.
+        // Cas B : Pas de remise préalable -> vérifier et déduire semi_fini_stock atomiquement (UI + DB).
+        const remiseOrdo = parseInt(ex.semi_fini_qte_remise_deduite || '0', 10) || 0;
         const totalDelta = deltaEtiq + deltaProd;
         const today = todayDateStr();
         let sfRow: SemiFiniStock | null = null;
-        if (totalDelta > 0) {
+
+        if (remiseOrdo > 0) {
+          if (qteEtiqueteeNow > remiseOrdo) {
+            throw new Error(`Quantité étiquetée (${qteEtiqueteeNow}) supérieure aux ${remiseOrdo} pièce(s) remise(s) par Ordo`);
+          }
+          if (qteProdNow > remiseOrdo) {
+            throw new Error(`Quantité envoyée en production (${qteProdNow}) supérieure aux ${remiseOrdo} pièce(s) remise(s) par Ordo`);
+          }
+        } else if (totalDelta > 0) {
           if (ex.semi_fini_stock_id) {
             const { data } = await supabase
               .from('semi_fini_stock')
@@ -136,7 +147,7 @@ function FicheEtiquetageCard({
         if (error) throw error;
 
         if (totalDelta > 0) {
-          if (sfRow) {
+          if (sfRow && remiseOrdo === 0) {
             if (deltaEtiq > 0) {
               const { error: e1 } = await supabase.rpc('deduire_stock_semi_fini', {
                 p_semi_fini_id: sfRow.id,
@@ -169,7 +180,7 @@ function FicheEtiquetageCard({
             if (deltaEtiq > 0) {
               await supabase.from('semi_fini_mouvements').insert({
                 date_mouvement: today,
-                semi_fini_id: null,
+                semi_fini_id: ex.semi_fini_stock_id || null,
                 tache_id: task.id,
                 commande_id: task.commande_id,
                 type_mouvement: 'etiquete',
@@ -185,7 +196,7 @@ function FicheEtiquetageCard({
             if (deltaProd > 0) {
               await supabase.from('semi_fini_mouvements').insert({
                 date_mouvement: today,
-                semi_fini_id: null,
+                semi_fini_id: ex.semi_fini_stock_id || null,
                 tache_id: task.id,
                 commande_id: task.commande_id,
                 type_mouvement: 'production',

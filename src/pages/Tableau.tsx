@@ -79,7 +79,16 @@ export default function Tableau() {
         <span className="font-bold text-ink">📅 Période KPIs :</span>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-semibold text-gray-600">Du</span>
-          <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="!min-h-[38px] text-xs font-semibold" />
+          <Input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => {
+              const next = e.target.value;
+              setDateFrom(next);
+              if (next > dateTo) setDateTo(next);
+            }}
+            className="!min-h-[38px] text-xs font-semibold"
+          />
           <span className="font-semibold text-gray-600">au</span>
           <Input type="date" value={dateTo} min={dateFrom} onChange={(e) => setDateTo(e.target.value)} className="!min-h-[38px] text-xs font-semibold" />
         </div>

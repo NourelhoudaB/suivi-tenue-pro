@@ -532,7 +532,12 @@ export default function PlanDuJour() {
           p_note: `Remis à Étiquetage (${f.titre.trim()})`,
           p_date: date,
         });
-        if (dedErr) throw new Error(dedErr.message);
+        if (dedErr) {
+          if (!f.id && tacheId) {
+            await supabase.from('taches_jour').delete().eq('id', tacheId);
+          }
+          throw new Error(dedErr.message);
+        }
       }
 
       // Si le Manager enregistre une destination sur un ordre Étiquetage, la répercuter sur l'état de la commande
