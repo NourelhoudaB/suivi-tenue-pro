@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
 import { todayDateStr, useTachesJour } from '../lib/planJour';
 import { DESTINATION_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
-import { formatDate } from '../lib/format';
+import { formatDate, formatDateTime } from '../lib/format';
 import type { Bundle, SemiFiniMouvement, SemiFiniStock, SortieChaine, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner, StatusBadge } from '../components/ui';
 import { BundlePicker } from '../components/BundlePicker';
@@ -52,9 +52,27 @@ function StockRowCard({
   const toast = useToast();
   const [sortieDate, setSortieDate] = useState(() => todayDateStr());
   const [sortieQte, setSortieQte] = useState('');
+  const [editArticle, setEditArticle] = useState(row.article);
   const [editEtat, setEditEtat] = useState(row.etat);
   const [editQte, setEditQte] = useState(row.qte_coupe_initial != null ? String(row.qte_coupe_initial) : '');
   const [editRemarque, setEditRemarque] = useState(row.remarque);
+
+  const { data: renameHistory = [] } = useQuery({
+    queryKey: ['historique', 'semi_fini_stock', row.id],
+    enabled: open,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('historique')
+        .select('id, ancienne_valeur, nouvelle_valeur, created_at, auteur:profiles!historique_user_id_fkey(full_name)')
+        .eq('entite', 'semi_fini_stock')
+        .eq('entite_id', row.id)
+        .eq('action', 'renommage')
+        .order('created_at', { ascending: false })
+        .limit(20);
+      if (error) return [] as { id: string; ancienne_valeur: string | null; nouvelle_valeur: string | null; created_at: string; auteur?: { full_name: string } | null }[];
+      return (data ?? []) as unknown as { id: string; ancienne_valeur: string | null; nouvelle_valeur: string | null; created_at: string; auteur?: { full_name: string } | null }[];
+    },
+  });
 
   const sorties = Array.isArray(row.sorties) ? row.sorties : [];
   const totalSorti = sumSorties(sorties);
@@ -67,6 +85,7 @@ function StockRowCard({
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+      qc.invalidateQueries({ queryKey: ['historique', 'semi_fini_stock', row.id] });
       toast('Stock mis à jour ✔', 'ok');
     },
     onError: (e: Error) => toast(e.message, 'err'),
@@ -111,7 +130,10 @@ function StockRowCard({
   }
 
   function saveMeta() {
+    const trimmedName = editArticle.trim();
+    if (!trimmedName) return toast('Indiquez le nom de l\'article', 'err');
     updateStock.mutate({
+      article: trimmedName,
       etat: editEtat,
       qte_coupe_initial: editQte !== '' ? Math.max(0, parseInt(editQte, 10) || 0) : null,
       remarque: editRemarque.trim(),
@@ -208,8 +230,17 @@ function StockRowCard({
             </div>
           </div>
 
-          {/* Modifier État / Qté initiale / Remarque */}
+          {/* Modifier Nom / État / Qté initiale / Remarque */}
           <div className="grid gap-2 border-t border-gray-200 pt-2.5 sm:grid-cols-3">
+            <div className="sm:col-span-3">
+              <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Nom de l&apos;article (semi-fini)</label>
+              <Input
+                value={editArticle}
+                onChange={(e) => setEditArticle(e.target.value)}
+                placeholder="Nom de l'article…"
+                className="!min-h-[40px] w-full text-xs font-semibold"
+              />
+            </div>
             <div>
               <label className="mb-0.5 block text-[10px] font-bold text-gray-600">État</label>
               <Select
@@ -261,6 +292,24 @@ function StockRowCard({
               💾 Enregistrer
             </Btn>
           </div>
+
+          {renameHistory.length > 0 && (
+            <div className="flex flex-col gap-1 rounded border border-gray-200 bg-white p-2 text-[11px]">
+              <div className="font-bold text-gray-700">📜 Historique des renommages</div>
+              {renameHistory.map((h) => (
+                <div key={h.id} className="flex flex-wrap items-center justify-between gap-1 border-b border-gray-100 py-0.5 last:border-0">
+                  <span>
+                    <span className="text-gray-500 line-through">{h.ancienne_valeur || '—'}</span>
+                    {' → '}
+                    <strong className="text-ink">{h.nouvelle_valeur || '—'}</strong>
+                  </span>
+                  <span className="text-gray-500">
+                    👤 {h.auteur?.full_name ?? 'Équipe'} · {formatDateTime(h.created_at)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

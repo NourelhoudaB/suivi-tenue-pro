@@ -29,7 +29,7 @@ const COULEURS_TENUE_PRO = [
 ];
 
 const TAILLES_TENUE_PRO = [
-  'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL',
+  'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL',
   'T1', 'T2', 'T3', '36', '38', '40', '42', '44', '46', '48', '50', 'Standard',
 ];
 

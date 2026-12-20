@@ -352,7 +352,7 @@ export interface ReclamationLigne {
 export interface Reclamation {
   id: string;
   numero: number;
-  sous_traitant_id: string;
+  sous_traitant_id: string | null;
   commande_id: string | null;
   client: string;
   date_reception: string;

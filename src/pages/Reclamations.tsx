@@ -3,9 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { useCatalogueProduits } from '../lib/planJour';
 import {
-  checkRestesAndSplit, computeReclamationStats, matchCatalogueImage,
+  checkRestesAndSplit, computeReclamationStats,
   useReclamations, useRestesStock, useSousTraitants,
 } from '../lib/reclamations';
 import {
@@ -29,10 +28,10 @@ export default function Reclamations() {
   const qc = useQueryClient();
   const toast = useToast();
 
-  const isManager = hasAnyRole(['admin', 'responsable']);
-  const canCreate = hasAnyRole(['admin', 'responsable', 'etiquetage', 'responsable_stock']);
-  const canFollowUp = hasAnyRole(['admin', 'responsable', 'etiquetage']);
-  const canManageRestes = hasAnyRole(['admin', 'responsable', 'responsable_stock', 'etiquetage']);
+  const isManager = hasAnyRole(['admin', 'responsable', 'ordo']);
+  const canCreate = hasAnyRole(['admin', 'responsable', 'ordo', 'etiquetage', 'responsable_stock']);
+  const canFollowUp = hasAnyRole(['admin', 'responsable', 'ordo', 'etiquetage']);
+  const canManageRestes = hasAnyRole(['admin', 'responsable', 'ordo', 'responsable_stock', 'etiquetage']);
 
   const [tab, setTab] = useState<'list' | 'analyse' | 'restes' | 'st'>('list');
   const [showNew, setShowNew] = useState(false);
@@ -40,8 +39,7 @@ export default function Reclamations() {
   const [zoomUrl, setZoomUrl] = useState<string | null>(null);
   const [analyseStId, setAnalyseStId] = useState('all');
 
-  // Formulaire 3 taps : Nouvelle réclamation
-  const [stId, setStId] = useState('');
+  // Formulaire : Nouvelle réclamation
   const [clientTxt, setClientTxt] = useState('');
   const [remarque, setRemarque] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
@@ -65,7 +63,6 @@ export default function Reclamations() {
 
   // Édition rapide d'une réclamation existante
   const [editRecId, setEditRecId] = useState<string | null>(null);
-  const [editRecSt, setEditRecSt] = useState('');
   const [editRecClient, setEditRecClient] = useState('');
   const [editRecRem, setEditRecRem] = useState('');
   const [newLineRecId, setNewLineRecId] = useState<string | null>(null);
@@ -82,12 +79,6 @@ export default function Reclamations() {
   const { data: reclamations = [], isLoading } = useReclamations();
   const { data: sousTraitants = [] } = useSousTraitants();
   const { data: restes = [] } = useRestesStock();
-  const { data: catalogue = [] } = useCatalogueProduits('');
-
-  const matchedProduct = useMemo(
-    () => matchCatalogueImage(article, catalogue),
-    [article, catalogue],
-  );
 
   const analyseList = useMemo(
     () => (analyseStId === 'all' ? reclamations : reclamations.filter((r) => r.sous_traitant_id === analyseStId)),
@@ -124,18 +115,16 @@ export default function Reclamations() {
 
   const createRec = useMutation({
     mutationFn: async () => {
-      if (!stId) throw new Error('Choisissez un sous-traitant');
       if (!lines.length) throw new Error('Ajoutez au moins une ligne manquante');
 
-      const catImg = matchCatalogueImage(lines[0].article, catalogue)?.image_url ?? null;
       const { data: rec, error } = await supabase
         .from('reclamations')
         .insert({
-          sous_traitant_id: stId,
+          sous_traitant_id: null,
           client: clientTxt.trim(),
           remarque: remarque.trim(),
           photo_url: photoUrl || null,
-          catalogue_image_url: catImg,
+          catalogue_image_url: null,
         })
         .select('id')
         .single();
@@ -223,8 +212,8 @@ export default function Reclamations() {
   });
 
   const updateRecHeader = useMutation({
-    mutationFn: async ({ id, sous_traitant_id, client, remarque: rem }: { id: string; sous_traitant_id: string; client: string; remarque: string }) => {
-      const { error } = await supabase.from('reclamations').update({ sous_traitant_id, client: client.trim(), remarque: rem.trim() }).eq('id', id);
+    mutationFn: async ({ id, client, remarque: rem }: { id: string; client: string; remarque: string }) => {
+      const { error } = await supabase.from('reclamations').update({ client: client.trim(), remarque: rem.trim() }).eq('id', id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -353,14 +342,8 @@ export default function Reclamations() {
             <Card className="flex flex-col gap-3 border-2 border-brand">
               <h2 className="font-serif text-lg font-bold">Nouvelle réclamation</h2>
 
-              {/* Tap 1 : Sous-traitant + Client */}
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Select value={stId} onChange={(e) => setStId(e.target.value)} required>
-                  <option value="">Choisir le sous-traitant *</option>
-                  {sousTraitants.map((s) => <option key={s.id} value={s.id}>{s.nom}</option>)}
-                </Select>
-                <Input placeholder="Client / réf (ex: 60 reçus / 60 restance)" value={clientTxt} onChange={(e) => setClientTxt(e.target.value)} />
-              </div>
+              {/* Tap 1 : Client / réf */}
+              <Input placeholder="Client / réf (ex: 60 reçus / 60 restance)" value={clientTxt} onChange={(e) => setClientTxt(e.target.value)} />
 
               {/* Tap 2 : Ajouter des lignes avec chips + stepper */}
               <div className="flex flex-col gap-2 rounded border border-gray-200 bg-surface p-3">
@@ -374,9 +357,6 @@ export default function Reclamations() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Input placeholder="Article (ex: Patte, Poche…)" value={article} onChange={(e) => setArticle(e.target.value)} className="flex-1" />
-                  {matchedProduct?.image_url && (
-                    <img src={matchedProduct.image_url} alt={matchedProduct.titre} className="h-12 w-12 rounded border object-cover" title={`Catalogue : ${matchedProduct.titre}`} />
-                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
@@ -459,12 +439,12 @@ export default function Reclamations() {
                       onClick={() => setExpandedId(open ? null : rec.id)}
                       className="flex w-full items-center gap-3 p-3 text-left"
                     >
-                      {(rec.photo_url || rec.catalogue_image_url) && (
-                        <img src={rec.photo_url || rec.catalogue_image_url!} alt="" className="h-11 w-11 shrink-0 rounded border object-cover" />
+                      {rec.photo_url && (
+                        <img src={rec.photo_url} alt="" className="h-11 w-11 shrink-0 rounded border object-cover" />
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-semibold text-ink">
-                          #{rec.numero} · {rec.sous_traitants?.nom ?? 'Sous-traitant'}
+                          #{rec.numero}{rec.sous_traitants?.nom ? ` · ${rec.sous_traitants.nom}` : ''}
                         </div>
                         <div className="truncate text-xs text-gray-500">
                           {rec.client || 'Sans réf.'} · {(rec.reclamation_lignes ?? []).length} ligne(s)
@@ -480,16 +460,18 @@ export default function Reclamations() {
                         {/* Édition en-tête réclamation */}
                         {editRecId === rec.id ? (
                           <div className="grid gap-2 rounded border border-gray-200 bg-white p-2.5 sm:grid-cols-2">
-                            <Select value={editRecSt} onChange={(e) => setEditRecSt(e.target.value)} className="!min-h-[40px] text-xs">
-                              {sousTraitants.map((s) => <option key={s.id} value={s.id}>{s.nom}</option>)}
-                            </Select>
+                            {rec.sous_traitants?.nom && (
+                              <div className="flex items-center rounded border border-gray-200 bg-surface px-2.5 py-2 text-xs text-gray-600">
+                                Sous-traitant : <strong className="ml-1 text-ink">{rec.sous_traitants.nom}</strong>
+                              </div>
+                            )}
                             <Input value={editRecClient} onChange={(e) => setEditRecClient(e.target.value)} placeholder="Client / réf" className="!min-h-[40px] text-xs" />
                             <Input value={editRecRem} onChange={(e) => setEditRecRem(e.target.value)} placeholder="Remarque" className="!min-h-[40px] text-xs sm:col-span-2" />
                             <div className="flex gap-2 sm:col-span-2">
                               <Btn variant="ghost" onClick={() => setEditRecId(null)} className="!min-h-[38px] flex-1 text-xs">Annuler</Btn>
                               <Btn
                                 disabled={updateRecHeader.isPending}
-                                onClick={() => updateRecHeader.mutate({ id: rec.id, sous_traitant_id: editRecSt, client: editRecClient, remarque: editRecRem })}
+                                onClick={() => updateRecHeader.mutate({ id: rec.id, client: editRecClient, remarque: editRecRem })}
                                 className="!min-h-[38px] flex-1 text-xs"
                               >Enregistrer</Btn>
                             </div>
@@ -501,7 +483,7 @@ export default function Reclamations() {
                               <div className="flex shrink-0 gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => { setEditRecId(rec.id); setEditRecSt(rec.sous_traitant_id); setEditRecClient(rec.client); setEditRecRem(rec.remarque); }}
+                                  onClick={() => { setEditRecId(rec.id); setEditRecClient(rec.client); setEditRecRem(rec.remarque); }}
                                   className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] font-semibold text-ink hover:border-brand"
                                 >✎ Modifier</button>
                                 {isManager && (

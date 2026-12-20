@@ -321,7 +321,7 @@ function FicheCoupeCard({ task, userId, cmdImages }: { task: TacheJour; userId: 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-surface/50 px-3 py-2">
             <div className="flex flex-wrap items-center gap-1">
               <span className="mr-1 text-[10px] font-bold text-gray-500">Ajout rapide :</span>
-              {(['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', 'U'] as const).map((sz) => (
+              {(['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', 'U'] as const).map((sz) => (
                 <button
                   key={sz}
                   type="button"
