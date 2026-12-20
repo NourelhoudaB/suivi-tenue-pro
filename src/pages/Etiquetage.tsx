@@ -217,6 +217,42 @@ function FicheEtiquetageCard({
         const patch: Record<string, unknown> = { statut: nextStatut };
         if (!task.assigne_a && userId) patch.assigne_a = userId;
         await updateRow('taches_jour', task.id, patch);
+
+        // Transition automatique de l'état semi-fini :
+        // Démarrer -> 'en cours' (En cours d'étiquetage)
+        // Terminer -> 'pret a couture' (Prêt à couture)
+        if (navigator.onLine) {
+          const nextSfEtat = nextStatut === 'en_cours' ? 'en cours' : 'pret a couture';
+          const linkedIds = [
+            ...(ex.semi_fini_stock_ids ? ex.semi_fini_stock_ids.split(',').map((s) => s.trim()).filter(Boolean) : []),
+            ...(ex.semi_fini_stock_id ? [ex.semi_fini_stock_id] : []),
+          ];
+          const uniqueIds = [...new Set(linkedIds)];
+
+          if (uniqueIds.length > 0) {
+            await supabase
+              .from('semi_fini_stock')
+              .update({ etat: nextSfEtat })
+              .in('id', uniqueIds)
+              .neq('etat', 'sorti');
+          } else if (modele) {
+            const { data: matchingSf } = await supabase
+              .from('semi_fini_stock')
+              .select('id')
+              .ilike('article', `%${modele.trim()}%`)
+              .neq('etat', 'sorti')
+              .order('date_entree', { ascending: false })
+              .limit(10);
+            const fallbackIds = (matchingSf ?? []).map((r: { id: string }) => r.id);
+            if (fallbackIds.length > 0) {
+              await supabase
+                .from('semi_fini_stock')
+                .update({ etat: nextSfEtat })
+                .in('id', fallbackIds)
+                .neq('etat', 'sorti');
+            }
+          }
+        }
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });

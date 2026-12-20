@@ -16,6 +16,7 @@ const ETATS_SF = ['coupé', 'pret a couture', 'en cours', 'sorti', ''] as const;
 function etatLabel(e: string) {
   if (!e) return 'Non précisé';
   if (e === 'pret a couture') return 'Prêt à couture';
+  if (e === 'en cours') return "En cours d'étiquetage";
   return e.charAt(0).toUpperCase() + e.slice(1);
 }
 
@@ -577,6 +578,7 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
             {[
               { k: 'all', l: `Tous (${stock.length})` },
               { k: 'coupé', l: `Coupé (${stock.filter((r) => r.etat.toLowerCase() === 'coupé').length})` },
+              { k: 'en cours', l: `En cours d'étiquetage (${stock.filter((r) => r.etat.toLowerCase() === 'en cours').length})` },
               { k: 'pret a couture', l: `Prêt à couture (${stock.filter((r) => r.etat.toLowerCase() === 'pret a couture').length})` },
               { k: 'sorti', l: `Sorti (${stock.filter((r) => r.etat.toLowerCase() === 'sorti').length})` },
               { k: 'non_precise', l: `Non précisé (${stock.filter((r) => r.etat === '').length})` },

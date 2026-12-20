@@ -91,6 +91,55 @@ function FicheCoupeCard({ task, userId, cmdImages }: { task: TacheJour; userId: 
         }));
 
       if (navigator.onLine) {
+        // Si Coupe termine : ajouter d'abord les pièces coupées au stock semi-fini (état 'coupé')
+        // et enregistrer leurs IDs dans extras AVANT de passer le statut à 'termine'
+        // afin que la tâche Étiquetage auto-créée hérite directement des IDs semi-fini.
+        if (nextStatut === 'termine' && filledLignes.length > 0 && !ex.coupe_sf_inserted) {
+          const today = todayDateStr();
+          const createdSfIds: string[] = [];
+          for (const fl of filledLignes) {
+            const qte = parseInt(fl.quantite, 10) || 0;
+            if (qte <= 0) continue;
+            const artLabel = client ? `${fl.article.trim()} - ${client}` : fl.article.trim();
+            const { data: sfIns } = await supabase
+              .from('semi_fini_stock')
+              .insert({
+                date_entree: today,
+                article: artLabel,
+                couleur: d?.tissu_couleur ?? '',
+                taille: fl.taille.trim(),
+                qte_coupe_initial: qte,
+                etat: 'coupé',
+                remarque: commandeRef ? `Coupé · ${commandeRef}` : 'Reçu de la Coupe',
+                sorties: [],
+              })
+              .select('id')
+              .maybeSingle();
+
+            if (sfIns?.id) createdSfIds.push(sfIns.id);
+
+            await supabase.from('semi_fini_mouvements').insert({
+              date_mouvement: today,
+              semi_fini_id: sfIns?.id ?? null,
+              tache_id: task.id,
+              commande_id: task.commande_id,
+              type_mouvement: 'ajout',
+              article: artLabel,
+              couleur: d?.tissu_couleur ?? '',
+              taille: fl.taille.trim(),
+              quantite: qte,
+              note: commandeRef ? `Ajout Coupe (${commandeRef})` : 'Ajout depuis Coupe',
+            });
+          }
+          if (createdSfIds.length > 0) {
+            nextExtras.semi_fini_stock_id = createdSfIds[0];
+            nextExtras.semi_fini_stock_ids = createdSfIds.join(',');
+            nextExtras.coupe_sf_inserted = '1';
+          }
+          qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+          qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
+        }
+
         const { error } = await supabase.from('tache_details').upsert({
           tache_id: task.id,
           tissu_ref: d?.tissu_ref ?? '',
@@ -112,45 +161,6 @@ function FicheCoupeCard({ task, userId, cmdImages }: { task: TacheJour; userId: 
         const patch: Record<string, unknown> = { statut: nextStatut };
         if (!task.assigne_a && userId) patch.assigne_a = userId;
         await updateRow('taches_jour', task.id, patch);
-
-        // Ajouter automatiquement les pièces coupées au stock semi-fini et journaliser l'ajout du jour
-        if (nextStatut === 'termine' && navigator.onLine && filledLignes.length > 0) {
-          const today = todayDateStr();
-          for (const fl of filledLignes) {
-            const qte = parseInt(fl.quantite, 10) || 0;
-            if (qte <= 0) continue;
-            const artLabel = client ? `${fl.article.trim()} - ${client}` : fl.article.trim();
-            const { data: sfIns } = await supabase
-              .from('semi_fini_stock')
-              .insert({
-                date_entree: today,
-                article: artLabel,
-                couleur: d?.tissu_couleur ?? '',
-                taille: fl.taille.trim(),
-                qte_coupe_initial: qte,
-                etat: 'coupé',
-                remarque: commandeRef ? `Coupé · ${commandeRef}` : 'Reçu de la Coupe',
-                sorties: [],
-              })
-              .select('id')
-              .maybeSingle();
-
-            await supabase.from('semi_fini_mouvements').insert({
-              date_mouvement: today,
-              semi_fini_id: sfIns?.id ?? null,
-              tache_id: task.id,
-              commande_id: task.commande_id,
-              type_mouvement: 'ajout',
-              article: artLabel,
-              couleur: d?.tissu_couleur ?? '',
-              taille: fl.taille.trim(),
-              quantite: qte,
-              note: commandeRef ? `Ajout Coupe (${commandeRef})` : 'Ajout depuis Coupe',
-            });
-          }
-          qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
-          qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
-        }
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
