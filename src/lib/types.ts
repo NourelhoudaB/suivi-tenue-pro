@@ -311,6 +311,7 @@ export interface SemiFiniStock {
   article: string;
   couleur: string;
   taille: string;
+  emplacement?: string;
   qte_coupe_initial: number | null;
   etat: string;
   remarque: string;

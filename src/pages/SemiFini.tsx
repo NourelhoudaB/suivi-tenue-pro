@@ -53,6 +53,7 @@ function StockRowCard({
   const [sortieDate, setSortieDate] = useState(() => todayDateStr());
   const [sortieQte, setSortieQte] = useState('');
   const [editArticle, setEditArticle] = useState(row.article);
+  const [editEmplacement, setEditEmplacement] = useState(row.emplacement ?? '');
   const [editEtat, setEditEtat] = useState(row.etat);
   const [editQte, setEditQte] = useState(row.qte_coupe_initial != null ? String(row.qte_coupe_initial) : '');
   const [editRemarque, setEditRemarque] = useState(row.remarque);
@@ -134,6 +135,7 @@ function StockRowCard({
     if (!trimmedName) return toast('Indiquez le nom de l\'article', 'err');
     updateStock.mutate({
       article: trimmedName,
+      emplacement: editEmplacement.trim(),
       etat: editEtat,
       qte_coupe_initial: editQte !== '' ? Math.max(0, parseInt(editQte, 10) || 0) : null,
       remarque: editRemarque.trim(),
@@ -152,6 +154,7 @@ function StockRowCard({
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-600">
             {row.couleur && <span>🎨 {row.couleur}</span>}
             {row.taille && <span>📏 {row.taille}</span>}
+            {row.emplacement && <span>📍 {row.emplacement}</span>}
             <span className="text-[11px] text-gray-400">{formatDate(row.date_entree)}</span>
           </div>
           {row.remarque && <div className="mt-1 text-[11px] italic text-brand">💬 {row.remarque}</div>}
@@ -230,15 +233,24 @@ function StockRowCard({
             </div>
           </div>
 
-          {/* Modifier Nom / État / Qté initiale / Remarque */}
+          {/* Modifier Nom / Emplacement / État / Qté initiale / Remarque */}
           <div className="grid gap-2 border-t border-gray-200 pt-2.5 sm:grid-cols-3">
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-2">
               <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Nom de l&apos;article (semi-fini)</label>
               <Input
                 value={editArticle}
                 onChange={(e) => setEditArticle(e.target.value)}
                 placeholder="Nom de l'article…"
                 className="!min-h-[40px] w-full text-xs font-semibold"
+              />
+            </div>
+            <div>
+              <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Emplacement</label>
+              <Input
+                value={editEmplacement}
+                onChange={(e) => setEditEmplacement(e.target.value)}
+                placeholder="Ex: Rayon A, Étagère 2"
+                className="!min-h-[40px] w-full text-xs"
               />
             </div>
             <div>
@@ -385,6 +397,7 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
   const [article, setArticle] = useState('');
   const [couleur, setCouleur] = useState('');
   const [taille, setTaille] = useState('');
+  const [emplacement, setEmplacement] = useState('');
   const [qteInit, setQteInit] = useState('');
   const [etat, setEtat] = useState('coupé');
   const [remarque, setRemarque] = useState('');
@@ -464,6 +477,7 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
         article: article.trim(),
         couleur: couleur.trim(),
         taille: taille.trim(),
+        emplacement: emplacement.trim(),
         qte_coupe_initial: qte,
         etat,
         remarque: remarque.trim(),
@@ -490,6 +504,7 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
       setArticle('');
       setCouleur('');
       setTaille('');
+      setEmplacement('');
       setQteInit('');
       setRemarque('');
       setShowAdd(false);
@@ -503,7 +518,7 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
       if (etatFilter === 'non_precise' && r.etat !== '') return false;
       if (etatFilter !== 'all' && etatFilter !== 'non_precise' && r.etat.toLowerCase() !== etatFilter) return false;
       if (!q) return true;
-      return `${r.article} ${r.couleur} ${r.taille} ${r.etat} ${r.remarque} ${r.date_entree}`.toLowerCase().includes(q);
+      return `${r.article} ${r.couleur} ${r.taille} ${r.emplacement ?? ''} ${r.etat} ${r.remarque} ${r.date_entree}`.toLowerCase().includes(q);
     });
   }, [stock, search, etatFilter]);
 
@@ -598,6 +613,7 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
                   />
                   <Input placeholder="Couleur (ex: ABS Noir)" value={couleur} onChange={(e) => setCouleur(e.target.value)} />
                   <Input placeholder="Taille (ex: M, XL, 2XL)" value={taille} onChange={(e) => setTaille(e.target.value)} />
+                  <Input placeholder="Emplacement (ex: Rayon A, Étagère 2)" value={emplacement} onChange={(e) => setEmplacement(e.target.value)} />
                   <Input type="number" min={0} placeholder="Qté coupée initiale" value={qteInit} onChange={(e) => setQteInit(e.target.value)} />
                   <Select value={etat} onChange={(e) => setEtat(e.target.value)}>
                     {ETATS_SF.map((et) => (
@@ -617,7 +633,7 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
           {/* Recherche & filtre par état */}
           <Input
             type="search"
-            placeholder="Rechercher article, client, couleur, taille, remarque…"
+            placeholder="Rechercher article, client, couleur, taille, emplacement, remarque…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="!min-h-[42px] text-xs"
