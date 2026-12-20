@@ -1334,67 +1334,12 @@ export default function NouvelleCommande() {
                       </div>
                     </div>
 
-                    <div className="flex flex-col gap-4 p-4">
-                      {/* Tableau Articles & Tailles */}
-                      {byArticle.size > 0 && (
-                        <div className="flex flex-col gap-2">
-                          <div className="text-xs font-bold uppercase tracking-wide text-gray-500">
-                            Articles & quantités ({byArticle.size})
-                          </div>
-                          <div className="overflow-hidden rounded border border-gray-200">
-                            {[...byArticle.entries()].map(([artName, artLines], ai) => {
-                              const subTotal = artLines.reduce((s, l) => s + l.quantite, 0);
-                              return (
-                                <div
-                                  key={artName}
-                                  className={`flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between ${
-                                    ai > 0 ? 'border-t border-gray-200' : ''
-                                  } ${ai % 2 === 1 ? 'bg-surface/40' : 'bg-white'}`}
-                                >
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-sm font-bold capitalize text-ink">{artName}</span>
-                                    <span className="rounded bg-surface px-2 py-0.5 text-xs font-semibold text-gray-700">
-                                      {subTotal} pcs
-                                    </span>
-                                  </div>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {artLines.map((l, i) => {
-                                      const isStd = l.type_ligne === 'standard';
-                                      const dispo = isStd ? findMatchingStock(produitsFinis, artName, l.couleur, l.taille) : null;
-                                      const rupture = dispo !== null && dispo < l.quantite;
-                                      const st = l.expedie ? 'livre' : (l.statut_ligne ?? (isStd ? 'a_reserver' : 'en_production'));
-                                      return (
-                                        <span key={l.id || i} className="inline-flex flex-wrap items-center gap-1.5 rounded border border-gray-200 bg-surface/60 px-2.5 py-1 text-xs font-medium text-ink">
-                                          <span>
-                                            <strong>{l.quantite}</strong> × {l.taille} <span className="text-gray-600">({l.couleur})</span>
-                                          </span>
-                                          <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isStd ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-900'}`}>
-                                            {isStd ? 'Standard' : 'Personnalisé'}
-                                          </span>
-                                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[st] ?? 'bg-gray-100 text-gray-700 border-gray-300'}`}>
-                                            {STATUT_LIGNE_LABELS[st] ?? st}
-                                          </span>
-                                          {isStd && dispo !== null && st === 'a_reserver' && (
-                                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${rupture ? 'bg-red-50 text-brand' : 'bg-green-100 text-green-800'}`}>
-                                              {rupture ? `⚠ En rupture (stock : ${dispo})` : `Stock : ${dispo}`}
-                                            </span>
-                                          )}
-                                        </span>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Images enregistrées avec la commande */}
+                    <div className="flex flex-col gap-3 p-4">
+                      {/* Images enregistrées avec la commande (en haut si présentes) */}
                       {cmdImages.length > 0 && (
                         <div className="flex flex-col gap-1.5">
-                          <div className="text-xs font-bold uppercase tracking-wide text-gray-500">
-                            Images de la commande ({cmdImages.length})
+                          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                            Images ({cmdImages.length})
                           </div>
                           <ImageThumbs
                             images={cmdImages.map((im) => ({
@@ -1407,40 +1352,157 @@ export default function NouvelleCommande() {
                         </div>
                       )}
 
-                      {/* Détails personnalisation structurés */}
-                      {parsedNotes.items.length > 0 && (
-                        <div className="flex flex-col gap-2">
-                          <div className="text-xs font-bold uppercase tracking-wide text-gray-500">
-                            Personnalisation & détails
-                          </div>
-                          <div className="flex flex-col gap-2">
-                            {parsedNotes.items.map((it, ii) => (
-                              <div key={ii} className="flex flex-col gap-1.5 rounded border border-gray-200 bg-surface/50 px-3.5 py-2.5">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-sm font-bold capitalize text-ink">{it.nom}</span>
-                                  {it.marquage && (
-                                    <span className="rounded bg-brand/10 px-2.5 py-0.5 text-xs font-bold text-brand">
-                                      🧵 {it.marquage}
+                      {/* Articles & quantités (organisés par article, puis par couleur & tailles en ligne) */}
+                      {byArticle.size > 0 && (() => {
+                        const matchedNoteIdx = new Set<number>();
+                        const findNoteForArticle = (artName: string) => {
+                          const norm = artName.trim().toLowerCase();
+                          const idx = parsedNotes.items.findIndex(
+                            (it, i) => !matchedNoteIdx.has(i) && it.nom.trim().toLowerCase() === norm,
+                          );
+                          if (idx >= 0) {
+                            matchedNoteIdx.add(idx);
+                            return parsedNotes.items[idx];
+                          }
+                          return null;
+                        };
+
+                        const articleCards = [...byArticle.entries()].map(([artName, artLines]) => {
+                          const subTotal = artLines.reduce((s, l) => s + l.quantite, 0);
+                          const types = new Set(artLines.map((l) => (l.type_ligne === 'standard' ? 'standard' : 'personnalise')));
+                          const singleType = types.size === 1 ? [...types][0] : null;
+                          const statuses = new Set(
+                            artLines.map((l) => l.expedie ? 'livre' : (l.statut_ligne ?? (l.type_ligne === 'standard' ? 'a_reserver' : 'en_production'))),
+                          );
+                          const singleStatus = statuses.size === 1 ? [...statuses][0] : null;
+
+                          const byColor = new Map<string, typeof artLines>();
+                          for (const l of artLines) {
+                            const col = l.couleur?.trim() || 'Standard';
+                            byColor.set(col, [...(byColor.get(col) ?? []), l]);
+                          }
+
+                          const noteItem = findNoteForArticle(artName);
+
+                          return (
+                            <div key={artName} className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+                              {/* En-tête de l'article : nom complet + badges communs + sous-total */}
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-surface/70 px-3.5 py-2">
+                                <span className="text-sm font-bold capitalize text-ink">{artName}</span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {singleType && (
+                                    <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${singleType === 'standard' ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-900'}`}>
+                                      {singleType === 'standard' ? 'Standard' : 'Personnalisé'}
                                     </span>
                                   )}
-                                  {it.emplacement && (
-                                    <span className="rounded border border-gray-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-ink">
-                                      📍 {it.emplacement}
+                                  {singleStatus && (
+                                    <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${STATUT_LIGNE_CLASSES[singleStatus] ?? 'bg-gray-100 text-gray-700 border-gray-300'}`}>
+                                      {STATUT_LIGNE_LABELS[singleStatus] ?? singleStatus}
                                     </span>
                                   )}
+                                  <span className="rounded-full bg-ink px-2.5 py-0.5 text-xs font-bold text-white">
+                                    {subTotal} pcs
+                                  </span>
                                 </div>
-                                {(it.logo || it.dim || it.autres.length > 0) && (
-                                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs leading-relaxed text-gray-700">
-                                    {it.logo && <span><strong className="text-ink">Logo :</strong> {it.logo}</span>}
-                                    {it.dim && <span><strong className="text-ink">Dimensions :</strong> {it.dim}</span>}
-                                    {it.autres.length > 0 && <span><strong className="text-ink">Remarque :</strong> {it.autres.join(' · ')}</span>}
+                              </div>
+
+                              {/* Tailles regroupées par couleur en grille compacte */}
+                              <div className="flex flex-col gap-2 px-3.5 py-2.5">
+                                {[...byColor.entries()].map(([col, colLines]) => (
+                                  <div key={col} className="flex flex-wrap items-center gap-2">
+                                    <span className="min-w-[70px] rounded bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-700">
+                                      🎨 {col}
+                                    </span>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {colLines.map((l, i) => {
+                                        const isStd = l.type_ligne === 'standard';
+                                        const dispo = isStd ? findMatchingStock(produitsFinis, artName, l.couleur, l.taille) : null;
+                                        const rupture = dispo !== null && dispo < l.quantite;
+                                        const st = l.expedie ? 'livre' : (l.statut_ligne ?? (isStd ? 'a_reserver' : 'en_production'));
+                                        return (
+                                          <span
+                                            key={l.id || i}
+                                            className="inline-flex items-center gap-1.5 rounded-md border border-gray-200 bg-surface/50 px-2.5 py-1 text-xs text-ink"
+                                          >
+                                            <span className="font-bold text-ink">{l.taille}</span>
+                                            <span className="text-gray-400">×</span>
+                                            <strong className="text-brand">{l.quantite}</strong>
+                                            {!singleType && (
+                                              <span className={`rounded px-1 py-0.5 text-[10px] font-bold ${isStd ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-900'}`}>
+                                                {isStd ? 'Std' : 'Perso'}
+                                              </span>
+                                            )}
+                                            {!singleStatus && (
+                                              <span className={`rounded border px-1 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[st] ?? 'bg-gray-100 text-gray-700 border-gray-300'}`}>
+                                                {STATUT_LIGNE_LABELS[st] ?? st}
+                                              </span>
+                                            )}
+                                            {isStd && dispo !== null && st === 'a_reserver' && (
+                                              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${rupture ? 'bg-red-50 text-brand' : 'bg-green-100 text-green-800'}`}>
+                                                {rupture ? `⚠ Rupture (${dispo})` : `Stock : ${dispo}`}
+                                              </span>
+                                            )}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                ))}
+
+                                {/* Personnalisation rattachée directement à cet article */}
+                                {noteItem && (noteItem.marquage || noteItem.emplacement || noteItem.logo || noteItem.dim || noteItem.autres.length > 0) && (
+                                  <div className="mt-1 flex flex-wrap items-center gap-2 border-t border-dashed border-gray-200 pt-2 text-xs">
+                                    {noteItem.marquage && (
+                                      <span className="rounded bg-brand/10 px-2 py-0.5 font-bold text-brand">
+                                        🧵 {noteItem.marquage}
+                                      </span>
+                                    )}
+                                    {noteItem.emplacement && (
+                                      <span className="rounded border border-gray-200 bg-white px-2 py-0.5 font-semibold text-ink">
+                                        📍 {noteItem.emplacement}
+                                      </span>
+                                    )}
+                                    {noteItem.logo && <span className="text-gray-700"><strong className="text-ink">Logo :</strong> {noteItem.logo}</span>}
+                                    {noteItem.dim && <span className="text-gray-700"><strong className="text-ink">Dim :</strong> {noteItem.dim}</span>}
+                                    {noteItem.autres.length > 0 && <span className="text-gray-700"><strong className="text-ink">Remarque :</strong> {noteItem.autres.join(' · ')}</span>}
                                   </div>
                                 )}
                               </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                            </div>
+                          );
+                        });
+
+                        const remainingNotes = parsedNotes.items.filter((_, i) => !matchedNoteIdx.has(i));
+
+                        return (
+                          <>
+                            <div className="flex flex-col gap-2.5">
+                              <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                                Articles & quantités ({byArticle.size})
+                              </div>
+                              {articleCards}
+                            </div>
+
+                            {remainingNotes.length > 0 && (
+                              <div className="flex flex-col gap-1.5">
+                                <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                                  Autres détails & personnalisation
+                                </div>
+                                {remainingNotes.map((it, ii) => (
+                                  <div key={ii} className="flex flex-wrap items-center gap-2 rounded border border-gray-200 bg-surface/50 px-3 py-2 text-xs">
+                                    <span className="font-bold capitalize text-ink">{it.nom}</span>
+                                    {it.marquage && <span className="rounded bg-brand/10 px-2 py-0.5 font-bold text-brand">🧵 {it.marquage}</span>}
+                                    {it.emplacement && <span className="rounded border border-gray-200 bg-white px-2 py-0.5 font-semibold text-ink">📍 {it.emplacement}</span>}
+                                    {it.logo && <span className="text-gray-700"><strong className="text-ink">Logo :</strong> {it.logo}</span>}
+                                    {it.dim && <span className="text-gray-700"><strong className="text-ink">Dim :</strong> {it.dim}</span>}
+                                    {it.autres.length > 0 && <span className="text-gray-700"><strong className="text-ink">Remarque :</strong> {it.autres.join(' · ')}</span>}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   </Card>
                 );
