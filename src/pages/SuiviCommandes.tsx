@@ -9,6 +9,8 @@ import { formatDate } from '../lib/format';
 import type { StatutLigne, TacheJour, TypeLigne } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs } from '../components/ImagePicker';
+import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
+import { StockReceptionsPanel } from '../components/StockReceptionsPanel';
 
 interface CommandeSuiviRow {
   id: string;
@@ -21,6 +23,10 @@ interface CommandeSuiviRow {
   chaine_production: string | null;
   rd_express_travail_fait?: boolean;
   rd_express_finition?: boolean;
+  last_update_at?: string | null;
+  last_update_by?: string | null;
+  last_update_role?: string | null;
+  last_update_summary?: string | null;
   clients?: { nom: string } | null;
   commande_lignes?: {
     id: string;
@@ -61,16 +67,18 @@ export function CommandesStatusTable({
   compact?: boolean;
 }) {
   const { hasAnyRole } = useAuth();
-  const canManageRdExpress = hasAnyRole(['admin', 'responsable', 'responsable_rd_express']);
+  const canManageRdExpress = hasAnyRole(['ordo', 'responsable', 'responsable_rd_express']);
+  const isStockRole = hasAnyRole(['responsable_stock', 'ordo']);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'en_cours' | 'livree'>('all');
+  const [openRecCmdIds, setOpenRecCmdIds] = useState<Record<string, boolean>>({});
 
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'suivi'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, rd_express_travail_fait, rd_express_finition, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modele_base_type, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, modele_base_type, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(120);
       if (error) throw error;
@@ -226,8 +234,15 @@ export function CommandesStatusTable({
                   </span>
                 </div>
 
-                {/* Corps : Infos Chaîne / Perso / Photos + Liste des articles */}
+                {/* Corps : Notes, Mis à jour, Infos Chaîne / Perso / Photos + Liste des articles */}
                 <div className="flex flex-col gap-3 px-4 py-3">
+                  <LastUpdateBadge
+                    at={cmd.last_update_at}
+                    by={cmd.last_update_by}
+                    role={cmd.last_update_role}
+                    summary={cmd.last_update_summary}
+                  />
+                  <HighlightedNotesBlock commandeId={cmd.id} legacyNote={cmd.notes} allowAdd={!compact} />
                   {/* Bandeau métadonnées compact (Chaîne R&D/Express + Personnalisation + Photos) */}
                   {(rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent' || cmdImgs.length > 0) && (
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -303,6 +318,22 @@ export function CommandesStatusTable({
                           <span className="shrink-0 font-semibold">{ln.etape}</span>
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {/* Suivi Responsable Stock : Reçu vs Production */}
+                  {!compact && rawLines.length > 0 && (
+                    <div>
+                      {!isStockRole && !openRecCmdIds[cmd.id] ? (
+                        <button
+                          type="button"
+                          onClick={() => setOpenRecCmdIds((p) => ({ ...p, [cmd.id]: true }))}
+                          className="rounded border border-gray-200 bg-surface px-2.5 py-1 text-[11px] font-semibold text-gray-700 hover:border-brand hover:text-brand"
+                        >
+                          📦 Voir suivi Stock (Reçu vs Production)
+                        </button>
+                      ) : (
+                        <StockReceptionsPanel commandeId={cmd.id} lignes={rawLines} />
+                      )}
                     </div>
                   )}
                 </div>

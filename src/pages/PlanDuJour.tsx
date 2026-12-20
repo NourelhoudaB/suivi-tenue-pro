@@ -16,6 +16,7 @@ import { formatDate, formatTaskDuration } from '../lib/format';
 import type { AppRole, Priorite, ProductionRole, SemiFiniStock, TacheJour, TacheModele, TypeTravail, UserRoleRow } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
+import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
 interface ComboOption {
@@ -136,6 +137,7 @@ interface FormState {
   etiquetage_operateur: string;
   semi_fini_stock_id: string;
   semi_fini_etat: string;
+  semi_fini_qte_remise: string;
   texte_logo: string;
   dimensions_logo: string;
   produit_fini: boolean;
@@ -154,7 +156,7 @@ const emptyForm = (role: ProductionRole = 'modeliste'): FormState => ({
   tissu_ref: '', tissu_couleur: '', tissu_dispo_m: '', laize_cm: '', nb_plis: '',
   fournisseur: '', longueur_matelas: '', lot: '', tailles_txt: '', quantite_prevue: '',
   ref_trace_tache_id: '', priorite_coupe: '', nb_bundles: '', consignes_etiquette: '',
-  consignes_transfert: '', etiquetage_destination: '', etiquetage_operateur: '', semi_fini_stock_id: '', semi_fini_etat: '', texte_logo: '', dimensions_logo: '',
+  consignes_transfert: '', etiquetage_destination: '', etiquetage_operateur: '', semi_fini_stock_id: '', semi_fini_etat: '', semi_fini_qte_remise: '', texte_logo: '', dimensions_logo: '',
   produit_fini: false, broderie_provenance: 'etiquetage', wilcom_fiche_notes: '',
   type_marquage: '', emplacements_list: [], emplacements_autre: '', existing_extras: {}, images: [],
 });
@@ -205,6 +207,7 @@ function taskToForm(t: TacheJour): FormState {
     etiquetage_operateur: ex.etiquetage_operateur ?? '',
     semi_fini_stock_id: ex.semi_fini_stock_id ?? '',
     semi_fini_etat: ex.semi_fini_etat ?? '',
+    semi_fini_qte_remise: ex.semi_fini_qte_remise ?? '',
     texte_logo: ex.texte_logo ?? '',
     dimensions_logo: ex.dimensions_logo ?? '',
     produit_fini: ex.produit_fini === '1',
@@ -436,6 +439,24 @@ export default function PlanDuJour() {
       else delete extras.etiquetage_operateur;
       if (f.semi_fini_stock_id) extras.semi_fini_stock_id = f.semi_fini_stock_id;
       if (f.semi_fini_etat) extras.semi_fini_etat = f.semi_fini_etat;
+      if (f.semi_fini_qte_remise.trim()) extras.semi_fini_qte_remise = f.semi_fini_qte_remise.trim();
+
+      // Vérification stock semi-fini avant remise à Étiquetage (UI + base de données)
+      const qteRemise = f.role_cible === 'etiquetage' && f.semi_fini_stock_id
+        ? parseInt(f.semi_fini_qte_remise || f.quantite_prevue || '0', 10) || 0
+        : 0;
+      const alreadyRemis = parseInt(f.existing_extras?.semi_fini_qte_remise_deduite || '0', 10) || 0;
+      const deltaRemise = Math.max(0, qteRemise - alreadyRemis);
+      if (f.role_cible === 'etiquetage' && f.semi_fini_stock_id && !f.id && qteRemise <= 0) {
+        throw new Error('Indiquez la quantité de pièces semi-fini remise à Étiquetage (> 0)');
+      }
+      if (deltaRemise > 0 && f.semi_fini_stock_id) {
+        const sfMatch = semiFiniDispo.find((x) => x.row.id === f.semi_fini_stock_id);
+        if (sfMatch && sfMatch.restant !== null && deltaRemise > sfMatch.restant) {
+          throw new Error(`Stock semi-fini insuffisant : ${sfMatch.restant} pièce(s) disponible(s), ${deltaRemise} demandée(s)`);
+        }
+        extras.semi_fini_qte_remise_deduite = String(alreadyRemis + deltaRemise);
+      }
       if (f.texte_logo.trim()) extras.texte_logo = f.texte_logo.trim();
       if (f.dimensions_logo.trim()) extras.dimensions_logo = f.dimensions_logo.trim();
       const isPf = f.commande_id ? Boolean(autoProduitFini) : f.produit_fini;
@@ -498,6 +519,22 @@ export default function PlanDuJour() {
       const { error: detErr } = await supabase.from('tache_details').upsert(details, { onConflict: 'tache_id' });
       if (detErr) throw detErr;
 
+      // Si Ordo/Manager remet du semi-fini à Étiquetage : déduire automatiquement le stock + enregistrer le mouvement (vérifié côté DB)
+      if (deltaRemise > 0 && f.semi_fini_stock_id) {
+        const { error: dedErr } = await supabase.rpc('deduire_stock_semi_fini', {
+          p_semi_fini_id: f.semi_fini_stock_id,
+          p_quantite: deltaRemise,
+          p_type_mouvement: 'remise_etiquetage',
+          p_commande_id: f.commande_id || null,
+          p_tache_id: tacheId,
+          p_destination: f.etiquetage_destination || '',
+          p_operateur: f.etiquetage_operateur.trim() || '',
+          p_note: `Remis à Étiquetage (${f.titre.trim()})`,
+          p_date: date,
+        });
+        if (dedErr) throw new Error(dedErr.message);
+      }
+
       // Si le Manager enregistre une destination sur un ordre Étiquetage, la répercuter sur l'état de la commande
       if (f.role_cible === 'etiquetage' && f.commande_id && f.etiquetage_destination) {
         await supabase.from('commandes').update({ chaine_production: f.etiquetage_destination }).eq('id', f.commande_id);
@@ -521,6 +558,8 @@ export default function PlanDuJour() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['commandes'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
       toast(form.id ? 'Tâche mise à jour' : 'Tâche ajoutée', 'ok');
       setShowForm(false);
       setShowTech(false);
@@ -1073,6 +1112,32 @@ export default function PlanDuJour() {
                         📋 Ouvrir pop-up Semi-fini
                       </Btn>
                     </div>
+                    {form.semi_fini_stock_id && (() => {
+                      const sfSel = semiFiniDispo.find((x) => x.row.id === form.semi_fini_stock_id);
+                      const maxDispo = sfSel?.restant ?? null;
+                      return (
+                        <div className="rounded border border-amber-300 bg-amber-50/70 p-2.5 sm:col-span-2">
+                          <label className="mb-1 block text-[11px] font-bold text-amber-950">
+                            Quantité semi-fini remise à Étiquetage *{' '}
+                            {maxDispo !== null && (
+                              <span className="font-semibold text-brand">(Stock disponible : {maxDispo} pcs)</span>
+                            )}
+                          </label>
+                          <Input
+                            type="number"
+                            min={1}
+                            max={maxDispo ?? undefined}
+                            value={form.semi_fini_qte_remise}
+                            onChange={(e) => setForm({ ...form, semi_fini_qte_remise: e.target.value, quantite_prevue: e.target.value })}
+                            placeholder="Ex: 20"
+                            className="w-full font-bold"
+                          />
+                          <p className="mt-1 text-[10px] text-amber-900">
+                            Le stock semi-fini sera automatiquement déduit de cette quantité et le mouvement enregistré.
+                          </p>
+                        </div>
+                      );
+                    })()}
                     <div className="sm:col-span-2">
                       <label className="mb-1 block text-[11px] font-semibold text-gray-600">
                         Dispatcher à (Étiquetage) *
@@ -1390,6 +1455,18 @@ export default function PlanDuJour() {
 
                 {open && (
                   <div className="flex flex-col gap-2.5 border-t border-gray-100 bg-surface/60 px-3 py-3 text-xs">
+                    <LastUpdateBadge
+                      at={t.last_update_at}
+                      by={t.last_update_by}
+                      role={t.last_update_role}
+                      summary={t.last_update_summary}
+                      fallbackAt={t.updated_at}
+                    />
+                    <HighlightedNotesBlock
+                      commandeId={t.commande_id}
+                      tacheId={t.id}
+                      legacyNote={t.instructions}
+                    />
                     {t.statut !== 'termine' && (
                       <div className="flex flex-wrap items-center gap-2 rounded border border-gray-200 bg-white px-2.5 py-2">
                         <span className="font-bold text-ink">👤 Dispatcher à :</span>
@@ -1714,6 +1791,7 @@ export default function PlanDuJour() {
                                 tissu_couleur: row.couleur,
                                 tailles_txt: row.taille && restant ? `${row.taille}:${restant}` : (row.taille || f.tailles_txt),
                                 quantite_prevue: restant != null ? String(restant) : f.quantite_prevue,
+                                semi_fini_qte_remise: restant != null ? String(restant) : f.semi_fini_qte_remise,
                                 semi_fini_stock_id: row.id,
                                 semi_fini_etat: etatDisplay,
                               }));

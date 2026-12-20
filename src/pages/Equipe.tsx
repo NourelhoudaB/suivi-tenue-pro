@@ -20,6 +20,7 @@ export default function Equipe() {
   const [role, setRole] = useState<AppRole>('modeliste');
   const [extraRoles, setExtraRoles] = useState<AppRole[]>([]);
   const [actif, setActif] = useState(true);
+  const [mustChangePwd, setMustChangePwd] = useState(true);
 
   const { data: allUserRoles = [] } = useQuery({
     queryKey: ['user_roles', 'all'],
@@ -44,6 +45,7 @@ export default function Equipe() {
         p_phone: phone.trim() || null,
         p_actif: actif,
         p_extra_roles: extraRoles.filter((r) => r !== role),
+        p_must_change_password: mustChangePwd,
       });
       if (error) throw new Error(error.message);
     },
@@ -57,6 +59,7 @@ export default function Equipe() {
       setPhone('');
       setExtraRoles([]);
       setActif(true);
+      setMustChangePwd(true);
       setShowCreate(false);
     },
     onError: (e: Error) => toast(e.message, 'err'),
@@ -193,6 +196,16 @@ export default function Equipe() {
                 onChange={(e) => setActif(e.target.checked)}
               />
               Activer le compte immédiatement
+            </label>
+
+            <label className="flex items-center gap-2 text-xs font-semibold text-ink">
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-red-600"
+                checked={mustChangePwd}
+                onChange={(e) => setMustChangePwd(e.target.checked)}
+              />
+              Forcer le changement de mot de passe à la première connexion
             </label>
 
             <Btn type="submit" disabled={createAccount.isPending} block>

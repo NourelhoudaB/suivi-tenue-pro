@@ -9,20 +9,23 @@ import { formatTaskDuration } from '../lib/format';
 import type { TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
+import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
+
+type DtfSupport = 'semi_fini' | 'produit_fini';
 
 interface DtfStepDef {
   key: 'dtf_test_logo' | 'dtf_validation_logo' | 'dtf_lancement_logo' | 'dtf_presse_semi_fini' | 'dtf_presse_produit_fini';
   label: string;
 }
 
-const DTF_STEPS: DtfStepDef[] = [
+const DTF_BASE_STEPS: DtfStepDef[] = [
   { key: 'dtf_test_logo', label: '1. Test logo' },
   { key: 'dtf_validation_logo', label: '2. Validation logo' },
   { key: 'dtf_lancement_logo', label: '3. Lancement logo' },
-  { key: 'dtf_presse_semi_fini', label: '4. Presse logo semi-fini' },
-  { key: 'dtf_presse_produit_fini', label: '5. Presse logo produit fini' },
 ];
+const DTF_STEP_SEMI_FINI: DtfStepDef = { key: 'dtf_presse_semi_fini', label: '4. Presse logo semi-fini' };
+const DTF_STEP_PRODUIT_FINI: DtfStepDef = { key: 'dtf_presse_produit_fini', label: '5. Presse logo produit fini' };
 
 function FicheImpressionCard({
   task,
@@ -42,7 +45,14 @@ function FicheImpressionCard({
   const telephone = ex.client_tel || '';
   const modele = task.modele || task.titre;
   const commandeRef = ex.commande_ref || task.commandes?.reference || '';
-  const isProduitFini = ex.produit_fini === '1';
+  const [support, setSupport] = useState<DtfSupport>(() =>
+    ex.dtf_support === 'produit_fini' || (!ex.dtf_support && ex.produit_fini === '1') ? 'produit_fini' : 'semi_fini',
+  );
+  const isProduitFini = support === 'produit_fini';
+  const activeSteps: DtfStepDef[] = [
+    ...DTF_BASE_STEPS,
+    isProduitFini ? DTF_STEP_PRODUIT_FINI : DTF_STEP_SEMI_FINI,
+  ];
   const coupeTerminee = ex.coupe_terminee === '1' || (task.commande_id ? coupeDoneByCmd.has(task.commande_id) : false);
 
   const [stepsState, setStepsState] = useState<Record<DtfStepDef['key'], boolean>>({
@@ -56,14 +66,22 @@ function FicheImpressionCard({
   const [saving, setSaving] = useState(false);
 
   const isDone = task.statut === 'termine';
-  const completedCount = DTF_STEPS.filter((s) => stepsState[s.key]).length;
-  const currentStepIdx = DTF_STEPS.findIndex((s) => !stepsState[s.key]);
+  const completedCount = activeSteps.filter((s) => stepsState[s.key]).length;
+  const currentStepIdx = activeSteps.findIndex((s) => !stepsState[s.key]);
 
-  async function persist(nextSteps: Record<DtfStepDef['key'], boolean>, nextStatut?: 'en_cours' | 'termine', msg?: string) {
+  async function persist(
+    nextSteps: Record<DtfStepDef['key'], boolean>,
+    nextStatut?: 'en_cours' | 'termine',
+    msg?: string,
+    overrideSupport?: DtfSupport,
+  ) {
+    const chosenSupport = overrideSupport ?? support;
     setSaving(true);
     try {
       const nextExtras: Record<string, string> = {
         ...ex,
+        dtf_support: chosenSupport,
+        produit_fini: chosenSupport === 'produit_fini' ? '1' : '',
         dtf_test_logo: nextSteps.dtf_test_logo ? '1' : '',
         dtf_validation_logo: nextSteps.dtf_validation_logo ? '1' : '',
         dtf_lancement_logo: nextSteps.dtf_lancement_logo ? '1' : '',
@@ -96,6 +114,7 @@ function FicheImpressionCard({
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(task.commande_id, task.id, `Impression DTF : ${msg ?? 'mise à jour'}`);
       toast(msg ?? 'Étape enregistrée ✔', 'ok');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur', 'err');
@@ -105,7 +124,7 @@ function FicheImpressionCard({
   }
 
   async function validateStep(idx: number) {
-    const step = DTF_STEPS[idx];
+    const step = activeSteps[idx];
     const nextSteps = { ...stepsState, [step.key]: true };
     setStepsState(nextSteps);
     const nextStatut = task.statut === 'a_faire' ? 'en_cours' : undefined;
@@ -141,6 +160,20 @@ function FicheImpressionCard({
         </div>
       </div>
 
+      <LastUpdateBadge
+        at={task.last_update_at}
+        by={task.last_update_by}
+        role={task.last_update_role}
+        summary={task.last_update_summary}
+        fallbackAt={task.updated_at}
+      />
+
+      <HighlightedNotesBlock
+        commandeId={task.commande_id}
+        tacheId={task.id}
+        legacyNote={task.instructions}
+      />
+
       <FicheCommandeCard
         client={client}
         telephone={telephone}
@@ -152,21 +185,48 @@ function FicheImpressionCard({
         images={task.task_images}
       />
 
-      {/* 5 étapes séquentielles une par une */}
+      {/* Choix du parcours DTF par commande : Sur semi-fini (1-2-3-4) ou Sur produit fini (1-2-3-5) */}
       <div className="flex flex-col gap-2 rounded border border-gray-300 bg-surface/50 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-bold text-brand">🖨 Parcours Impression DTF</div>
+          <div className="inline-flex rounded border border-gray-300 bg-white p-0.5">
+            {([
+              ['semi_fini', 'Sur semi-fini (1-2-3-4)'],
+              ['produit_fini', 'Sur produit fini (1-2-3-5)'],
+            ] as const).map(([v, lbl]) => (
+              <button
+                key={v}
+                type="button"
+                disabled={isDone || saving}
+                onClick={() => {
+                  setSupport(v);
+                  persist(stepsState, undefined, `Parcours DTF : ${v === 'semi_fini' ? 'Sur semi-fini' : 'Sur produit fini'}`, v);
+                }}
+                className={`min-h-[30px] rounded px-2.5 text-[11px] font-bold transition-colors ${
+                  support === v ? 'bg-brand text-white' : 'text-ink hover:bg-surface'
+                } disabled:opacity-60`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="flex items-center justify-between gap-2">
-          <div className="font-bold text-brand">🖨 Étapes Impression DTF (une par une)</div>
-          <span className="font-bold text-ink">{completedCount} / {DTF_STEPS.length}</span>
+          <span className="text-[11px] font-semibold text-gray-600">
+            Étapes requises ({isProduitFini ? '1 → 2 → 3 → 5' : '1 → 2 → 3 → 4'})
+          </span>
+          <span className="font-bold text-ink">{completedCount} / {activeSteps.length}</span>
         </div>
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
           <div
             className="h-full rounded-full bg-brand transition-all"
-            style={{ width: `${Math.round((completedCount / DTF_STEPS.length) * 100)}%` }}
+            style={{ width: `${Math.round((completedCount / activeSteps.length) * 100)}%` }}
           />
         </div>
 
         <div className="flex flex-col gap-1.5">
-          {DTF_STEPS.map((step, idx) => {
+          {activeSteps.map((step, idx) => {
             const done = stepsState[step.key];
             const isCurrent = !isDone && idx === currentStepIdx;
             const locked = !done && !isCurrent;
@@ -228,7 +288,7 @@ function FicheImpressionCard({
             onClick={() => persist(stepsState, 'termine', 'Impression DTF terminée ✔')}
             className="flex-1"
           >
-            {currentStepIdx === -1 ? '✔ Terminer Impression DTF' : `Validez les étapes (étape ${currentStepIdx + 1}/5)`}
+            {currentStepIdx === -1 ? '✔ Terminer Impression DTF' : `Validez les étapes (${completedCount}/${activeSteps.length})`}
           </Btn>
         </div>
       )}

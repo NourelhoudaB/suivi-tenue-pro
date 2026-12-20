@@ -1,0 +1,411 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { supabase } from '../lib/supabase';
+import { useAuth } from '../lib/auth';
+import { useCommandeImages } from '../lib/planJour';
+import { formatDate, formatDateTime } from '../lib/format';
+import type { ChaineReception, SemiFiniMouvement } from '../lib/types';
+import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
+import { ImageThumbs } from '../components/ImagePicker';
+import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
+import { useToast } from '../components/Toast';
+
+interface ChaineCommande {
+  id: string;
+  reference: string;
+  date_commande: string;
+  date_livraison: string | null;
+  notes: string | null;
+  chaine_production: string | null;
+  last_update_at: string | null;
+  last_update_by: string | null;
+  last_update_role: string | null;
+  last_update_summary: string | null;
+  clients?: { nom: string } | null;
+  commande_lignes?: {
+    id: string;
+    taille: string;
+    couleur: string;
+    quantite: number;
+    modeles?: { nom: string } | null;
+  }[];
+}
+
+export default function ChefChaine() {
+  const { profile, hasAnyRole } = useAuth();
+  const qc = useQueryClient();
+  const toast = useToast();
+
+  const fixedChaine: 'chaine_1' | 'chaine_2' | null =
+    profile?.role === 'chef_chaine_1'
+      ? 'chaine_1'
+      : profile?.role === 'chef_chaine_2'
+        ? 'chaine_2'
+        : null;
+
+  const [selectedChaine, setSelectedChaine] = useState<'chaine_1' | 'chaine_2'>(fixedChaine ?? 'chaine_1');
+  const activeChaine = fixedChaine ?? selectedChaine;
+  const canMarkReceived =
+    (activeChaine === 'chaine_1' && hasAnyRole(['chef_chaine_1', 'ordo', 'responsable'])) ||
+    (activeChaine === 'chaine_2' && hasAnyRole(['chef_chaine_2', 'ordo', 'responsable']));
+
+  const [search, setSearch] = useState('');
+  const [confirmingMouvId, setConfirmingMouvId] = useState<string | null>(null);
+  const [qteRecueDraft, setQteRecueDraft] = useState('');
+  const [noteRecueDraft, setNoteRecueDraft] = useState('');
+
+  const { data: commandes = [], isLoading: loadingCmds } = useQuery({
+    queryKey: ['commandes', 'chef_chaine', activeChaine],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('commandes')
+        .select('id, reference, date_commande, date_livraison, notes, chaine_production, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom), commande_lignes(id, taille, couleur, quantite, modeles(nom))')
+        .eq('chaine_production', activeChaine)
+        .order('created_at', { ascending: false })
+        .limit(120);
+      if (error) throw error;
+      return (data ?? []) as unknown as ChaineCommande[];
+    },
+  });
+
+  const cmdIds = useMemo(() => commandes.map((c) => c.id), [commandes]);
+  const { data: imagesByCmd } = useCommandeImages(cmdIds);
+
+  const { data: mouvements = [], isLoading: loadingMouv } = useQuery({
+    queryKey: ['semi_fini_mouvements', 'chef_chaine', activeChaine],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('semi_fini_mouvements')
+        .select('*')
+        .eq('destination', activeChaine)
+        .in('type_mouvement', ['production', 'etiquete', 'remise_etiquetage'])
+        .order('date_mouvement', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(300);
+      if (error) return [] as SemiFiniMouvement[];
+      return (data ?? []) as SemiFiniMouvement[];
+    },
+  });
+
+  const { data: receptions = [] } = useQuery({
+    queryKey: ['chaine_receptions', activeChaine],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('chaine_receptions')
+        .select('*, auteur:profiles!chaine_receptions_received_by_fkey(full_name)')
+        .eq('chaine', activeChaine)
+        .order('received_at', { ascending: false })
+        .limit(300);
+      if (error) return [] as ChaineReception[];
+      return (data ?? []) as unknown as ChaineReception[];
+    },
+  });
+
+  const marquerRecu = useMutation({
+    mutationFn: async (m: SemiFiniMouvement) => {
+      const q = parseInt(qteRecueDraft || String(m.quantite), 10);
+      if (!Number.isFinite(q) || q <= 0) throw new Error('Indiquez une quantité reçue > 0');
+      const { error } = await supabase.from('chaine_receptions').insert({
+        commande_id: m.commande_id,
+        mouvement_id: m.id,
+        chaine: activeChaine,
+        article: m.article,
+        couleur: m.couleur ?? '',
+        taille: m.taille ?? '',
+        quantite: q,
+        note: noteRecueDraft.trim(),
+      });
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['chaine_receptions', activeChaine] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      setConfirmingMouvId(null);
+      setQteRecueDraft('');
+      setNoteRecueDraft('');
+      toast('Pièces marquées comme reçues ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const filteredCmds = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return commandes;
+    return commandes.filter((c) => {
+      const arts = (c.commande_lignes ?? []).map((l) => `${l.modeles?.nom ?? ''} ${l.couleur} ${l.taille}`).join(' ');
+      return `${c.reference} ${c.clients?.nom ?? ''} ${c.notes ?? ''} ${arts}`.toLowerCase().includes(q);
+    });
+  }, [commandes, search]);
+
+  const standaloneMouv = useMemo(
+    () => mouvements.filter((m) => !m.commande_id),
+    [mouvements],
+  );
+
+  const chaineLabel = activeChaine === 'chaine_1' ? 'Chaîne 1' : 'Chaîne 2';
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageTitle
+        right={
+          !fixedChaine ? (
+            <div className="inline-flex rounded-lg border border-gray-200 bg-surface p-0.5">
+              {([
+                ['chaine_1', 'Chaîne 1'],
+                ['chaine_2', 'Chaîne 2'],
+              ] as const).map(([v, lbl]) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setSelectedChaine(v)}
+                  className={`min-h-[34px] rounded-md px-3 text-xs font-bold ${
+                    activeChaine === v ? 'bg-brand text-white' : 'text-ink'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="rounded bg-ink px-2.5 py-1 text-xs font-bold text-white">{chaineLabel}</span>
+          )
+        }
+      >
+        Chef {chaineLabel}
+      </PageTitle>
+
+      <Input
+        type="search"
+        placeholder="Rechercher référence, client, article, couleur…"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="!min-h-[42px] text-xs"
+      />
+
+      {loadingCmds || loadingMouv ? (
+        <Spinner />
+      ) : !filteredCmds.length && !standaloneMouv.length ? (
+        <Empty text={`Aucune commande ou pièce envoyée à ${chaineLabel}.`} />
+      ) : (
+        <div className="flex flex-col gap-4">
+          {filteredCmds.map((cmd) => {
+            const imgs = (imagesByCmd?.[cmd.id] ?? []).map((im) => ({
+              source: im.source,
+              url: im.url,
+              titre: im.titre,
+              produit_url: im.produit_url,
+            }));
+            const cmdMouv = mouvements.filter((m) => m.commande_id === cmd.id);
+            const cmdRec = receptions.filter((r) => r.commande_id === cmd.id);
+            const totalCmd = (cmd.commande_lignes ?? []).reduce((s, l) => s + l.quantite, 0);
+
+            return (
+              <Card key={cmd.id} className="flex flex-col gap-3 border-l-4 border-l-ink">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-serif text-base font-bold text-ink">{cmd.clients?.nom || 'Client'}</h2>
+                      <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-bold text-white">{chaineLabel}</span>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-xs text-gray-500">
+                      <span className="font-mono font-semibold text-gray-700">{cmd.reference}</span>
+                      <span>· {totalCmd} pcs</span>
+                      {cmd.date_livraison && (
+                        <span>· Livraison : <strong className="text-ink">{formatDate(cmd.date_livraison)}</strong></span>
+                      )}
+                    </div>
+                  </div>
+                  {imgs.length > 0 && <ImageThumbs images={imgs} />}
+                </div>
+
+                <LastUpdateBadge
+                  at={cmd.last_update_at}
+                  by={cmd.last_update_by}
+                  role={cmd.last_update_role}
+                  summary={cmd.last_update_summary}
+                />
+
+                <HighlightedNotesBlock commandeId={cmd.id} legacyNote={cmd.notes} allowAdd={false} />
+
+                {/* Détails des articles */}
+                {(cmd.commande_lignes ?? []).length > 0 && (
+                  <div className="flex flex-col gap-1 rounded border border-gray-200 bg-surface/60 p-2.5 text-xs">
+                    <div className="font-bold text-ink">📋 Articles de la commande</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(cmd.commande_lignes ?? []).map((l) => (
+                        <span key={l.id} className="rounded border border-gray-200 bg-white px-2.5 py-1 text-xs">
+                          <strong>{l.quantite}×</strong> {l.modeles?.nom ?? 'Article'}
+                          <span className="text-gray-500"> · {l.couleur || '—'} · T. {l.taille}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Pièces envoyées depuis Étiquetage + bouton Marquer reçu */}
+                <div className="flex flex-col gap-2 rounded border border-blue-200 bg-blue-50/50 p-3 text-xs">
+                  <div className="font-bold text-blue-950">
+                    🏷 Pièces envoyées d&apos;Étiquetage vers {chaineLabel} ({cmdMouv.length})
+                  </div>
+                  {cmdMouv.length === 0 ? (
+                    <div className="text-gray-500">Aucune pièce encore envoyée depuis Étiquetage pour cette commande.</div>
+                  ) : (
+                    cmdMouv.map((m) => {
+                      const recForMouv = cmdRec.filter((r) => r.mouvement_id === m.id);
+                      const totalRecMouv = recForMouv.reduce((s, r) => s + r.quantite, 0);
+                      const isConfirming = confirmingMouvId === m.id;
+                      return (
+                        <div key={m.id} className="flex flex-col gap-1.5 rounded border border-blue-200 bg-white p-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="font-bold text-ink">{m.quantite} pcs</span>
+                              {' · '}{m.article}
+                              {m.couleur ? ` · ${m.couleur}` : ''}
+                              {m.taille ? ` · T.${m.taille}` : ''}
+                              <div className="text-[11px] text-gray-500">
+                                📅 {formatDate(m.date_mouvement)}
+                                {m.operateur ? ` · Étiqueté par ${m.operateur}` : ''}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {totalRecMouv > 0 && (
+                                <span className="rounded bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-800">
+                                  ✔ Reçu : {totalRecMouv} pcs
+                                </span>
+                              )}
+                              {canMarkReceived && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setConfirmingMouvId(isConfirming ? null : m.id);
+                                    setQteRecueDraft(String(m.quantite));
+                                    setNoteRecueDraft('');
+                                  }}
+                                  className="min-h-[32px] rounded bg-green-600 px-2.5 text-[11px] font-bold text-white hover:bg-green-700"
+                                >
+                                  ✔ Marquer reçu
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isConfirming && (
+                            <div className="flex flex-wrap items-center gap-2 rounded border border-green-300 bg-green-50/40 p-2">
+                              <Input
+                                type="number"
+                                min={1}
+                                value={qteRecueDraft}
+                                onChange={(e) => setQteRecueDraft(e.target.value)}
+                                placeholder="Qté"
+                                className="!min-h-[34px] w-24 text-xs font-bold"
+                              />
+                              <Input
+                                value={noteRecueDraft}
+                                onChange={(e) => setNoteRecueDraft(e.target.value)}
+                                placeholder="Note réception chaîne (optionnel)"
+                                className="!min-h-[34px] flex-1 text-xs"
+                              />
+                              <button
+                                type="button"
+                                disabled={marquerRecu.isPending}
+                                onClick={() => marquerRecu.mutate(m)}
+                                className="min-h-[34px] rounded bg-green-700 px-3 text-xs font-bold text-white"
+                              >
+                                Confirmer
+                              </button>
+                            </div>
+                          )}
+
+                          {recForMouv.length > 0 && (
+                            <div className="flex flex-col gap-0.5 border-t border-gray-100 pt-1 text-[11px] text-gray-600">
+                              {recForMouv.map((r) => (
+                                <div key={r.id}>
+                                  ✔ <strong>{r.quantite} pcs</strong> reçues par <strong>{r.auteur?.full_name ?? chaineLabel}</strong> le {formatDateTime(r.received_at)}
+                                  {r.note ? ` · « ${r.note} »` : ''}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </Card>
+            );
+          })}
+
+          {standaloneMouv.length > 0 && (
+            <Card className="flex flex-col gap-2">
+              <div className="font-serif text-sm font-bold text-ink">
+                Autres lots envoyés à {chaineLabel} (sans commande liée)
+              </div>
+              {standaloneMouv.map((m) => {
+                const recForMouv = receptions.filter((r) => r.mouvement_id === m.id);
+                const totalRecMouv = recForMouv.reduce((s, r) => s + r.quantite, 0);
+                const isConfirming = confirmingMouvId === m.id;
+                return (
+                  <div key={m.id} className="flex flex-col gap-1.5 rounded border border-gray-200 bg-surface/50 p-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-ink">{m.quantite} pcs</span> · {m.article}
+                        {m.couleur ? ` · ${m.couleur}` : ''}
+                        {m.taille ? ` · T.${m.taille}` : ''}
+                        <span className="ml-1.5 text-gray-500">· 📅 {formatDate(m.date_mouvement)}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {totalRecMouv > 0 && (
+                          <span className="rounded bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-800">
+                            ✔ Reçu : {totalRecMouv} pcs
+                          </span>
+                        )}
+                        {canMarkReceived && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmingMouvId(isConfirming ? null : m.id);
+                              setQteRecueDraft(String(m.quantite));
+                              setNoteRecueDraft('');
+                            }}
+                            className="min-h-[30px] rounded bg-green-600 px-2.5 text-[11px] font-bold text-white"
+                          >
+                            ✔ Marquer reçu
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {isConfirming && (
+                      <div className="flex flex-wrap items-center gap-2 rounded border border-green-300 bg-white p-2">
+                        <Input
+                          type="number"
+                          min={1}
+                          value={qteRecueDraft}
+                          onChange={(e) => setQteRecueDraft(e.target.value)}
+                          className="!min-h-[32px] w-24 text-xs font-bold"
+                        />
+                        <Input
+                          value={noteRecueDraft}
+                          onChange={(e) => setNoteRecueDraft(e.target.value)}
+                          placeholder="Note (optionnel)"
+                          className="!min-h-[32px] flex-1 text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={marquerRecu.isPending}
+                          onClick={() => marquerRecu.mutate(m)}
+                          className="min-h-[32px] rounded bg-green-700 px-3 text-xs font-bold text-white"
+                        >
+                          Confirmer
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </Card>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

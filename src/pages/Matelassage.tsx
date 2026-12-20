@@ -13,6 +13,7 @@ import {
   FicheCommandeCard, FichePapierTable, parseFicheRows, PrintFicheBtn,
   type FicheHeaderData, type FicheMatelassageRow,
 } from '../components/FicheTenuePro';
+import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
 /** Ordres d'une étape : un ouvrier voit ses ordres, un responsable voit tout. */
@@ -23,7 +24,7 @@ export function useOrdresEtape(stage: Etape) {
     enabled: !!profile,
     queryFn: async () => {
       let q = supabase.from('ordres_production').select(ORDRE_SELECT).eq('stage', stage);
-      if (profile && !hasAnyRole(['admin', 'responsable'])) q = q.eq('assigned_to', profile.id);
+      if (profile && !hasAnyRole(['admin', 'responsable', 'ordo'])) q = q.eq('assigned_to', profile.id);
       const { data, error } = await q.order('due_date', { ascending: true, nullsFirst: false });
       if (error) throw error;
       return data as unknown as Ordre[];
@@ -109,6 +110,15 @@ function FicheMatelassageCard({
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['ordres'] });
+      await recordLastUpdate(
+        task.commande_id,
+        task.id,
+        nextStatut === 'termine'
+          ? `Matelassage : terminé (${totalPlis} plis)`
+          : nextStatut === 'en_cours'
+            ? 'Matelassage : démarré'
+            : `Matelassage : fiche mise à jour (${totalPlis} plis)`,
+      );
       toast(
         nextStatut === 'termine'
           ? `Matelassage terminé (${totalPlis} plis) → Coupe déclenchée ✔`
@@ -149,19 +159,36 @@ function FicheMatelassageCard({
         </div>
       </div>
 
-      {/* Consommation tissu saisie par le Traceur, affichée par tracé */}
+      <LastUpdateBadge
+        at={task.last_update_at}
+        by={task.last_update_by}
+        role={task.last_update_role}
+        summary={task.last_update_summary}
+        fallbackAt={task.updated_at}
+      />
+
+      <HighlightedNotesBlock
+        commandeId={task.commande_id}
+        tacheId={task.id}
+        legacyNote={task.instructions}
+      />
+
+      {/* Détails techniques saisis par Modéliste / Traceur, affichés par tracé */}
       {commandeTraces.length > 0 && (
         <div className="flex flex-col gap-1.5 rounded border border-blue-200 bg-blue-50/60 p-2.5 text-xs">
           <div className="font-bold text-blue-900">
-            📐 Consommation tissu par tracé ({commandeTraces.length})
+            📐 Détails techniques par tracé ({commandeTraces.length})
           </div>
           <div className="flex flex-col gap-1.5">
             {commandeTraces.map((tr) => {
               const td = tr.tache_details;
               const tex = td?.extras ?? {};
-              const consoTissu = tex.besoin_tissu_m || tex.conso_estimee;
+              const besoinTissu = tex.besoin_tissu_m;
+              const qteEstimee = tex.conso_estimee;
               const longueur = tex.longueur_trace_m;
               const plis = td?.nb_plis ?? (tex.nb_plis_trace ? Number(tex.nb_plis_trace) : null);
+              const nbEmp = tex.nb_emplacements_perso;
+              const saisiPar = tex.tech_details_by_role || 'Traceur';
               return (
                 <div key={tr.id} className="flex flex-col gap-1 rounded bg-white px-2.5 py-2">
                   <div className="flex flex-wrap items-center justify-between gap-1">
@@ -171,29 +198,42 @@ function FicheMatelassageCard({
                       {td?.tissu_couleur ? ` (${td.tissu_couleur})` : ''}
                       {td?.laize_cm ? ` · Laize ${td.laize_cm}cm` : ''}
                     </div>
-                    <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_JOUR_CLASSES[tr.statut]}`}>
-                      {STATUT_JOUR_LABELS[tr.statut]}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-900">
+                        👤 Saisi par : {saisiPar}
+                      </span>
+                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_JOUR_CLASSES[tr.statut]}`}>
+                        {STATUT_JOUR_LABELS[tr.statut]}
+                      </span>
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`rounded px-2 py-0.5 font-bold ${consoTissu ? 'bg-amber-100 text-amber-950' : 'bg-gray-100 text-gray-500'}`}>
-                      🧵 Consommation tissu : {consoTissu ? `${consoTissu} m` : 'Non renseignée'}
+                    <span className={`rounded px-2 py-0.5 font-bold ${qteEstimee ? 'bg-amber-100 text-amber-950' : 'bg-gray-100 text-gray-500'}`}>
+                      Qté estimée : {qteEstimee ? `${qteEstimee} m` : '—'}
                     </span>
+                    <span className={`rounded px-2 py-0.5 font-bold ${besoinTissu ? 'bg-amber-100 text-amber-950' : 'bg-gray-100 text-gray-500'}`}>
+                      🧵 Calcul besoin : {besoinTissu ? `${besoinTissu} m` : '—'}
+                    </span>
+                    {tex.rendement && (
+                      <span className="rounded bg-surface px-1.5 py-0.5 font-semibold text-gray-800">Rendement : {tex.rendement}%</span>
+                    )}
+                    {nbEmp && (
+                      <span className="rounded bg-purple-50 px-2 py-0.5 font-semibold text-purple-900">
+                        📍 Emplacements perso : {nbEmp}
+                      </span>
+                    )}
                     {longueur && (
                       <span className="rounded bg-surface px-1.5 py-0.5 font-semibold text-ink">Long. tracé : {longueur} m</span>
                     )}
                     {plis != null && (
                       <span className="rounded bg-surface px-1.5 py-0.5 font-bold text-ink">{plis} plis</span>
                     )}
-                    {tex.rendement && (
-                      <span className="rounded bg-surface px-1.5 py-0.5 text-gray-700">Rendement : {tex.rendement}%</span>
-                    )}
                     {tex.tissu_sorti_stock === '1' && (
                       <span className="rounded bg-green-100 px-1.5 py-0.5 font-bold text-green-800">✔ Tissu remis</span>
                     )}
                   </div>
                   {tex.besoin_tissu_note && (
-                    <div className="text-[11px] italic text-gray-600">Note Traceur : {tex.besoin_tissu_note}</div>
+                    <div className="text-[11px] italic text-gray-600">Note ({saisiPar}) : {tex.besoin_tissu_note}</div>
                   )}
                 </div>
               );

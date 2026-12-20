@@ -9,6 +9,7 @@ import { formatTaskDuration } from '../lib/format';
 import type { TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
+import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { uploadToTaskImages } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
@@ -77,6 +78,7 @@ function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) 
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(task.commande_id, task.id, `Picage : ${msg ?? 'fiche mise à jour'}`);
       toast(msg ?? 'Fiche Picage enregistrée ✔', 'ok');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur', 'err');
@@ -128,6 +130,20 @@ function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) 
           </span>
         </div>
       </div>
+
+      <LastUpdateBadge
+        at={task.last_update_at}
+        by={task.last_update_by}
+        role={task.last_update_role}
+        summary={task.last_update_summary}
+        fallbackAt={task.updated_at}
+      />
+
+      <HighlightedNotesBlock
+        commandeId={task.commande_id}
+        tacheId={task.id}
+        legacyNote={task.instructions}
+      />
 
       <FicheCommandeCard
         client={client}

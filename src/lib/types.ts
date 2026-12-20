@@ -1,8 +1,8 @@
 export type AppRole =
-  | 'admin' | 'responsable' | 'commercial' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
+  | 'admin' | 'responsable' | 'ordo' | 'commercial' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
   | 'etiquetage' | 'semi_fini'
   | 'responsable_stock' | 'responsable_impression' | 'responsable_picage' | 'responsable_broderie'
-  | 'responsable_rd_express';
+  | 'responsable_rd_express' | 'chef_chaine_1' | 'chef_chaine_2';
 export type Etape = 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini';
 export type ProductionRole =
   | 'modeliste' | 'traceur' | 'matelassage' | 'coupe' | 'etiquetage'
@@ -26,8 +26,15 @@ export type Priorite = 'haute' | 'normale' | 'basse';
 export type SousStatut = 'pret' | 'en_sous_assemblage' | 'en_attente' | 'termine';
 export type TypeLigne = 'standard' | 'personnalise';
 export type StatutLigne = 'a_reserver' | 'reserve' | 'en_rupture' | 'reassort_en_cours' | 'disponible' | 'en_production' | 'livre';
-export type ModeleBaseType = 'existant' | 'nouvelle_base' | 'modification';
-export type TypeMouvementSemiFini = 'ajout' | 'etiquete' | 'production';
+export type ModeleBaseType =
+  | 'creation_nouveau'
+  | 'modification_base_ordinaire'
+  | 'reassort_produit_existant'
+  | 'existant'
+  | 'nouvelle_base'
+  | 'modification';
+export type TypeMouvementSemiFini = 'ajout' | 'etiquete' | 'production' | 'remise_etiquetage';
+export type ConfirmationStock = 'en_attente' | 'existe' | 'rupture';
 
 export interface Profile {
   id: string;
@@ -35,6 +42,7 @@ export interface Profile {
   full_name: string;
   phone: string | null;
   actif: boolean;
+  must_change_password?: boolean;
 }
 export interface Modele { id: string; code: string; nom: string }
 export interface Client { id: string; nom: string }
@@ -58,6 +66,10 @@ export interface Commande {
   chaine_production?: string | null;
   rd_express_travail_fait?: boolean;
   rd_express_finition?: boolean;
+  last_update_at?: string | null;
+  last_update_by?: string | null;
+  last_update_role?: string | null;
+  last_update_summary?: string | null;
   clients?: Client; commande_lignes?: Ligne[];
 }
 
@@ -65,6 +77,7 @@ export type StatutReservation = 'reservee' | 'preparee' | 'livree' | 'annulee';
 
 export interface ReservationStock {
   id: string;
+  groupe_id?: string | null;
   commande_id: string | null;
   produit_fini_id?: string | null;
   article: string;
@@ -72,6 +85,7 @@ export interface ReservationStock {
   taille: string;
   quantite: number;
   statut: StatutReservation;
+  confirmation_stock?: ConfirmationStock;
   remarque: string;
   date_reservation: string;
   created_by: string | null;
@@ -199,6 +213,10 @@ export interface TacheJour {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  last_update_at?: string | null;
+  last_update_by?: string | null;
+  last_update_role?: string | null;
+  last_update_summary?: string | null;
   tache_details?: TacheDetails | null;
   task_images?: TaskImage[];
   comptes_rendus?: CompteRendu[];
@@ -347,4 +365,61 @@ export interface Reclamation {
   sous_traitants?: SousTraitant | null;
   commandes?: { reference: string } | null;
   reclamation_lignes?: ReclamationLigne[];
+}
+
+export interface CommandeNote {
+  id: string;
+  commande_id: string | null;
+  tache_id: string | null;
+  contenu: string;
+  auteur_id: string | null;
+  auteur_nom: string;
+  auteur_role: string;
+  created_at: string;
+}
+
+export interface StockReception {
+  id: string;
+  commande_id: string;
+  commande_ligne_id: string | null;
+  article: string;
+  couleur: string;
+  taille: string;
+  quantite: number;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  updated_by: string | null;
+  updated_at: string;
+  auteur?: { full_name: string } | null;
+}
+
+export interface StockReceptionHistorique {
+  id: string;
+  reception_id: string | null;
+  commande_id: string;
+  commande_ligne_id: string | null;
+  action: 'creation' | 'modification' | 'suppression';
+  ancienne_quantite: number | null;
+  nouvelle_quantite: number | null;
+  ancienne_note: string | null;
+  nouvelle_note: string | null;
+  changed_by: string | null;
+  changed_at: string;
+  auteur?: { full_name: string } | null;
+}
+
+export interface ChaineReception {
+  id: string;
+  commande_id: string | null;
+  mouvement_id: string | null;
+  chaine: 'chaine_1' | 'chaine_2';
+  article: string;
+  couleur: string;
+  taille: string;
+  quantite: number;
+  received_by: string | null;
+  received_at: string;
+  note: string;
+  auteur?: { full_name: string } | null;
 }

@@ -83,25 +83,24 @@ function StockRowCard({
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
-  function addSortie() {
+  async function addSortie() {
     const q = parseInt(sortieQte, 10);
     if (!q || q <= 0) return toast('Indiquez une quantité sortie > 0', 'err');
+    if (restant != null && q > restant) {
+      return toast(`Stock insuffisant : ${restant} pièce(s) disponible(s), ${q} demandée(s)`, 'err');
+    }
     const dt = sortieDate || todayDateStr();
-    const nextSorties: SortieChaine[] = [...sorties, { date: dt, quantite: q }];
-    const nextTotal = sumSorties(nextSorties);
-    const nextEtat =
-      row.qte_coupe_initial != null && nextTotal >= row.qte_coupe_initial ? 'sorti' : row.etat;
-    updateStock.mutate({ sorties: nextSorties, etat: nextEtat });
-    supabase.from('semi_fini_mouvements').insert({
-      date_mouvement: dt,
-      semi_fini_id: row.id,
-      type_mouvement: 'production',
-      article: row.article,
-      couleur: row.couleur,
-      taille: row.taille,
-      quantite: q,
-      note: 'Sortie chaîne (stock semi-fini)',
-    }).then(() => qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] }));
+    const { error } = await supabase.rpc('deduire_stock_semi_fini', {
+      p_semi_fini_id: row.id,
+      p_quantite: q,
+      p_type_mouvement: 'production',
+      p_note: 'Sortie chaîne (stock semi-fini)',
+      p_date: dt,
+    });
+    if (error) return toast(error.message, 'err');
+    qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+    qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
+    toast(`Sortie chaîne de ${q} pcs enregistrée ✔`, 'ok');
     setSortieQte('');
   }
 
@@ -699,12 +698,18 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
                         className={`rounded px-2 py-0.5 font-bold ${
                           m.type_mouvement === 'ajout'
                             ? 'bg-blue-100 text-blue-800'
-                            : m.type_mouvement === 'etiquete'
+                            : m.type_mouvement === 'etiquete' || m.type_mouvement === 'remise_etiquetage'
                               ? 'bg-amber-100 text-amber-900'
                               : 'bg-green-100 text-green-800'
                         }`}
                       >
-                        {m.type_mouvement === 'ajout' ? `+${m.quantite} ajouté` : m.type_mouvement === 'etiquete' ? `−${m.quantite} étiqueté` : `−${m.quantite} prod.`}
+                        {m.type_mouvement === 'ajout'
+                          ? `+${m.quantite} ajouté`
+                          : m.type_mouvement === 'remise_etiquetage'
+                            ? `−${m.quantite} remis étiquetage`
+                            : m.type_mouvement === 'etiquete'
+                              ? `−${m.quantite} étiqueté`
+                              : `−${m.quantite} prod.`}
                       </span>
                     </Card>
                   ))

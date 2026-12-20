@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../lib/auth';
 import { useProfiles } from '../lib/queries';
 import {
   buildBilanCsv, computeBilanByDepartement, computeBilanStats,
-  shiftDate, todayDateStr, useTachesJour,
+  shiftDate, todayDateStr, useTachesPeriode,
 } from '../lib/planJour';
 import { CommandesStatusTable } from './SuiviCommandes';
 import { computeReclamationStats, useReclamations } from '../lib/reclamations';
@@ -20,12 +21,19 @@ const fmtTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '—';
 
 export default function BilanJournee() {
+  const { hasAnyRole } = useAuth();
+  const canOperate = hasAnyRole(['ordo', 'responsable']);
   const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
   const toast = useToast();
 
   const date = searchParams.get('date') || todayDateStr();
-  const setDate = (d: string) => setSearchParams({ date: d });
+  const [dateTo, setDateTo] = useState<string>(date);
+  const setDate = (d: string) => {
+    setSearchParams({ date: d });
+    setDateTo(d);
+  };
+  const isRange = dateTo !== date;
 
   const [tab, setTab] = useState<'todo' | 'all' | 'history'>('todo');
   const [showFilters, setShowFilters] = useState(false);
@@ -36,7 +44,7 @@ export default function BilanJournee() {
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
 
-  const { data: tasks = [], isLoading } = useTachesJour(date);
+  const { data: tasks = [], isLoading } = useTachesPeriode(date, dateTo);
   const { data: profiles = [] } = useProfiles();
   const { data: reclamations = [] } = useReclamations();
   const recStats = useMemo(() => computeReclamationStats(reclamations), [reclamations]);
@@ -68,7 +76,7 @@ export default function BilanJournee() {
   }, [tasks, roleFilter, personFilter, orderSearch]);
 
   const stats = useMemo(() => computeBilanStats(filtered), [filtered]);
-  const bilanParDept = useMemo(() => computeBilanByDepartement(filtered), [filtered]);
+  const bilanParDept = useMemo(() => computeBilanByDepartement(filtered, true), [filtered]);
   const nonRealisees = useMemo(() => filtered.filter((t) => t.statut !== 'termine'), [filtered]);
 
   const workerDurations = useMemo(() => {
@@ -400,17 +408,24 @@ export default function BilanJournee() {
         Bilan du jour
       </PageTitle>
 
-      {/* Date + Export compact */}
+      {/* Période "du ... au ..." + Export compact */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-white p-2.5">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={() => setDate(shiftDate(date, -1))} className="h-10 w-9 rounded border border-gray-200 font-bold" aria-label="Jour précédent">◀</button>
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] font-semibold" />
+          <div className="flex items-center gap-1 text-xs font-semibold text-gray-600">
+            <span>Du</span>
+            <Input type="date" value={date} onChange={(e) => setSearchParams({ date: e.target.value })} className="!min-h-[40px] font-semibold" />
+            <span>au</span>
+            <Input type="date" value={dateTo} min={date} onChange={(e) => setDateTo(e.target.value)} className="!min-h-[40px] font-semibold" />
+          </div>
           <button type="button" onClick={() => setDate(shiftDate(date, 1))} className="h-10 w-9 rounded border border-gray-200 font-bold" aria-label="Jour suivant">▶</button>
         </div>
         <div className="flex gap-1.5">
           <button type="button" disabled={exportingPdf} onClick={exportPdf} className="min-h-[40px] rounded border border-gray-200 px-2.5 text-xs font-semibold">PDF</button>
           <button type="button" onClick={exportCsv} className="min-h-[40px] rounded border border-gray-200 px-2.5 text-xs font-semibold">CSV</button>
-          <button type="button" disabled={archiverBilan.isPending} onClick={() => archiverBilan.mutate()} className="min-h-[40px] rounded border border-gray-200 px-2.5 text-xs font-semibold">💾</button>
+          {canOperate && !isRange && (
+            <button type="button" disabled={archiverBilan.isPending} onClick={() => archiverBilan.mutate()} className="min-h-[40px] rounded border border-gray-200 px-2.5 text-xs font-semibold">💾</button>
+          )}
         </div>
       </div>
 
@@ -445,45 +460,84 @@ export default function BilanJournee() {
         </Card>
       </div>
 
-      {/* Bilan segmenté par département : réalisations & base d'objectifs atteignables */}
-      {bilanParDept.length > 0 && (
-        <Card className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif text-sm font-bold text-ink">📊 Bilan par département</h2>
-            <span className="text-[11px] text-gray-500">Réalisé par département (aide aux objectifs)</span>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {bilanParDept.map((dept) => (
-              <div key={dept.role} className="flex flex-col gap-1 rounded border border-gray-200 bg-surface p-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-ink">{dept.label}</span>
-                  <span className="font-bold text-brand">{dept.tauxRealisation}%</span>
-                </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
-                  <div className="h-full rounded-full bg-brand" style={{ width: `${dept.tauxRealisation}%` }} />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-gray-600">
-                  <span>Tâches : <strong>{dept.terminees}/{dept.total}</strong> terminées</span>
-                  {dept.qtePrevue > 0 && (
-                    <span>Pièces : <strong>{dept.qteFaite}/{dept.qtePrevue}</strong></span>
-                  )}
-                  {dept.bloquees > 0 && (
-                    <span className="font-semibold text-brand">⚠ {dept.bloquees} blocage(s)</span>
-                  )}
-                </div>
-                {dept.timedCount > 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-1 border-t border-gray-200 pt-1 text-[11px] text-gray-700">
-                    <span>⏱ Temps total : <strong className="text-brand">{formatMinutes(dept.totalMinutes)}</strong></span>
-                    {dept.avgMinutes !== null && (
-                      <span>Moy. / tâche : <strong>{formatMinutes(dept.avgMinutes)}</strong></span>
-                    )}
-                  </div>
+      {/* Bilan segmenté par département : TOUS les départements + détail Fait vs Restant (par commande & quantité) */}
+      <Card className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <h2 className="font-serif text-sm font-bold text-ink">
+            📊 Bilan par département ({bilanParDept.length} départements)
+          </h2>
+          <span className="text-[11px] text-gray-500">Fait vs Reste à faire par commande &amp; quantité</span>
+        </div>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {bilanParDept.map((dept) => (
+            <div key={dept.role} className="flex flex-col gap-1.5 rounded border border-gray-200 bg-surface p-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-ink">{dept.label}</span>
+                <span className={`font-bold ${dept.total === 0 ? 'text-gray-400' : 'text-brand'}`}>
+                  {dept.total === 0 ? '—' : `${dept.tauxRealisation}%`}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
+                <div className="h-full rounded-full bg-brand" style={{ width: `${dept.tauxRealisation}%` }} />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-gray-600">
+                <span>Tâches : <strong>{dept.terminees}/{dept.total}</strong> terminées</span>
+                {dept.qtePrevue > 0 && (
+                  <span>Pièces : <strong>{dept.qteFaite}/{dept.qtePrevue}</strong></span>
+                )}
+                {dept.bloquees > 0 && (
+                  <span className="font-semibold text-brand">⚠ {dept.bloquees} blocage(s)</span>
                 )}
               </div>
-            ))}
-          </div>
-        </Card>
-      )}
+
+              {dept.total === 0 ? (
+                <div className="text-[11px] italic text-gray-400">Aucune tâche prévue sur cette période.</div>
+              ) : (
+                <div className="flex flex-col gap-1 border-t border-gray-200 pt-1.5 text-[11px]">
+                  {dept.faitesItems.length > 0 && (
+                    <div className="rounded bg-green-50/70 px-2 py-1">
+                      <div className="font-bold text-green-800">✔ Fait ({dept.faitesItems.length}) :</div>
+                      <ul className="mt-0.5 space-y-0.5 text-green-950">
+                        {dept.faitesItems.map((it) => (
+                          <li key={it.id} className="truncate">
+                            • {it.commandeRef ? `[${it.commandeRef}] ` : ''}{it.titre}
+                            {it.quantiteFaite > 0 || it.quantitePrevue > 0 ? ` — ${it.quantiteFaite || it.quantitePrevue} pcs` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {dept.nonFaitesItems.length > 0 && (
+                    <div className="rounded border border-amber-200 bg-amber-50/80 px-2 py-1">
+                      <div className="font-bold text-amber-950">⏳ Reste à faire ({dept.nonFaitesItems.length}) :</div>
+                      <ul className="mt-0.5 space-y-0.5 text-ink">
+                        {dept.nonFaitesItems.map((it) => (
+                          <li key={it.id} className="truncate">
+                            • {it.commandeRef ? `[${it.commandeRef}] ` : ''}{it.titre}
+                            {it.quantitePrevue > 0 ? ` — ${it.quantiteFaite}/${it.quantitePrevue} pcs` : ''}
+                            <span className="ml-1 text-[10px] font-semibold text-brand">
+                              ({STATUT_JOUR_LABELS[it.statut]})
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {dept.timedCount > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-1 border-t border-gray-200 pt-1 text-[11px] text-gray-700">
+                  <span>⏱ Temps total : <strong className="text-brand">{formatMinutes(dept.totalMinutes)}</strong></span>
+                  {dept.avgMinutes !== null && (
+                    <span>Moy. / tâche : <strong>{formatMinutes(dept.avgMinutes)}</strong></span>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
 
       {/* Compte rendu : tableau d'état des commandes (par ligne, résumé global & destination lecture seule) */}
       <Card className="flex flex-col gap-2.5">
@@ -557,8 +611,8 @@ export default function BilanJournee() {
         ))}
       </div>
 
-      {/* Bouton Reporter à demain uniquement dans l'onglet Non réalisées */}
-      {tab === 'todo' && nonRealisees.length > 0 && (
+      {/* Bouton Reporter à demain uniquement dans l'onglet Non réalisées (Ordo / Responsable) */}
+      {canOperate && !isRange && tab === 'todo' && nonRealisees.length > 0 && (
         <Btn disabled={reporterDemain.isPending} onClick={() => reporterDemain.mutate()} block>
           {reporterDemain.isPending ? 'Report…' : `➡ Reporter les ${nonRealisees.length} tâche(s) à demain`}
         </Btn>

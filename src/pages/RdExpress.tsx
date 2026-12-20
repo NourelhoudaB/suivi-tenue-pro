@@ -7,6 +7,7 @@ import { formatDate } from '../lib/format';
 import type { TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs, type PickedImage } from '../components/ImagePicker';
+import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
 interface RdExpressLigne {
@@ -28,6 +29,11 @@ interface RdExpressCommande {
   chaine_production: string | null;
   rd_express_travail_fait: boolean;
   rd_express_finition: boolean;
+  notes?: string | null;
+  last_update_at?: string | null;
+  last_update_by?: string | null;
+  last_update_role?: string | null;
+  last_update_summary?: string | null;
   clients?: { nom: string } | null;
   commande_lignes?: RdExpressLigne[];
 }
@@ -222,9 +228,9 @@ function CommandeRdCard({
       qc.invalidateQueries({ queryKey: ['commandes'] });
       onSaved(
         nextAllFin
-          ? '✔ Commande complète descendue à la finition — Manager notifié !'
+          ? '✔ Commande complète descendue à la finition — Ordo notifié !'
           : increasedFin
-            ? '✔ Envoi partiel à la finition enregistré — Manager notifié !'
+            ? '✔ Envoi partiel à la finition enregistré — Ordo notifié !'
             : 'Avancement enregistré ✔',
       );
     },
@@ -261,6 +267,13 @@ function CommandeRdCard({
     >
       {/* ZONE 1 : En-tête commande + barre de progression */}
       <div className="flex flex-col gap-3 border-b border-gray-200 bg-surface/50 px-4 py-3.5">
+        <LastUpdateBadge
+          at={commande.last_update_at}
+          by={commande.last_update_by}
+          role={commande.last_update_role}
+          summary={commande.last_update_summary}
+        />
+        <HighlightedNotesBlock commandeId={commande.id} legacyNote={commande.notes} />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -466,7 +479,7 @@ export default function RdExpress() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, chaine_production, rd_express_travail_fait, rd_express_finition, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, chaine_production, rd_express_travail_fait, rd_express_finition, notes, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
         .in('chaine_production', ['rd', 'chaine_express'])
         .order('created_at', { ascending: false })
         .limit(120);

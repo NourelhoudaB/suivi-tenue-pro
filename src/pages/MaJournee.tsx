@@ -14,6 +14,7 @@ import { formatTaskDuration } from '../lib/format';
 import type { StatutTacheJour, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageLightbox, ImageThumbs, uploadToTaskImages } from '../components/ImagePicker';
+import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
 function TaskCard({ rawTask, userId, onOpenCr }: {
@@ -87,6 +88,18 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
   return (
     <Card className={`flex flex-col gap-3 ${isBlocked ? 'border-l-4 border-brand' : task.origine === 'automatique' && !isDone ? 'border-l-4 border-blue-500' : ''}`}>
       {/* Ligne principale : Photo + Titre + Statut */}
+      <LastUpdateBadge
+        at={task.last_update_at}
+        by={task.last_update_by}
+        role={task.last_update_role}
+        summary={task.last_update_summary}
+        fallbackAt={task.updated_at}
+      />
+      <HighlightedNotesBlock
+        commandeId={task.commande_id}
+        tacheId={task.id}
+        legacyNote={task.instructions}
+      />
       <div className="flex items-start gap-3">
         {task.task_images?.[0] && (
           <button type="button" onClick={() => setZoomUrl(task.task_images![0].url)} className="shrink-0">

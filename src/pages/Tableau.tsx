@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { supabase } from '../lib/supabase';
-import { Card, Empty, PageTitle, Seg, Spinner, StageTag } from '../components/ui';
+import { Card, Empty, Input, PageTitle, Seg, Spinner, StageTag } from '../components/ui';
 import { STAGES, STAGE_LABELS } from '../lib/constants';
+import { computeBilanStats, shiftDate, todayDateStr, useTachesPeriode } from '../lib/planJour';
 import type { AppRole, Etape, Statut } from '../lib/types';
 import { formatDate, todayTN } from '../lib/format';
 
@@ -13,6 +14,11 @@ interface OrdreLite { id: string; numero: string; stage: Etape; status: Statut; 
 
 export default function Tableau() {
   const [chartTab, setChartTab] = useState<'charge' | 'debit'>('charge');
+  const [dateFrom, setDateFrom] = useState(() => shiftDate(todayDateStr(), -6));
+  const [dateTo, setDateTo] = useState(() => todayDateStr());
+  const { data: periodTasks = [] } = useTachesPeriode(dateFrom, dateTo);
+  const periodStats = computeBilanStats(periodTasks);
+
   const team = useQuery({
     queryKey: ['dashboard', 'team'],
     queryFn: async () => {
@@ -29,11 +35,17 @@ export default function Tableau() {
       return data as unknown as OrdreLite[];
     },
   });
-  const since = new Date(Date.now() - 7 * 864e5).toISOString();
   const debit = useQuery({
-    queryKey: ['dashboard', 'debit'],
+    queryKey: ['dashboard', 'debit', dateFrom, dateTo],
     queryFn: async () => {
-      const { data, error } = await supabase.from('taches').select('stage').eq('status', 'termine').gte('finished_at', since);
+      const fromIso = `${dateFrom <= dateTo ? dateFrom : dateTo}T00:00:00.000Z`;
+      const toIso = `${dateFrom <= dateTo ? dateTo : dateFrom}T23:59:59.999Z`;
+      const { data, error } = await supabase
+        .from('taches')
+        .select('stage')
+        .eq('status', 'termine')
+        .gte('finished_at', fromIso)
+        .lte('finished_at', toIso);
       if (error) throw error;
       return data as { stage: Etape }[];
     },
@@ -61,6 +73,33 @@ export default function Tableau() {
       <PageTitle right={<span className="flex items-center gap-1.5 text-xs font-medium text-green-700"><span className="h-2 w-2 rounded-full bg-green-600" />En direct</span>}>
         Tableau de bord
       </PageTitle>
+
+      {/* Calendrier période "du ... au ..." pour les KPIs */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-white p-2.5 text-xs">
+        <span className="font-bold text-ink">📅 Période KPIs :</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-semibold text-gray-600">Du</span>
+          <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="!min-h-[38px] text-xs font-semibold" />
+          <span className="font-semibold text-gray-600">au</span>
+          <Input type="date" value={dateTo} min={dateFrom} onChange={(e) => setDateTo(e.target.value)} className="!min-h-[38px] text-xs font-semibold" />
+        </div>
+      </div>
+
+      {/* KPIs période sélectionnée */}
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <div className="rounded border border-gray-200 bg-white p-3">
+          <div className="text-2xl font-bold text-brand">{periodStats.tauxRealisation}%</div>
+          <div className="text-[11px] text-gray-500">Réalisation période</div>
+        </div>
+        <div className="rounded border border-gray-200 bg-white p-3">
+          <div className="text-2xl font-bold text-green-700">{periodStats.terminees}/{periodStats.total}</div>
+          <div className="text-[11px] text-gray-500">Tâches terminées</div>
+        </div>
+        <div className="rounded border border-gray-200 bg-white p-3">
+          <div className="text-2xl font-bold text-ink">{periodStats.qteFaite}/{periodStats.qtePrevue}</div>
+          <div className="text-[11px] text-gray-500">Pièces (période)</div>
+        </div>
+      </div>
 
       {/* Synthèse rapide : 3 chiffres clés */}
       <div className="grid grid-cols-3 gap-2 text-center">
@@ -133,7 +172,7 @@ export default function Tableau() {
           <Seg
             value={chartTab}
             onChange={setChartTab}
-            options={[{ v: 'charge', label: 'Charge & goulot' }, { v: 'debit', label: 'Débit (7 jours)' }]}
+            options={[{ v: 'charge', label: 'Charge & goulot' }, { v: 'debit', label: 'Débit (période)' }]}
           />
           {chartTab === 'charge' ? (
             <>

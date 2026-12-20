@@ -6,6 +6,7 @@ import type {
 export const ROLE_LABELS: Record<AppRole, string> = {
   admin: 'Administrateur',
   responsable: 'Responsable',
+  ordo: 'Ordo',
   commercial: 'Commercial',
   modeliste: 'Modéliste',
   traceur: 'Traceur',
@@ -18,6 +19,8 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   responsable_picage: 'Responsable Picage',
   responsable_broderie: 'Responsable Machine Broderie',
   responsable_rd_express: 'Responsable R&D / Chaîne Express',
+  chef_chaine_1: 'Chef Chaîne 1',
+  chef_chaine_2: 'Chef Chaîne 2',
 };
 
 export const PRODUCTION_ROLES: ProductionRole[] = [
@@ -158,14 +161,20 @@ export function isRdOrExpress(chaine?: string | null): boolean {
 }
 
 export const MODELE_BASE_TYPES = [
-  { v: 'existant', label: 'Basé sur un produit existant' },
-  { v: 'nouvelle_base', label: 'Nouvelle base non ordinaire' },
-  { v: 'modification', label: 'Modification' },
+  { v: 'creation_nouveau', label: 'Création nouveau' },
+  { v: 'modification_base_ordinaire', label: 'Modification base ordinaire' },
+  { v: 'reassort_produit_existant', label: 'Réassort produit existant' },
 ] as const;
 
-export const MODELE_BASE_LABELS: Record<string, string> = Object.fromEntries(
-  MODELE_BASE_TYPES.map((b) => [b.v, b.label]),
-);
+export const MODELE_BASE_LABELS: Record<string, string> = {
+  ...Object.fromEntries(MODELE_BASE_TYPES.map((b) => [b.v, b.label])),
+  existant: 'Réassort produit existant',
+  nouvelle_base: 'Création nouveau',
+  modification: 'Modification base ordinaire',
+};
+
+export const LOGICIELS_TRACE = ['Lectra', 'Gerber'] as const;
+export type LogicielTrace = (typeof LOGICIELS_TRACE)[number];
 
 export const STATUT_LIGNE_LABELS: Record<string, string> = {
   a_reserver: 'À réserver',

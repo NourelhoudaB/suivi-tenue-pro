@@ -5,10 +5,11 @@ import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
 import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJour } from '../lib/planJour';
 import { formatDateTime, formatTaskDuration } from '../lib/format';
-import { MODELE_BASE_LABELS, MODELE_BASE_TYPES, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import { LOGICIELS_TRACE, MODELE_BASE_LABELS, MODELE_BASE_TYPES, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
+import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { uploadToTaskImages } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
@@ -44,6 +45,12 @@ function FicheModelisteCard({
   const [laize, setLaize] = useState(d?.laize_cm != null ? String(d.laize_cm) : '');
   const [travailFait, setTravailFait] = useState(ex.travail_modeliste ?? '');
   const [baseType, setBaseType] = useState(ex.modele_base_type ?? '');
+  const [logicielTrace, setLogicielTrace] = useState(ex.logiciel_trace ?? '');
+  const [consoEstimee, setConsoEstimee] = useState(ex.conso_estimee ?? '');
+  const [rendement, setRendement] = useState(ex.rendement ?? '');
+  const [besoinM, setBesoinM] = useState(ex.besoin_tissu_m ?? '');
+  const [besoinNote, setBesoinNote] = useState(ex.besoin_tissu_note ?? '');
+  const [nbEmplacements, setNbEmplacements] = useState(ex.nb_emplacements_perso ?? '');
   const [pltUrl, setPltUrl] = useState(ex.fichier_plt_url ?? '');
   const [pltNom, setPltNom] = useState(ex.fichier_plt_nom ?? '');
   const [uploading, setUploading] = useState(false);
@@ -56,6 +63,9 @@ function FicheModelisteCard({
   async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
     setSaving(true);
     try {
+      const hasTechUpdate = Boolean(
+        consoEstimee.trim() || rendement.trim() || besoinM.trim() || nbEmplacements.trim(),
+      );
       const nextExtras: Record<string, string> = {
         ...ex,
         client_nom: client,
@@ -65,6 +75,13 @@ function FicheModelisteCard({
         date_sortie: nextStatut === 'termine' ? (ex.date_sortie || todayDateStr()) : (ex.date_sortie || ''),
         travail_modeliste: travailFait.trim(),
         modele_base_type: baseType,
+        logiciel_trace: logicielTrace,
+        conso_estimee: consoEstimee.trim(),
+        rendement: rendement.trim(),
+        besoin_tissu_m: besoinM.trim(),
+        besoin_tissu_note: besoinNote.trim(),
+        nb_emplacements_perso: nbEmplacements.trim(),
+        ...(hasTechUpdate ? { tech_details_by_role: 'Modéliste', tech_details_by_name: userName || 'Modéliste' } : {}),
         fichier_plt_url: pltUrl,
         fichier_plt_nom: pltNom,
         modeliste_nom: userName || auteurNom || 'Modéliste',
@@ -102,6 +119,12 @@ function FicheModelisteCard({
       if (Object.keys(patch).length > 0) {
         await updateRow('taches_jour', task.id, patch);
       }
+
+      const summaryParts = [
+        nextStatut === 'termine' ? 'Modéliste : terminé → Traceur' : nextStatut === 'en_cours' ? 'Modéliste : démarré' : 'Modéliste : fiche mise à jour',
+        logicielTrace ? `(${logicielTrace})` : '',
+      ].filter(Boolean);
+      await recordLastUpdate(task.commande_id, task.id, summaryParts.join(' '));
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       toast(
@@ -162,6 +185,20 @@ function FicheModelisteCard({
         </div>
       </div>
 
+      <LastUpdateBadge
+        at={task.last_update_at}
+        by={task.last_update_by}
+        role={task.last_update_role}
+        summary={task.last_update_summary}
+        fallbackAt={task.updated_at}
+      />
+
+      <HighlightedNotesBlock
+        commandeId={task.commande_id}
+        tacheId={task.id}
+        legacyNote={task.instructions}
+      />
+
       {/* Mêmes infos commande / quantités / photo que le Traceur */}
       <FicheCommandeCard
         client={client}
@@ -174,27 +211,88 @@ function FicheModelisteCard({
         images={mergeTaskAndCommandeImages(task.task_images, cmdImages)}
       />
 
-      {/* Type de base Modélisation */}
-      <div className="flex flex-col gap-1.5 rounded border border-gray-300 bg-white p-3 text-xs">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-brand">Type de base (Modélisation)</div>
-        <div className="flex flex-wrap gap-1.5">
-          {MODELE_BASE_TYPES.map((bt) => {
-            const active = baseType === bt.v;
-            return (
-              <button
-                key={bt.v}
-                type="button"
-                disabled={readOnly}
-                onClick={() => setBaseType(active ? '' : bt.v)}
-                className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition-colors ${
-                  active ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-surface text-ink hover:border-brand'
-                } disabled:opacity-60`}
-              >
-                {active ? '✔ ' : ''}{bt.label}
-              </button>
-            );
-          })}
+      {/* Type de travail & Logiciel de tracé (Modéliste) */}
+      <div className="grid gap-3 rounded border border-gray-300 bg-white p-3 text-xs sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-brand">Type de travail</div>
+          <div className="flex flex-wrap gap-1.5">
+            {MODELE_BASE_TYPES.map((bt) => {
+              const active = baseType === bt.v;
+              return (
+                <button
+                  key={bt.v}
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => setBaseType(active ? '' : bt.v)}
+                  className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition-colors ${
+                    active ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-surface text-ink hover:border-brand'
+                  } disabled:opacity-60`}
+                >
+                  {active ? '✔ ' : ''}{bt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
+
+        <div className="flex flex-col gap-1.5">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-brand">Logiciel de tracé (envoyé au Traceur)</div>
+          <div className="flex flex-wrap gap-1.5">
+            {LOGICIELS_TRACE.map((soft) => {
+              const active = logicielTrace === soft;
+              return (
+                <button
+                  key={soft}
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => setLogicielTrace(active ? '' : soft)}
+                  className={`min-h-[36px] rounded-full border px-4 text-xs font-bold transition-colors ${
+                    active ? 'border-blue-700 bg-blue-700 text-white' : 'border-gray-300 bg-surface text-ink hover:border-blue-600'
+                  } disabled:opacity-60`}
+                >
+                  {active ? '✔ ' : ''}{soft}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Détails techniques partagés Modéliste / Traceur (visibles en Matelassage) */}
+      <div className="flex flex-col gap-2 rounded border border-amber-300 bg-amber-50/50 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <span className="font-bold text-amber-950">📐 Détails techniques partagés (Modéliste / Traceur)</span>
+          {ex.tech_details_by_role && (
+            <span className="rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-900 ring-1 ring-amber-200">
+              Saisi par : {ex.tech_details_by_role}
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div>
+            <label className="text-[10px] font-bold text-gray-700">Quantité estimée (m)</label>
+            <Input disabled={readOnly} value={consoEstimee} onChange={(e) => setConsoEstimee(e.target.value)} placeholder="Ex: 12.5" className="mt-0.5 !min-h-[38px] w-full text-xs" />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-gray-700">Rendement (%)</label>
+            <Input disabled={readOnly} value={rendement} onChange={(e) => setRendement(e.target.value)} placeholder="Ex: 85" className="mt-0.5 !min-h-[38px] w-full text-xs" />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-brand">Calcul de besoin (m)</label>
+            <Input disabled={readOnly} type="number" step="0.01" value={besoinM} onChange={(e) => setBesoinM(e.target.value)} placeholder="Ex: 70" className="mt-0.5 !min-h-[38px] w-full text-xs font-bold" />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-gray-700">Nb emplacements perso</label>
+            <Input disabled={readOnly} type="number" min={0} value={nbEmplacements} onChange={(e) => setNbEmplacements(e.target.value)} placeholder="Ex: 2" className="mt-0.5 !min-h-[38px] w-full text-xs" />
+          </div>
+        </div>
+        <Input
+          disabled={readOnly}
+          value={besoinNote}
+          onChange={(e) => setBesoinNote(e.target.value)}
+          placeholder="Note calcul de besoin (optionnel)…"
+          className="!min-h-[36px] text-xs"
+        />
       </div>
 
       {task.instructions && (
@@ -296,7 +394,7 @@ export default function Modeliste() {
     [modelisteTasks],
   );
   const { data: imagesByCmd } = useCommandeImages(cmdIds);
-  const isManager = hasAnyRole(['admin', 'responsable']);
+  const isManager = hasAnyRole(['ordo', 'responsable']);
 
   const authors = useMemo(() => {
     const names = new Set<string>();

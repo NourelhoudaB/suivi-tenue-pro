@@ -10,6 +10,7 @@ import type { Priorite, Statut, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, PrioTag, Seg, Spinner, StatusBadge } from '../components/ui';
 import { StatusActions } from '../components/Ordre';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
+import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
 export interface CoupeLigne {
@@ -154,6 +155,15 @@ function FicheCoupeCard({ task, userId, cmdImages }: { task: TacheJour; userId: 
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['file_coupe'] });
+      await recordLastUpdate(
+        task.commande_id,
+        task.id,
+        nextStatut === 'termine'
+          ? `Coupe : terminée (${totalCoupees} pcs coupées)`
+          : nextStatut === 'en_cours'
+            ? 'Coupe : démarrée'
+            : `Coupe : fiche mise à jour (${totalCoupees} pcs)`,
+      );
       toast(
         nextStatut === 'termine'
           ? `Coupe terminée (${totalCoupees} pcs) → Étiquetage déclenché ✔`
@@ -194,6 +204,20 @@ function FicheCoupeCard({ task, userId, cmdImages }: { task: TacheJour; userId: 
           </span>
         </div>
       </div>
+
+      <LastUpdateBadge
+        at={task.last_update_at}
+        by={task.last_update_by}
+        role={task.last_update_role}
+        summary={task.last_update_summary}
+        fallbackAt={task.updated_at}
+      />
+
+      <HighlightedNotesBlock
+        commandeId={task.commande_id}
+        tacheId={task.id}
+        legacyNote={task.instructions}
+      />
 
       {/* Infos commande + Personnalisation (Broderie / Impression & Places) */}
       <FicheCommandeCard

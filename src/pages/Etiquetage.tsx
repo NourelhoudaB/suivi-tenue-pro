@@ -9,6 +9,7 @@ import { formatTaskDuration } from '../lib/format';
 import type { SemiFiniStock, SortieChaine, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
+import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { parseCoupeLignes } from './Coupe';
 import { SemiFiniPanel } from './SemiFini';
 import { useToast } from '../components/Toast';
@@ -85,27 +86,11 @@ function FicheEtiquetageCard({
         sf_deduit_production: String(prevDeduitProd + deltaProd),
       };
       if (navigator.onLine) {
-        const { error } = await supabase.from('tache_details').upsert({
-          tache_id: task.id,
-          tissu_ref: d?.tissu_ref ?? '',
-          tissu_couleur: d?.tissu_couleur ?? '',
-          tissu_dispo_m: d?.tissu_dispo_m ?? null,
-          laize_cm: d?.laize_cm ?? null,
-          nb_plis: d?.nb_plis ?? null,
-          fournisseur: d?.fournisseur ?? '',
-          longueur_matelas: d?.longueur_matelas ?? null,
-          lot: d?.lot ?? '',
-          tailles: d?.tailles ?? [],
-          quantite_prevue: d?.quantite_prevue ?? 0,
-          extras: nextExtras,
-        }, { onConflict: 'tache_id' });
-        if (error) throw error;
-
-        // Déduction automatique du stock semi-fini + journalisation pour le bilan journalier
+        // Vérification & déduction automatique du stock semi-fini (UI + DB atomique via deduire_stock_semi_fini)
         const totalDelta = deltaEtiq + deltaProd;
+        const today = todayDateStr();
+        let sfRow: SemiFiniStock | null = null;
         if (totalDelta > 0) {
-          const today = todayDateStr();
-          let sfRow: SemiFiniStock | null = null;
           if (ex.semi_fini_stock_id) {
             const { data } = await supabase
               .from('semi_fini_stock')
@@ -124,53 +109,95 @@ function FicheEtiquetageCard({
             if (data?.[0]) sfRow = data[0] as unknown as SemiFiniStock;
           }
 
-          if (sfRow) {
+          if (sfRow && sfRow.qte_coupe_initial != null) {
             const existingSorties: SortieChaine[] = Array.isArray(sfRow.sorties) ? sfRow.sorties : [];
-            const nextSorties: SortieChaine[] = [...existingSorties, { date: today, quantite: totalDelta }];
-            const nextTotalSorti = nextSorties.reduce((s, x) => s + (Number(x.quantite) || 0), 0);
-            const nextEtat =
-              sfRow.qte_coupe_initial != null && nextTotalSorti >= sfRow.qte_coupe_initial
-                ? 'sorti'
-                : deltaProd > 0
-                  ? 'pret a couture'
-                  : sfRow.etat;
-            await supabase
-              .from('semi_fini_stock')
-              .update({ sorties: nextSorties, etat: nextEtat })
-              .eq('id', sfRow.id);
+            const dejaSorti = existingSorties.reduce((s, x) => s + (Number(x.quantite) || 0), 0);
+            const dispo = Math.max(0, sfRow.qte_coupe_initial - dejaSorti);
+            if (totalDelta > dispo) {
+              throw new Error(`Stock semi-fini insuffisant pour « ${sfRow.article} » : ${dispo} pièce(s) disponible(s), ${totalDelta} demandée(s)`);
+            }
           }
+        }
 
-          if (deltaEtiq > 0) {
-            await supabase.from('semi_fini_mouvements').insert({
-              date_mouvement: today,
-              semi_fini_id: sfRow?.id ?? null,
-              tache_id: task.id,
-              commande_id: task.commande_id,
-              type_mouvement: 'etiquete',
-              article: sfRow?.article || modele,
-              couleur: sfRow?.couleur || d?.tissu_couleur || '',
-              taille: sfRow?.taille || '',
-              quantite: deltaEtiq,
-              destination: destinationManager,
-              operateur: operateurManager,
-              note: `Étiqueté · ${task.titre}`,
-            });
-          }
-          if (deltaProd > 0) {
-            await supabase.from('semi_fini_mouvements').insert({
-              date_mouvement: today,
-              semi_fini_id: sfRow?.id ?? null,
-              tache_id: task.id,
-              commande_id: task.commande_id,
-              type_mouvement: 'production',
-              article: sfRow?.article || modele,
-              couleur: sfRow?.couleur || d?.tissu_couleur || '',
-              taille: sfRow?.taille || '',
-              quantite: deltaProd,
-              destination: destinationManager,
-              operateur: operateurManager,
-              note: `Parti en production (${DESTINATION_LABELS[destinationManager] ?? (destinationManager || 'Chaîne')})`,
-            });
+        const { error } = await supabase.from('tache_details').upsert({
+          tache_id: task.id,
+          tissu_ref: d?.tissu_ref ?? '',
+          tissu_couleur: d?.tissu_couleur ?? '',
+          tissu_dispo_m: d?.tissu_dispo_m ?? null,
+          laize_cm: d?.laize_cm ?? null,
+          nb_plis: d?.nb_plis ?? null,
+          fournisseur: d?.fournisseur ?? '',
+          longueur_matelas: d?.longueur_matelas ?? null,
+          lot: d?.lot ?? '',
+          tailles: d?.tailles ?? [],
+          quantite_prevue: d?.quantite_prevue ?? 0,
+          extras: nextExtras,
+        }, { onConflict: 'tache_id' });
+        if (error) throw error;
+
+        if (totalDelta > 0) {
+          if (sfRow) {
+            if (deltaEtiq > 0) {
+              const { error: e1 } = await supabase.rpc('deduire_stock_semi_fini', {
+                p_semi_fini_id: sfRow.id,
+                p_quantite: deltaEtiq,
+                p_type_mouvement: 'etiquete',
+                p_commande_id: task.commande_id,
+                p_tache_id: task.id,
+                p_destination: destinationManager,
+                p_operateur: operateurManager,
+                p_note: `Étiqueté · ${task.titre}`,
+                p_date: today,
+              });
+              if (e1) throw new Error(e1.message);
+            }
+            if (deltaProd > 0) {
+              const { error: e2 } = await supabase.rpc('deduire_stock_semi_fini', {
+                p_semi_fini_id: sfRow.id,
+                p_quantite: deltaProd,
+                p_type_mouvement: 'production',
+                p_commande_id: task.commande_id,
+                p_tache_id: task.id,
+                p_destination: destinationManager,
+                p_operateur: operateurManager,
+                p_note: `Parti en production (${DESTINATION_LABELS[destinationManager] ?? (destinationManager || 'Chaîne')})`,
+                p_date: today,
+              });
+              if (e2) throw new Error(e2.message);
+            }
+          } else {
+            if (deltaEtiq > 0) {
+              await supabase.from('semi_fini_mouvements').insert({
+                date_mouvement: today,
+                semi_fini_id: null,
+                tache_id: task.id,
+                commande_id: task.commande_id,
+                type_mouvement: 'etiquete',
+                article: modele,
+                couleur: d?.tissu_couleur || '',
+                taille: '',
+                quantite: deltaEtiq,
+                destination: destinationManager,
+                operateur: operateurManager,
+                note: `Étiqueté · ${task.titre}`,
+              });
+            }
+            if (deltaProd > 0) {
+              await supabase.from('semi_fini_mouvements').insert({
+                date_mouvement: today,
+                semi_fini_id: null,
+                tache_id: task.id,
+                commande_id: task.commande_id,
+                type_mouvement: 'production',
+                article: modele,
+                couleur: d?.tissu_couleur || '',
+                taille: '',
+                quantite: deltaProd,
+                destination: destinationManager,
+                operateur: operateurManager,
+                note: `Parti en production (${DESTINATION_LABELS[destinationManager] ?? (destinationManager || 'Chaîne')})`,
+              });
+            }
           }
         }
       }
@@ -185,6 +212,12 @@ function FicheEtiquetageCard({
       qc.invalidateQueries({ queryKey: ['commandes'] });
       qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
       qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
+      const updParts = [
+        deltaEtiq > 0 ? `${deltaEtiq} pièces étiquetées` : '',
+        deltaProd > 0 ? `${deltaProd} pièces envoyées en production` : '',
+        nextStatut === 'termine' ? 'terminé' : nextStatut === 'en_cours' ? 'démarré' : '',
+      ].filter(Boolean);
+      await recordLastUpdate(task.commande_id, task.id, `Étiquetage : ${updParts.join(' · ') || 'fiche mise à jour'}`);
       toast(
         nextStatut === 'termine'
           ? 'Étiquetage terminé ✔'
@@ -240,6 +273,20 @@ function FicheEtiquetageCard({
           </span>
         </div>
       </div>
+
+      <LastUpdateBadge
+        at={task.last_update_at}
+        by={task.last_update_by}
+        role={task.last_update_role}
+        summary={task.last_update_summary}
+        fallbackAt={task.updated_at}
+      />
+
+      <HighlightedNotesBlock
+        commandeId={task.commande_id}
+        tacheId={task.id}
+        legacyNote={task.instructions}
+      />
 
       {/* Détails commande + Personnalisation (Broderie / Impression & Places) */}
       <FicheCommandeCard

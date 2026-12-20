@@ -164,9 +164,54 @@ export default function Home() {
         </>
       )}
 
-      {(r === 'admin' || r === 'responsable') && (
+      {r === 'admin' && (
         <>
-          {/* Les 3 actions principales du manager */}
+          <Link
+            to="/tableau"
+            className="flex min-h-[68px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div className="flex items-center gap-3">
+              <IconChart width={24} height={24} />
+              <div>
+                <div className="font-serif text-lg font-bold">Pilotage &amp; KPIs</div>
+                <div className="text-xs text-white/85">Tableau de bord atelier, charge, débit et indicateurs</div>
+              </div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+
+          <Section title="Reporting & Pilotage">
+            <RowLink
+              to="/bilan"
+              icon={<IconReport />}
+              title="Bilan & Comptes rendus"
+              sub="Bilan par département, période (du… au…), réalisations, PDF & CSV"
+            />
+            <RowLink
+              to="/suivi-commandes"
+              icon={<IconChart />}
+              title="Suivi des commandes"
+              sub="Vue globale en lecture seule (avancement, retards & chaîne)"
+            />
+            <RowLink
+              to="/alertes"
+              icon={<IconBell />}
+              title="Alertes"
+              sub="Blocages, retards et signalements de l'équipe"
+              badge={unreadNotifs}
+            />
+          </Section>
+
+          <Section title="Administration">
+            <RowLink to="/equipe" icon={<IconUsers />} title="Équipe & accès" sub="Créer les comptes et gérer les rôles" />
+            <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
+          </Section>
+        </>
+      )}
+
+      {(r === 'ordo' || r === 'responsable') && (
+        <>
+          {/* Les actions opérationnelles quotidiennes (Ordo / Responsable) */}
           <Link
             to="/plan-du-jour"
             className="flex min-h-[68px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
@@ -175,7 +220,7 @@ export default function Home() {
               <IconCalendar width={24} height={24} />
               <div>
                 <div className="font-serif text-lg font-bold">Donner les ordres</div>
-                <div className="text-xs text-white/85">Plan du jour · assigner les tâches à l'équipe</div>
+                <div className="text-xs text-white/85">Plan du jour · assigner les tâches &amp; dispatch Étiquetage</div>
               </div>
             </div>
             <IconChevron width={22} height={22} />
@@ -204,7 +249,7 @@ export default function Home() {
               to="/alertes"
               icon={<IconBell />}
               title="Alertes"
-              sub="Blocages, retards et signalements de l'équipe"
+              sub="Sorties R&D/Express → Finition, blocages et retards"
               badge={unreadNotifs}
             />
           </Section>
@@ -215,14 +260,16 @@ export default function Home() {
               onClick={() => setShowMore((v) => !v)}
               className="flex min-h-[44px] w-full items-center justify-between rounded border border-gray-200 bg-surface px-4 text-xs font-semibold text-gray-600"
             >
-              <span>{showMore ? '▾ Masquer les autres outils' : '▸ Autres outils (règles, atelier, équipe…)'}</span>
+              <span>{showMore ? '▾ Masquer les autres outils' : '▸ Autres outils (atelier, réservations, stock…)'}</span>
             </button>
 
             {showMore && (
               <div className="mt-2 flex flex-col gap-2">
                 <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="État par commande, branches Broderie/DTF & chaîne" />
                 <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Produits finis réservés depuis le stock" />
-                <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
+                {r === 'responsable' && (
+                  <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
+                )}
                 <RowLink to="/etape/impression" icon={<IconLayers />} title="Poste Impression (DTF)" sub="Test, validation, lancement & presse DTF" />
                 <RowLink to="/etape/picage" icon={<IconLayers />} title="Poste Picage (Broderie)" sub="Test, validation & fiche technique Wilcom" />
                 <RowLink to="/etape/broderie" icon={<IconLayers />} title="Poste Machine Broderie" sub="Démarrer / Terminer & durée automatique" />
@@ -233,16 +280,13 @@ export default function Home() {
                 <RowLink to="/tableau" icon={<IconChart />} title="Tableau de bord" sub="Vue globale atelier" />
                 <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes en attente" badge={toShip.data} />
                 <RowLink to="/besoin" icon={<IconCalc />} title="Besoin & Matières" sub="Stock et consommations" />
-                {r === 'admin' && (
-                  <RowLink to="/equipe" icon={<IconUsers />} title="Équipe & accès" sub="Comptes et rôles" />
-                )}
               </div>
             )}
           </div>
         </>
       )}
 
-      {hasRole('commercial') && !['admin', 'responsable', 'traceur', 'responsable_impression', 'responsable_picage', 'responsable_broderie', 'responsable_rd_express'].includes(r) && (
+      {hasRole('commercial') && !['admin', 'responsable', 'ordo', 'modeliste', 'traceur', 'responsable_impression', 'responsable_picage', 'responsable_broderie', 'responsable_rd_express', 'chef_chaine_1', 'chef_chaine_2'].includes(r) && (
         <>
           <Link
             to="/nouvelle-commande"
@@ -364,6 +408,22 @@ export default function Home() {
             <IconChevron width={22} height={22} />
           </Link>
           <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Vue globale des commandes et avancement" />
+          <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Notifications atelier" badge={unreadNotifs} />
+        </>
+      )}
+
+      {(r === 'chef_chaine_1' || r === 'chef_chaine_2') && (
+        <>
+          <Link
+            to="/chef-chaine"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">{ROLE_LABELS[r]}</div>
+              <div className="text-xs text-white/85">Commandes, images articles, pièces reçues d&apos;Étiquetage</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
           <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Notifications atelier" badge={unreadNotifs} />
         </>
       )}

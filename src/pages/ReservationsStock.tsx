@@ -153,6 +153,28 @@ interface CommandeLigneStockRow {
   commandes?: { id: string; reference: string; date_livraison: string | null; clients?: { nom: string } | null } | null;
 }
 
+interface ReservationItemDraft {
+  key: string;
+  produitFiniId: string;
+  article: string;
+  couleur: string;
+  taille: string;
+  quantite: string;
+  remarque: string;
+}
+
+function createEmptyResItem(): ReservationItemDraft {
+  return {
+    key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    produitFiniId: '',
+    article: '',
+    couleur: '',
+    taille: '',
+    quantite: '1',
+    remarque: '',
+  };
+}
+
 export function ReservationsStockPanel({
   dateFilter,
   embedded = false,
@@ -160,6 +182,8 @@ export function ReservationsStockPanel({
   dateFilter?: string;
   embedded?: boolean;
 }) {
+  const { hasAnyRole } = useAuth();
+  const canConfirmStock = hasAnyRole(['responsable_stock', 'ordo', 'responsable']);
   const qc = useQueryClient();
   const toast = useToast();
 
@@ -168,13 +192,8 @@ export function ReservationsStockPanel({
   const [statutFilter, setStatutFilter] = useState<'all' | StatutReservation>('all');
   const [partialLineId, setPartialLineId] = useState<string | null>(null);
   const [partialDispo, setPartialDispo] = useState('');
-  const [produitFiniId, setProduitFiniId] = useState('');
   const [commandeId, setCommandeId] = useState('');
-  const [article, setArticle] = useState('');
-  const [couleur, setCouleur] = useState('');
-  const [taille, setTaille] = useState('');
-  const [quantite, setQuantite] = useState('1');
-  const [remarque, setRemarque] = useState('');
+  const [resItems, setResItems] = useState<ReservationItemDraft[]>(() => [createEmptyResItem()]);
 
   const { data: activeLignes = [] } = useQuery({
     queryKey: ['commande_lignes', 'verification_stock'],
@@ -232,7 +251,9 @@ export function ReservationsStockPanel({
     },
   });
 
-  const selectedPf = produitsFinis.find((p) => p.id === produitFiniId);
+  function updateResItem(idx: number, patch: Partial<ReservationItemDraft>) {
+    setResItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+  }
 
   const produitOptions = useMemo<SearchOption[]>(() => {
     const pfOpts: SearchOption[] = produitsFinis.map((p) => ({
@@ -261,26 +282,20 @@ export function ReservationsStockPanel({
   }, [produitsFinis, catalogue]);
 
   const couleurOptions = useMemo<SearchOption[]>(() => {
-    const matchedCat = catalogue.find((c) => c.titre.trim().toLowerCase() === article.trim().toLowerCase());
-    const catColors = Array.isArray(matchedCat?.couleurs) ? matchedCat!.couleurs! : [];
     const set = new Set<string>([
-      ...catColors,
       ...COULEURS_TENUE_PRO,
       ...produitsFinis.map((p) => p.couleur.trim()).filter(Boolean),
     ]);
     return [...set].map((c) => ({ id: `col-${c}`, label: c }));
-  }, [produitsFinis, catalogue, article]);
+  }, [produitsFinis]);
 
   const tailleOptions = useMemo<SearchOption[]>(() => {
-    const matchedCat = catalogue.find((c) => c.titre.trim().toLowerCase() === article.trim().toLowerCase());
-    const catSizes = Array.isArray(matchedCat?.tailles) ? matchedCat!.tailles! : [];
     const set = new Set<string>([
-      ...catSizes,
       ...TAILLES_TENUE_PRO,
       ...produitsFinis.map((p) => p.taille.trim()).filter(Boolean),
     ]);
     return [...set].map((t) => ({ id: `t-${t}`, label: t }));
-  }, [produitsFinis, catalogue, article]);
+  }, [produitsFinis]);
 
   function findPfForLine(ln: CommandeLigneStockRow): ProduitFiniStock | undefined {
     const a = (ln.modeles?.nom ?? '').trim().toLowerCase();
@@ -494,37 +509,87 @@ export function ReservationsStockPanel({
 
   const addReservation = useMutation({
     mutationFn: async () => {
-      if (!article.trim()) throw new Error('Indiquez ou sélectionnez le produit à réserver');
-      const qty = Math.max(1, parseInt(quantite, 10) || 1);
-      if (selectedPf && qty > selectedPf.quantite_dispo) {
-        throw new Error(`Stock insuffisant : ${selectedPf.quantite_dispo} disponible(s)`);
-      }
-      const { error } = await supabase.from('reservations_stock').insert({
-        commande_id: commandeId || null,
-        produit_fini_id: produitFiniId || null,
-        article: article.trim(),
-        couleur: couleur.trim(),
-        taille: taille.trim(),
-        quantite: qty,
-        remarque: remarque.trim(),
-        date_reservation: dateFilter || todayDateStr(),
+      const valid = resItems.filter((it) => it.article.trim());
+      if (valid.length === 0) throw new Error('Ajoutez au moins un article à réserver');
+      const groupeId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : null;
+      const rowsToInsert = valid.map((it) => {
+        const qty = Math.max(1, parseInt(it.quantite, 10) || 1);
+        return {
+          groupe_id: groupeId,
+          commande_id: commandeId || null,
+          produit_fini_id: it.produitFiniId || null,
+          article: it.article.trim(),
+          couleur: it.couleur.trim(),
+          taille: it.taille.trim(),
+          quantite: qty,
+          remarque: it.remarque.trim(),
+          statut: 'reservee' as const,
+          confirmation_stock: 'en_attente' as const,
+          date_reservation: dateFilter || todayDateStr(),
+        };
       });
+      const { error } = await supabase.from('reservations_stock').insert(rowsToInsert);
       if (error) throw new Error(error.message);
+      return valid.length;
     },
-    onSuccess: () => {
+    onSuccess: (cnt) => {
       qc.invalidateQueries({ queryKey: ['reservations_stock'] });
       qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
       qc.invalidateQueries({ queryKey: ['mouvements_stock'] });
       qc.invalidateQueries({ queryKey: ['stock_dashboard_kpis'] });
-      toast(selectedPf ? 'Produit réservé et déduit du stock automatiquement ✔' : 'Produit existant réservé ✔', 'ok');
-      setProduitFiniId('');
-      setArticle('');
-      setCouleur('');
-      setTaille('');
-      setQuantite('1');
-      setRemarque('');
+      toast(`${cnt} article(s) ajouté(s) en attente de confirmation par le Responsable Stock ✔`, 'ok');
+      setResItems([createEmptyResItem()]);
       setCommandeId('');
       setShowAdd(false);
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const confirmReservationArticle = useMutation({
+    mutationFn: async ({ r, decision }: { r: ReservationStock; decision: 'existe' | 'rupture' }) => {
+      if (decision === 'existe') {
+        const pf = r.produit_fini_id
+          ? produitsFinis.find((p) => p.id === r.produit_fini_id)
+          : produitsFinis.find(
+              (p) =>
+                p.article.trim().toLowerCase() === r.article.trim().toLowerCase() &&
+                (!r.couleur || p.couleur.trim().toLowerCase() === r.couleur.trim().toLowerCase()) &&
+                (!r.taille || p.taille.trim().toLowerCase() === r.taille.trim().toLowerCase()),
+            );
+        if (pf && r.quantite > pf.quantite_dispo) {
+          throw new Error(`Stock insuffisant pour « ${r.article} » : ${pf.quantite_dispo} disponible(s), ${r.quantite} demandé(s)`);
+        }
+        const { error } = await supabase
+          .from('reservations_stock')
+          .update({
+            confirmation_stock: 'existe',
+            statut: 'reservee',
+            ...(pf && !r.produit_fini_id ? { produit_fini_id: pf.id } : {}),
+          })
+          .eq('id', r.id);
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await supabase
+          .from('reservations_stock')
+          .update({
+            confirmation_stock: 'rupture',
+            statut: 'annulee',
+          })
+          .eq('id', r.id);
+        if (error) throw new Error(error.message);
+      }
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: ['reservations_stock'] });
+      qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
+      qc.invalidateQueries({ queryKey: ['mouvements_stock'] });
+      qc.invalidateQueries({ queryKey: ['stock_dashboard_kpis'] });
+      toast(
+        vars.decision === 'existe'
+          ? `✔ « ${vars.r.article} » confirmé en stock (réservé & déduit)`
+          : `⚠ « ${vars.r.article} » marqué N'existe pas / Rupture`,
+        vars.decision === 'existe' ? 'ok' : 'info',
+      );
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -723,92 +788,117 @@ export function ReservationsStockPanel({
 
       {showAdd && (
         <Card className="flex flex-col gap-3 border-2 border-brand p-4">
-          <div className="font-serif text-sm font-bold text-ink">Nouvelle réservation depuis le stock</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-serif text-sm font-bold text-ink">
+              Nouvelle réservation multi-articles ({resItems.length} article{resItems.length > 1 ? 's' : ''})
+            </div>
+            <button
+              type="button"
+              onClick={() => setResItems((prev) => [...prev, createEmptyResItem()])}
+              className="min-h-[34px] rounded border border-brand bg-red-50 px-3 text-xs font-bold text-brand hover:bg-brand hover:text-white"
+            >
+              + Ajouter un autre article
+            </button>
+          </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <SearchableCombo
-                label="Produit existant (Tenue Pro) *"
-                placeholder="Rechercher ou saisir (ex: Blouse, Veste, Polo…)"
-                value={article}
-                options={produitOptions}
-                onChangeText={(txt) => {
-                  setArticle(txt);
-                  if (produitFiniId) setProduitFiniId('');
-                }}
-                onSelect={(opt) => {
-                  setArticle(opt.label);
-                  if (opt.couleur) setCouleur(opt.couleur);
-                  if (opt.taille) setTaille(opt.taille);
-                  if (opt.pfId) {
-                    setProduitFiniId(opt.pfId);
-                  } else {
-                    setProduitFiniId('');
-                  }
-                }}
-              />
-              {selectedPf && (
-                <p className="mt-1 text-xs font-semibold text-blue-800">
-                  ✔ Stock lié : <strong>{selectedPf.quantite_dispo} dispo</strong> (déduction auto)
-                </p>
-              )}
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-gray-700">Commande associée</label>
-              <Select
-                value={commandeId}
-                onChange={(e) => setCommandeId(e.target.value)}
-                className="!min-h-[42px] w-full text-sm"
-              >
-                <option value="">— Sans commande liée —</option>
-                {commandes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.reference}{c.clients?.nom ? ` · ${c.clients.nom}` : ''}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <SearchableCombo
-              label="Couleur"
-              placeholder="Rechercher ou saisir (ex: Noir, Blanc…)"
-              value={couleur}
-              options={couleurOptions}
-              onChangeText={setCouleur}
-              onSelect={(opt) => setCouleur(opt.label)}
-            />
-            <div className="grid grid-cols-[1fr_92px] gap-2">
-              <SearchableCombo
-                label="Taille(s)"
-                placeholder="Ex: M, L, XL…"
-                value={taille}
-                options={tailleOptions}
-                onChangeText={setTaille}
-                onSelect={(opt) => setTaille(opt.label)}
-              />
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-700">Quantité</label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={selectedPf ? selectedPf.quantite_dispo : undefined}
-                  value={quantite}
-                  onChange={(e) => setQuantite(e.target.value)}
-                  className="!min-h-[42px] w-full text-center text-sm font-bold"
-                />
-              </div>
-            </div>
-          </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-gray-700">Remarque (emplacement, destination broderie/DTF…)</label>
-            <Input
-              placeholder="Ex: Rayon B2 — à envoyer en Machine Broderie"
-              value={remarque}
-              onChange={(e) => setRemarque(e.target.value)}
+            <label className="mb-1 block text-xs font-semibold text-gray-700">Commande associée (commune aux articles)</label>
+            <Select
+              value={commandeId}
+              onChange={(e) => setCommandeId(e.target.value)}
               className="!min-h-[42px] w-full text-sm"
-            />
+            >
+              <option value="">— Sans commande liée —</option>
+              {commandes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.reference}{c.clients?.nom ? ` · ${c.clients.nom}` : ''}
+                </option>
+              ))}
+            </Select>
           </div>
+
+          <div className="flex flex-col gap-3">
+            {resItems.map((it, idx) => {
+              const pfSel = produitsFinis.find((p) => p.id === it.produitFiniId);
+              return (
+                <div key={it.key} className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-surface/50 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-brand">Article #{idx + 1}</span>
+                    {resItems.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setResItems((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-xs font-semibold text-gray-500 hover:text-brand"
+                      >
+                        ✕ Retirer
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <SearchableCombo
+                        label="Produit existant (Tenue Pro) *"
+                        placeholder="Rechercher ou saisir (ex: Blouse, Veste, Polo…)"
+                        value={it.article}
+                        options={produitOptions}
+                        onChangeText={(txt) => updateResItem(idx, { article: txt, produitFiniId: '' })}
+                        onSelect={(opt) =>
+                          updateResItem(idx, {
+                            article: opt.label,
+                            couleur: opt.couleur || it.couleur,
+                            taille: opt.taille || it.taille,
+                            produitFiniId: opt.pfId || '',
+                          })
+                        }
+                      />
+                      {pfSel && (
+                        <p className="mt-1 text-[11px] font-semibold text-blue-800">
+                          ✔ Stock lié : <strong>{pfSel.quantite_dispo} dispo</strong>
+                        </p>
+                      )}
+                    </div>
+                    <SearchableCombo
+                      label="Couleur"
+                      placeholder="Ex: Noir, Blanc…"
+                      value={it.couleur}
+                      options={couleurOptions}
+                      onChangeText={(txt) => updateResItem(idx, { couleur: txt })}
+                      onSelect={(opt) => updateResItem(idx, { couleur: opt.label })}
+                    />
+                    <SearchableCombo
+                      label="Taille(s)"
+                      placeholder="Ex: M, L, XL…"
+                      value={it.taille}
+                      options={tailleOptions}
+                      onChangeText={(txt) => updateResItem(idx, { taille: txt })}
+                      onSelect={(opt) => updateResItem(idx, { taille: opt.label })}
+                    />
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-gray-700">Quantité</label>
+                      <Input
+                        type="number"
+                        min={1}
+                        value={it.quantite}
+                        onChange={(e) => updateResItem(idx, { quantite: e.target.value })}
+                        className="!min-h-[42px] w-full text-center text-sm font-bold"
+                      />
+                    </div>
+                  </div>
+                  <Input
+                    placeholder="Remarque pour cet article (emplacement, broderie/DTF…)"
+                    value={it.remarque}
+                    onChange={(e) => updateResItem(idx, { remarque: e.target.value })}
+                    className="!min-h-[38px] w-full text-xs"
+                  />
+                </div>
+              );
+            })}
+          </div>
+
           <Btn disabled={addReservation.isPending} onClick={() => addReservation.mutate()} block>
-            {addReservation.isPending ? 'Enregistrement…' : '✔ Confirmer la réservation'}
+            {addReservation.isPending
+              ? 'Enregistrement…'
+              : `✔ Enregistrer la réservation (${resItems.filter((i) => i.article.trim()).length} article(s))`}
           </Btn>
         </Card>
       )}
@@ -863,6 +953,21 @@ export function ReservationsStockPanel({
                     {r.produit_fini_id && (
                       <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800">Stock lié</span>
                     )}
+                    {r.confirmation_stock === 'en_attente' && (
+                      <span className="rounded border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                        ⏳ À confirmer par Stock
+                      </span>
+                    )}
+                    {r.confirmation_stock === 'existe' && (
+                      <span className="rounded border border-green-400 bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-800">
+                        ✔ Existe (déduit)
+                      </span>
+                    )}
+                    {r.confirmation_stock === 'rupture' && (
+                      <span className="rounded border border-brand bg-red-50 px-2 py-0.5 text-[11px] font-bold text-brand">
+                        ⚠ N&apos;existe pas / Rupture
+                      </span>
+                    )}
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                     <span>
@@ -878,8 +983,28 @@ export function ReservationsStockPanel({
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {r.statut === 'reservee' && (
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {canConfirmStock && r.confirmation_stock === 'en_attente' && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={confirmReservationArticle.isPending}
+                        onClick={() => confirmReservationArticle.mutate({ r, decision: 'existe' })}
+                        className="min-h-[34px] rounded bg-green-600 px-2.5 text-xs font-bold text-white hover:bg-green-700 disabled:opacity-40"
+                      >
+                        ✔ Existe
+                      </button>
+                      <button
+                        type="button"
+                        disabled={confirmReservationArticle.isPending}
+                        onClick={() => confirmReservationArticle.mutate({ r, decision: 'rupture' })}
+                        className="min-h-[34px] rounded border border-brand bg-red-50 px-2.5 text-xs font-bold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
+                      >
+                        ⚠ N&apos;existe pas / Rupture
+                      </button>
+                    </>
+                  )}
+                  {r.statut === 'reservee' && r.confirmation_stock !== 'en_attente' && (
                     <button
                       type="button"
                       onClick={() => updateStatut.mutate({ id: r.id, statut: 'preparee' })}
@@ -929,7 +1054,7 @@ export function ReservationsStockPanel({
 
 function CatalogueProduitsFinis() {
   const { hasAnyRole } = useAuth();
-  const isManager = hasAnyRole(['admin', 'responsable']);
+  const isManager = hasAnyRole(['admin', 'responsable', 'ordo']);
   const qc = useQueryClient();
   const toast = useToast();
   const { data: catalogue = [] } = useCatalogueProduits();

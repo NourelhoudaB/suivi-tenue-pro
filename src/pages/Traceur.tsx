@@ -10,6 +10,7 @@ import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn, type FicheHeaderData } from '../components/FicheTenuePro';
+import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { uploadToTaskImages } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
@@ -55,6 +56,7 @@ function FicheTraceurCard({
   const [plisTrace, setPlisTrace] = useState(ex.nb_plis_trace ?? (d?.nb_plis != null ? String(d.nb_plis) : ''));
   const [besoinM, setBesoinM] = useState(ex.besoin_tissu_m ?? '');
   const [besoinNote, setBesoinNote] = useState(ex.besoin_tissu_note ?? '');
+  const [nbEmplacements, setNbEmplacements] = useState(ex.nb_emplacements_perso ?? '');
   const [addingTrace, setAddingTrace] = useState(false);
   const [fichierUrl, setFichierUrl] = useState(ex.fichier_trace_url ?? '');
   const [fichierNom, setFichierNom] = useState(ex.fichier_trace_nom ?? '');
@@ -137,6 +139,7 @@ function FicheTraceurCard({
         if (detErr) throw detErr;
       }
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(task.commande_id, task.id, `Traceur : tracé supplémentaire #${nextNum} ajouté`);
       toast(`Tracé supplémentaire #${nextNum} ajouté ✔`, 'ok');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Erreur ajout tracé', 'err');
@@ -166,6 +169,14 @@ function FicheTraceurCard({
               nb_plis_trace: plisTrace.trim(),
               besoin_tissu_m: finalBesoin,
               besoin_tissu_note: besoinNote.trim(),
+              nb_emplacements_perso: nbEmplacements.trim(),
+              ...((conso !== (ex.conso_estimee ?? '') ||
+                rendement !== (ex.rendement ?? '') ||
+                finalBesoin !== (ex.besoin_tissu_m ?? '') ||
+                nbEmplacements.trim() !== (ex.nb_emplacements_perso ?? '') ||
+                !ex.tech_details_by_role)
+                ? { tech_details_by_role: 'Traceur' }
+                : {}),
               fichier_trace_url: fichierUrl,
               fichier_trace_nom: fichierNom,
               est_reference: estReference ? '1' : '',
@@ -197,6 +208,15 @@ function FicheTraceurCard({
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(
+        task.commande_id,
+        task.id,
+        nextStatut === 'termine'
+          ? `Traceur : tracé terminé → Matelassage${finalBesoin ? ` (${finalBesoin} m)` : ''}`
+          : nextStatut === 'en_cours'
+            ? 'Traceur : tracé démarré'
+            : `Traceur : fiche mise à jour${finalBesoin ? ` (besoin ${finalBesoin} m)` : ''}`,
+      );
       toast(
         nextStatut === 'termine'
           ? 'Tracé terminé → Fiche Matelassage créée automatiquement ✔'
@@ -259,11 +279,32 @@ function FicheTraceurCard({
         </div>
       </div>
 
-      {/* Fichier .plt & travail transmis directement par le Modéliste */}
-      {(ex.fichier_plt_url || ex.travail_modeliste || ex.modeliste_nom) && (
+      <LastUpdateBadge
+        at={task.last_update_at}
+        by={task.last_update_by}
+        role={task.last_update_role}
+        summary={task.last_update_summary}
+        fallbackAt={task.updated_at}
+      />
+
+      <HighlightedNotesBlock
+        commandeId={task.commande_id}
+        tacheId={task.id}
+        legacyNote={task.instructions}
+      />
+
+      {/* Fichier .plt, logiciel & travail transmis directement par le Modéliste */}
+      {(ex.fichier_plt_url || ex.travail_modeliste || ex.modeliste_nom || ex.logiciel_trace) && (
         <div className="flex flex-col gap-1.5 rounded border border-blue-200 bg-blue-50/70 p-3 text-xs">
-          <div className="font-bold text-blue-900">
-            📐 Reçu du Modéliste{ex.modeliste_nom ? ` : ${ex.modeliste_nom}` : ''}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-bold text-blue-900">
+              📐 Reçu du Modéliste{ex.modeliste_nom ? ` : ${ex.modeliste_nom}` : ''}
+            </div>
+            {ex.logiciel_trace && (
+              <span className="rounded bg-blue-700 px-2.5 py-0.5 text-xs font-bold text-white shadow-sm">
+                💻 Logiciel : {ex.logiciel_trace}
+              </span>
+            )}
           </div>
           {ex.travail_modeliste && <p className="text-ink">{ex.travail_modeliste}</p>}
           {ex.fichier_plt_url && (
@@ -377,7 +418,7 @@ function FicheTraceurCard({
             </Link>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div>
             <label className="text-[10px] font-bold text-gray-700">Longueur tracé (m)</label>
             <Input
@@ -414,7 +455,24 @@ function FicheTraceurCard({
               className="mt-0.5 !min-h-[38px] w-full text-xs font-bold"
             />
           </div>
+          <div>
+            <label className="text-[10px] font-bold text-gray-700">Nb emplacements perso</label>
+            <Input
+              disabled={traceurReadOnly}
+              type="number"
+              min={0}
+              value={nbEmplacements}
+              onChange={(e) => setNbEmplacements(e.target.value)}
+              placeholder="Ex: 2"
+              className="mt-0.5 !min-h-[38px] w-full text-xs"
+            />
+          </div>
         </div>
+        {ex.tech_details_by_role && (
+          <div className="text-[11px] font-semibold text-amber-900">
+            👤 Détails techniques saisis par : <strong>{ex.tech_details_by_role}</strong>
+          </div>
+        )}
         <Input
           disabled={traceurReadOnly}
           value={besoinNote}

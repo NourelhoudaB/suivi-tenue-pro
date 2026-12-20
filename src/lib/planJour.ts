@@ -241,6 +241,29 @@ export function useTachesJour(date: string) {
   });
 }
 
+/** Tâches sur une période ("du ... au ..."), inclusif. */
+export function useTachesPeriode(dateFrom: string, dateTo: string) {
+  const from = dateFrom <= dateTo ? dateFrom : dateTo;
+  const to = dateFrom <= dateTo ? dateTo : dateFrom;
+  return useQuery({
+    queryKey: ['taches_jour', 'periode', from, to],
+    queryFn: async () => {
+      let q = supabase
+        .from('taches_jour')
+        .select(TACHE_JOUR_SELECT)
+        .gte('date', from)
+        .lte('date', to)
+        .order('date', { ascending: false })
+        .order('ordre_affichage', { ascending: true })
+        .order('created_at', { ascending: true })
+        .limit(1000);
+      const { data, error } = await q;
+      if (error) throw error;
+      return sortTachesJour((data ?? []) as unknown as TacheJour[]);
+    },
+  });
+}
+
 /** Tâches d'un rôle pour la date choisie + toutes les tâches non terminées des jours précédents. */
 export function useTachesRoleActiveOrDate(role: AppRole, date: string) {
   return useQuery({
@@ -700,6 +723,15 @@ export function computeCommandeDetailedProgress(
   };
 }
 
+export interface DepartementTaskItem {
+  id: string;
+  commandeRef: string;
+  titre: string;
+  quantitePrevue: number;
+  quantiteFaite: number;
+  statut: StatutTacheJour;
+}
+
 export interface DepartementBilan {
   role: AppRole;
   label: string;
@@ -713,28 +745,66 @@ export interface DepartementBilan {
   totalMinutes: number;
   avgMinutes: number | null;
   timedCount: number;
+  faitesItems: DepartementTaskItem[];
+  nonFaitesItems: DepartementTaskItem[];
 }
 
-/** Segmente le bilan par département pour mesurer le réalisé, les durées et fixer des objectifs atteignables. */
-export function computeBilanByDepartement(tasks: TacheJour[]): DepartementBilan[] {
+export const ALL_BILAN_DEPARTEMENTS: AppRole[] = [
+  'modeliste',
+  'traceur',
+  'matelassage',
+  'coupe',
+  'etiquetage',
+  'responsable_picage',
+  'responsable_broderie',
+  'responsable_impression',
+  'responsable_rd_express',
+  'responsable_stock',
+];
+
+/** Segmente le bilan par département : affiche TOUS les départements avec détail Fait vs Non fait par commande et quantité. */
+export function computeBilanByDepartement(tasks: TacheJour[], includeAllDepts = false): DepartementBilan[] {
   const byRole = new Map<AppRole, TacheJour[]>();
+  if (includeAllDepts) {
+    for (const r of ALL_BILAN_DEPARTEMENTS) byRole.set(r, []);
+  }
   for (const t of tasks) {
     const arr = byRole.get(t.role_cible) ?? [];
     arr.push(t);
     byRole.set(t.role_cible, arr);
   }
+  const orderIdx = (r: AppRole) => {
+    const i = ALL_BILAN_DEPARTEMENTS.indexOf(r);
+    return i === -1 ? 999 : i;
+  };
   return [...byRole.entries()]
-    .sort(([a], [b]) => STEP_ORDER.indexOf(a) - STEP_ORDER.indexOf(b))
+    .sort(([a], [b]) => orderIdx(a) - orderIdx(b))
     .map(([role, list]) => {
       const s = computeBilanStats(list);
       let totalMinutes = 0;
       let timedCount = 0;
+      const faitesItems: DepartementTaskItem[] = [];
+      const nonFaitesItems: DepartementTaskItem[] = [];
+
       for (const t of list) {
         const mins = calcDurationMinutes(t.started_at, t.finished_at);
         if (mins !== null) {
           totalMinutes += mins;
           timedCount += 1;
         }
+        const prev = t.tache_details?.quantite_prevue ?? 0;
+        const cr = t.comptes_rendus?.[0];
+        const faite = cr?.quantite_faite ?? (t.statut === 'termine' ? prev : 0);
+        const item: DepartementTaskItem = {
+          id: t.id,
+          commandeRef: t.tache_details?.extras?.commande_ref || t.commandes?.reference || '',
+          titre: t.titre,
+          quantitePrevue: prev,
+          quantiteFaite: faite,
+          statut: t.statut,
+        };
+        if (t.statut === 'termine') faitesItems.push(item);
+        else nonFaitesItems.push(item);
       }
       return {
         role,
@@ -749,6 +819,8 @@ export function computeBilanByDepartement(tasks: TacheJour[]): DepartementBilan[
         totalMinutes,
         avgMinutes: timedCount > 0 ? Math.round(totalMinutes / timedCount) : null,
         timedCount,
+        faitesItems,
+        nonFaitesItems,
       };
     });
 }

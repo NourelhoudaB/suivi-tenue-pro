@@ -9,6 +9,7 @@ import { formatTaskDuration } from '../lib/format';
 import type { TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
+import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
 type Provenance = 'etiquetage' | 'stock';
@@ -73,6 +74,11 @@ function FicheBroderieCard({ task, userId }: { task: TacheJour; userId: string }
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(
+        task.commande_id,
+        task.id,
+        nextStatut === 'termine' ? 'Machine Broderie : terminée' : nextStatut === 'en_cours' ? 'Machine Broderie : démarrée' : 'Machine Broderie : fiche mise à jour',
+      );
       toast(
         nextStatut === 'termine'
           ? 'Broderie terminée ✔ (durée enregistrée automatiquement)'
@@ -109,6 +115,20 @@ function FicheBroderieCard({ task, userId }: { task: TacheJour; userId: string }
           </span>
         </div>
       </div>
+
+      <LastUpdateBadge
+        at={task.last_update_at}
+        by={task.last_update_by}
+        role={task.last_update_role}
+        summary={task.last_update_summary}
+        fallbackAt={task.updated_at}
+      />
+
+      <HighlightedNotesBlock
+        commandeId={task.commande_id}
+        tacheId={task.id}
+        legacyNote={task.instructions}
+      />
 
       {/* Infos Wilcom reçues du Responsable Picage */}
       {(ex.wilcom_fiche_url || ex.wilcom_fiche_notes) && (
