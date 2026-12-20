@@ -110,10 +110,8 @@ export function CommandesStatusTable({
 }) {
   const { hasAnyRole } = useAuth();
   const canManageRdExpress = hasAnyRole(['ordo', 'responsable', 'responsable_rd_express']);
-  const isStockRole = hasAnyRole(['responsable_stock', 'ordo']);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'en_cours' | 'livree'>('all');
-  const [openRecCmdIds, setOpenRecCmdIds] = useState<Record<string, boolean>>({});
 
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'suivi'],
@@ -505,21 +503,9 @@ export function CommandesStatusTable({
                       </div>
                     );
                   })()}
-                  {/* Suivi Responsable Stock : Reçu vs Production */}
+                  {/* Suivi Responsable Stock : Reçu vs Production (barre compacte dépliable) */}
                   {!compact && rawLines.length > 0 && (
-                    <div>
-                      {!isStockRole && !openRecCmdIds[cmd.id] ? (
-                        <button
-                          type="button"
-                          onClick={() => setOpenRecCmdIds((p) => ({ ...p, [cmd.id]: true }))}
-                          className="rounded border border-gray-200 bg-surface px-2.5 py-1 text-[11px] font-semibold text-gray-700 hover:border-brand hover:text-brand"
-                        >
-                          📦 Voir suivi Stock (Reçu vs Production)
-                        </button>
-                      ) : (
-                        <StockReceptionsPanel commandeId={cmd.id} lignes={rawLines} />
-                      )}
-                    </div>
+                    <StockReceptionsPanel commandeId={cmd.id} lignes={rawLines} />
                   )}
                 </div>
               </div>
