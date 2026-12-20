@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -57,6 +57,14 @@ function StockRowCard({
   const [editEtat, setEditEtat] = useState(row.etat);
   const [editQte, setEditQte] = useState(row.qte_coupe_initial != null ? String(row.qte_coupe_initial) : '');
   const [editRemarque, setEditRemarque] = useState(row.remarque);
+
+  useEffect(() => {
+    setEditArticle(row.article);
+    setEditEmplacement(row.emplacement ?? '');
+    setEditEtat(row.etat);
+    setEditQte(row.qte_coupe_initial != null ? String(row.qte_coupe_initial) : '');
+    setEditRemarque(row.remarque);
+  }, [row.article, row.emplacement, row.etat, row.qte_coupe_initial, row.remarque]);
 
   const { data: renameHistory = [] } = useQuery({
     queryKey: ['historique', 'semi_fini_stock', row.id],
@@ -172,6 +180,9 @@ function StockRowCard({
               (init {row.qte_coupe_initial ?? '—'}{totalSorti > 0 ? ` · sorti ${totalSorti}` : ''})
             </span>
           </div>
+          <span className="text-[11px] font-semibold text-brand">
+            {open ? '▲ Fermer' : '✎ Modifier'}
+          </span>
         </div>
       </button>
 

@@ -263,7 +263,7 @@ export default function NouvelleCommande() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('historique')
-        .select('id, action, champ, ancienne_valeur, nouvelle_valeur, created_at, profiles:user_id(nom_complet)')
+        .select('id, action, champ, ancienne_valeur, nouvelle_valeur, created_at, auteur:profiles!historique_user_id_fkey(full_name)')
         .eq('entite', 'commande')
         .eq('entite_id', openHistoryCmdId!)
         .order('created_at', { ascending: false })
@@ -276,7 +276,7 @@ export default function NouvelleCommande() {
         ancienne_valeur: string | null;
         nouvelle_valeur: string | null;
         created_at: string;
-        profiles?: { nom_complet: string } | null;
+        auteur?: { full_name: string } | null;
       }[];
     },
   });
@@ -1289,7 +1289,7 @@ export default function NouvelleCommande() {
                           <div className="flex flex-col gap-1.5">
                             {cmdHistory.map((h) => (
                               <div key={h.id} className="rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700">
-                                <span className="font-semibold text-ink">{h.profiles?.nom_complet ?? 'Utilisateur'}</span>
+                                <span className="font-semibold text-ink">{h.auteur?.full_name ?? 'Utilisateur'}</span>
                                 {' · '}
                                 <span className="text-slate-500">{formatDateTime(h.created_at)}</span>
                                 {h.champ && (
