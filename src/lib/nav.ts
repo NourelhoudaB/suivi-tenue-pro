@@ -35,7 +35,7 @@ export const ROUTE_ROLES: Record<string, AppRole[]> = {
   matieres: ['responsable', 'ordo', 'responsable_stock'],
   ordres: ['responsable', 'ordo'],
   tableau: ['admin', 'responsable', 'ordo'],
-  equipe: ['ordo', 'responsable'],
+  equipe: ['admin'],
   taches: ['modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'responsable_impression', 'responsable_picage', 'responsable_broderie', 'responsable_stock', 'responsable', 'ordo'],
   planDuJour: ['responsable', 'ordo'],
   maJournee: ['responsable', 'ordo', 'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'responsable_stock', 'responsable_impression', 'responsable_picage', 'responsable_broderie'],

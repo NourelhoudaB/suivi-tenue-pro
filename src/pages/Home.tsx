@@ -201,6 +201,10 @@ export default function Home() {
               badge={unreadNotifs}
             />
           </Section>
+
+          <Section title="Gestion des comptes">
+            <RowLink to="/equipe" icon={<IconUsers />} title="Équipe & accès" sub="Créer les comptes utilisateurs et gérer les rôles" />
+          </Section>
         </>
       )}
 
@@ -263,7 +267,6 @@ export default function Home() {
                 <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="État par commande, branches Broderie/DTF & chaîne" />
                 <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Produits finis réservés depuis le stock" />
                 <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
-                <RowLink to="/equipe" icon={<IconUsers />} title="Équipe & accès" sub="Créer les comptes et gérer les rôles" />
                 <RowLink to="/etape/impression" icon={<IconLayers />} title="Poste Impression (DTF)" sub="Test, validation, lancement & presse DTF" />
                 <RowLink to="/etape/picage" icon={<IconLayers />} title="Poste Picage (Broderie)" sub="Test, validation & fiche technique Wilcom" />
                 <RowLink to="/etape/broderie" icon={<IconLayers />} title="Poste Machine Broderie" sub="Démarrer / Terminer & durée automatique" />
