@@ -4,10 +4,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { formatTailles, parseTaillesInput, todayDateStr, useTachesHistorique, useTachesJour } from '../lib/planJour';
+import { formatTailles, parseTaillesInput, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJour } from '../lib/planJour';
 import { formatTaskDuration } from '../lib/format';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
-import type { TacheJour } from '../lib/types';
+import type { TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn, type FicheHeaderData } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
@@ -19,12 +19,14 @@ function FicheTraceurCard({
   userId,
   isTraceur,
   refTraces,
+  fallbackImages,
   onAddTraceForCmd,
 }: {
   task: TacheJour;
   userId: string;
   isTraceur: boolean;
   refTraces: TacheJour[];
+  fallbackImages?: TaskImage[];
   onAddTraceForCmd: (prefill: { commandeId: string; commandeRef: string; clientNom: string; clientTel: string }) => void;
 }) {
   const qc = useQueryClient();
@@ -301,7 +303,7 @@ function FicheTraceurCard({
         </div>
       )}
 
-      {/* Bloc Commande | Quantité | Photo propre à CET article uniquement */}
+      {/* Bloc Commande | Quantité | Photo propre à CET article (ou fallback si aucune image propre) */}
       <FicheCommandeCard
         client={header.client}
         telephone={header.telephone}
@@ -310,16 +312,20 @@ function FicheTraceurCard({
         dateMax={header.date_max}
         modele={header.modele}
         tailles={parseTaillesInput(taillesTxt).length > 0 ? parseTaillesInput(taillesTxt) : d?.tailles}
-        images={taskImages.map((im, idx) => ({
-          id: `ti-${idx}`,
-          tache_id: task.id,
-          modele_id: null,
-          commande_id: task.commande_id,
-          source: im.source,
-          url: im.url,
-          titre: im.titre,
-          produit_url: im.produit_url ?? null,
-        }))}
+        images={
+          taskImages.length > 0
+            ? taskImages.map((im, idx) => ({
+                id: `ti-${idx}`,
+                tache_id: task.id,
+                modele_id: null,
+                commande_id: task.commande_id,
+                source: im.source,
+                url: im.url,
+                titre: im.titre,
+                produit_url: im.produit_url ?? null,
+              }))
+            : (fallbackImages ?? [])
+        }
       />
 
       {!traceurReadOnly && (
@@ -700,6 +706,23 @@ export default function Traceur() {
     (t) => t.tache_details?.extras?.est_reference === '1' || Boolean(t.tache_details?.extras?.nt_ref),
   );
 
+  const traceCmdIds = useMemo(
+    () => traceurTasks.map((t) => t.commande_id).filter(Boolean) as string[],
+    [traceurTasks],
+  );
+  const { data: imagesByCmd } = useCommandeImages(traceCmdIds);
+
+  // Associer les images par (commande_id + modele) depuis les tâches existantes (ex: Modéliste) pour ne pas mélanger les articles
+  const articleImgsByKey = useMemo(() => {
+    const map = new Map<string, TaskImage[]>();
+    for (const t of tasks) {
+      if (!t.commande_id || !t.modele || !t.task_images?.length) continue;
+      const k = `${t.commande_id}|${t.modele.trim().toLowerCase()}`;
+      if (!map.has(k)) map.set(k, t.task_images);
+    }
+    return map;
+  }, [tasks]);
+
   return (
     <div className="flex flex-col gap-4">
       <PageTitle
@@ -818,13 +841,19 @@ export default function Traceur() {
       ) : !traceurTasks.length ? (
         <Empty text="Aucune fiche de tracé prévue pour cette date." />
       ) : (
-        traceurTasks.map((t) => (
+        traceurTasks.map((t) => {
+          const artKey = t.commande_id && t.modele ? `${t.commande_id}|${t.modele.trim().toLowerCase()}` : '';
+          const fallbackImgs =
+            (artKey && articleImgsByKey.get(artKey)) ||
+            (t.commande_id ? imagesByCmd?.[t.commande_id] : undefined);
+          return (
           <FicheTraceurCard
             key={t.id}
             task={t}
             userId={session?.user.id ?? ''}
             isTraceur={isTraceur}
             refTraces={refTraces.filter((r) => r.id !== t.id)}
+            fallbackImages={fallbackImgs}
             onAddTraceForCmd={(prefill) => {
               setNewCmdId(prefill.commandeId);
               setNewCmdRef(prefill.commandeRef);
@@ -838,7 +867,8 @@ export default function Traceur() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           />
-        ))
+          );
+        })
       )}
     </div>
   );

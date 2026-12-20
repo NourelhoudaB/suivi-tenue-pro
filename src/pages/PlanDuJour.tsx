@@ -322,9 +322,28 @@ export default function PlanDuJour() {
     const titreAuto = modeleNom && clientNom ? `${modeleNom} – ${clientNom}` : modeleNom || clientNom || c.reference;
     const dateMax = c.date_livraison ? `Livraison ${c.date_livraison.split('-').reverse().join('/')}` : '';
 
-    // Charger les images de la commande si aucune image n'est encore attachée
+    // Charger les images propres à l'article ciblé (ou de la commande si aucun article spécifique)
     let fetchedImgs: PickedImage[] | null = null;
-    if (form.images.length === 0) {
+    if (specificArticle) {
+      const { data: artTasks } = await supabase
+        .from('taches_jour')
+        .select('id, task_images(source, url, titre, produit_url)')
+        .eq('commande_id', c.id)
+        .eq('modele', specificArticle)
+        .limit(5);
+      const artImgs = (artTasks ?? []).flatMap(
+        (t) => ((t as unknown as { task_images?: PickedImage[] }).task_images ?? []),
+      );
+      if (artImgs.length) {
+        const seen = new Set<string>();
+        fetchedImgs = artImgs.filter((im) => {
+          if (seen.has(im.url)) return false;
+          seen.add(im.url);
+          return true;
+        });
+      }
+    }
+    if (!fetchedImgs && form.images.length === 0) {
       const { data: imgs } = await supabase
         .from('task_images')
         .select('source, url, titre, produit_url')
@@ -350,7 +369,7 @@ export default function PlanDuJour() {
       tissu_couleur: couleurs || f.tissu_couleur,
       tailles_txt: taillesStr || f.tailles_txt,
       instructions: c.notes?.trim() || f.instructions,
-      images: fetchedImgs && f.images.length === 0 ? fetchedImgs : f.images,
+      images: fetchedImgs ? fetchedImgs : f.images,
       existing_extras: {
         ...f.existing_extras,
         commande_ref: c.reference,
