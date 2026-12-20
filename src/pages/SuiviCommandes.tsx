@@ -136,12 +136,12 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('taches_jour')
-        .select('id, commande_id, role_cible, statut, modele, tache_details(extras)')
+        .select('id, commande_id, role_cible, assigne_a, statut, started_at, modele, tache_details(extras)')
         .not('commande_id', 'is', null)
         .order('created_at', { ascending: false })
         .limit(1000);
       if (error) throw error;
-      return (data ?? []) as unknown as Pick<TacheJour, 'id' | 'commande_id' | 'role_cible' | 'statut' | 'modele' | 'tache_details'>[];
+      return (data ?? []) as unknown as Pick<TacheJour, 'id' | 'commande_id' | 'role_cible' | 'assigne_a' | 'statut' | 'started_at' | 'modele' | 'tache_details'>[];
     },
   });
 
@@ -222,6 +222,11 @@ export function CommandesStatusTable({
                   : { label: 'Personnalisée', cls: 'bg-amber-100 text-amber-900' };
 
             const rdExpress = isRdOrExpress(cmd.chaine_production);
+            const cmdTasksList = tasksByCommande.get(cmd.id) ?? [];
+            const isPendingDispatch =
+              !cmd.chaine_production &&
+              cmd.statut === 'a_faire' &&
+              !cmdTasksList.some((t) => t.assigne_a != null || t.statut !== 'a_faire' || t.started_at != null);
             const rawLines = cmd.commande_lignes ?? [];
             const rdTotal = rawLines.reduce((s, l) => s + l.quantite, 0);
             const rdFait = rawLines.reduce((s, l) => s + Number(l.rd_express_qte_faite ?? 0), 0);
@@ -277,10 +282,12 @@ export function CommandesStatusTable({
                           ? 'border-green-400 bg-green-100 text-green-900'
                           : detailed.bloqueesCount > 0
                             ? 'border-red-300 bg-red-50 text-brand'
-                            : 'border-blue-300 bg-blue-50 text-blue-900'
+                            : isPendingDispatch
+                              ? 'border-gray-300 bg-gray-100 text-gray-700'
+                              : 'border-blue-300 bg-blue-50 text-blue-900'
                       }`}
                     >
-                      {detailed.resume}
+                      {isPendingDispatch ? '⏳ En attente Ordo' : detailed.resume}
                     </span>
                   </div>
                 </div>
@@ -416,8 +423,14 @@ export function CommandesStatusTable({
                                     </span>
                                   )}
                                   {singleEtape && (
-                                    <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-900">
-                                      {singleEtape}
+                                    <span
+                                      className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${
+                                        isPendingDispatch
+                                          ? 'border-gray-300 bg-gray-100 text-gray-700'
+                                          : 'border-blue-200 bg-blue-50 text-blue-900'
+                                      }`}
+                                    >
+                                      {isPendingDispatch ? 'En attente Ordo' : singleEtape}
                                     </span>
                                   )}
                                   <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold text-white">

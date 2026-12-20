@@ -1138,6 +1138,11 @@ export default function NouvelleCommande() {
                 }
                 const parsedNotes = parseOrderNotes(c.notes);
                 const editStatus = getCommercialEditStatus(c);
+                const cmdTasks = tasksByCmd[c.id] ?? [];
+                const isPendingDispatch =
+                  !c.chaine_production &&
+                  c.statut === 'a_faire' &&
+                  !cmdTasks.some((t) => t.assigne_a != null || t.statut !== 'a_faire' || t.started_at != null);
                 const isEditingThis = editingCmdId === c.id;
                 const isHistoryOpen = openHistoryCmdId === c.id;
                 const cmdRes = reservationsByCmd[c.id] ?? [];
@@ -1390,7 +1395,9 @@ export default function NouvelleCommande() {
                         )}
                         {totalNonReservePcs > 0 && (
                           <span className="rounded bg-gray-100 px-2 py-0.5 font-semibold text-gray-700">
-                            ⏳ Non réservé / Production : {totalNonReservePcs} pcs
+                            {isPendingDispatch
+                              ? `⏳ En attente Ordo : ${totalNonReservePcs} pcs`
+                              : `⏳ Non réservé / Production : ${totalNonReservePcs} pcs`}
                           </span>
                         )}
                       </div>
@@ -1456,8 +1463,16 @@ export default function NouvelleCommande() {
                                     </span>
                                   )}
                                   {singleStatus && (
-                                    <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${STATUT_LIGNE_CLASSES[singleStatus] ?? 'bg-gray-100 text-gray-700 border-gray-300'}`}>
-                                      {STATUT_LIGNE_LABELS[singleStatus] ?? singleStatus}
+                                    <span
+                                      className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                                        singleStatus === 'en_production' && isPendingDispatch
+                                          ? 'border-gray-300 bg-gray-100 text-gray-700'
+                                          : (STATUT_LIGNE_CLASSES[singleStatus] ?? 'bg-gray-100 text-gray-700 border-gray-300')
+                                      }`}
+                                    >
+                                      {singleStatus === 'en_production' && isPendingDispatch
+                                        ? 'En attente Ordo'
+                                        : (STATUT_LIGNE_LABELS[singleStatus] ?? singleStatus)}
                                     </span>
                                   )}
                                   <span className="rounded-full bg-ink px-2.5 py-0.5 text-xs font-bold text-white">
@@ -1493,8 +1508,16 @@ export default function NouvelleCommande() {
                                               </span>
                                             )}
                                             {!singleStatus && (
-                                              <span className={`rounded border px-1 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[st] ?? 'bg-gray-100 text-gray-700 border-gray-300'}`}>
-                                                {STATUT_LIGNE_LABELS[st] ?? st}
+                                              <span
+                                                className={`rounded border px-1 py-0.5 text-[10px] font-semibold ${
+                                                  st === 'en_production' && isPendingDispatch
+                                                    ? 'border-gray-300 bg-gray-100 text-gray-700'
+                                                    : (STATUT_LIGNE_CLASSES[st] ?? 'bg-gray-100 text-gray-700 border-gray-300')
+                                                }`}
+                                              >
+                                                {st === 'en_production' && isPendingDispatch
+                                                  ? 'En attente Ordo'
+                                                  : (STATUT_LIGNE_LABELS[st] ?? st)}
                                               </span>
                                             )}
                                             {l.qte_reservee != null && l.qte_reservee > 0 && l.qte_manquante != null && l.qte_manquante > 0 && (
