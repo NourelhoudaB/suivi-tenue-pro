@@ -188,6 +188,9 @@ export function ReservationsStockPanel({
   const qc = useQueryClient();
   const toast = useToast();
 
+  const [subTab, setSubTab] = useState<'verif' | 'reservations' | 'manques'>('verif');
+  const [openCmdId, setOpenCmdId] = useState<string | null>(null);
+  const [verifSearch, setVerifSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [search, setSearch] = useState('');
   const [statutFilter, setStatutFilter] = useState<'all' | StatutReservation>('all');
@@ -707,6 +710,7 @@ export function ReservationsStockPanel({
     setSupCmdRef(cmdRef ?? '');
     setSupNote("Appeler fournisseur pour achat — si pas de réponse, prévoir l'envoi en production");
     setShowSupplierAlert(true);
+    setSubTab('manques');
   }
 
   // Détection automatique des articles en manque / rupture (par article · couleur · taille)
@@ -804,10 +808,61 @@ export function ReservationsStockPanel({
     [missingArticles],
   );
 
+  const filteredLignesByCmd = useMemo(() => {
+    const q = verifSearch.trim().toLowerCase();
+    if (!q) return lignesByCommande;
+    return lignesByCommande.filter((lines) => {
+      const f = lines[0];
+      const hay = `${f.commandes?.reference ?? ''} ${f.commandes?.clients?.nom ?? ''} ${lines.map((l) => `${l.modeles?.nom ?? ''} ${l.couleur} ${l.taille}`).join(' ')}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [lignesByCommande, verifSearch]);
+
   return (
     <div className="flex flex-col gap-3.5">
-      {/* Détection automatique des articles en manque / rupture -> Alerte Fournisseur vers Ordo & Manager */}
-      {canConfirmStock && (
+      {/* Sous-onglets propres pour désencombrer la page */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setSubTab('verif')}
+          className={`min-h-[38px] rounded-full border px-3.5 text-xs font-bold transition ${
+            subTab === 'verif'
+              ? 'border-ink bg-ink text-white'
+              : 'border-gray-200 bg-white text-ink hover:border-ink'
+          }`}
+        >
+          📋 Commandes à vérifier ({lignesByCommande.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('reservations')}
+          className={`min-h-[38px] rounded-full border px-3.5 text-xs font-bold transition ${
+            subTab === 'reservations'
+              ? 'border-ink bg-ink text-white'
+              : 'border-gray-200 bg-white text-ink hover:border-ink'
+          }`}
+        >
+          📦 Réservations ({reservations.length})
+        </button>
+        {canConfirmStock && (
+          <button
+            type="button"
+            onClick={() => setSubTab('manques')}
+            className={`min-h-[38px] rounded-full border px-3.5 text-xs font-bold transition ${
+              subTab === 'manques'
+                ? 'border-brand bg-brand text-white'
+                : missingArticles.length > 0
+                  ? 'border-brand/50 bg-red-50 text-brand hover:bg-brand hover:text-white'
+                  : 'border-gray-200 bg-white text-ink hover:border-ink'
+            }`}
+          >
+            🚨 Manques &amp; Fournisseur ({missingArticles.length})
+          </button>
+        )}
+      </div>
+
+      {/* ONGLET 3 : Détection automatique des articles en manque / rupture -> Alerte Fournisseur vers Ordo & Manager */}
+      {canConfirmStock && subTab === 'manques' && (
         <Card className="overflow-hidden border border-red-200 p-0 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-200 bg-red-50/80 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -959,197 +1014,234 @@ export function ReservationsStockPanel({
         </Card>
       )}
 
-      {/* Vérification stock par commande et par article (Responsable Stock & Manager) */}
-      {lignesByCommande.length > 0 && (
+      {/* ONGLET 1 : Vérification stock par commande (cartes compactes dépliables, regroupées par article) */}
+      {subTab === 'verif' && (
         <div className="flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <h2 className="font-serif text-sm font-bold text-ink">
-              📋 Vérification & réservation par commande ({lignesByCommande.length} cmd · {activeLignes.length} articles)
-            </h2>
-            <span className="text-[11px] text-gray-500">
-              Confirmer par article : Existe · Manque X pcs · Rupture (→ Traceur)
-            </span>
-          </div>
-          {lignesByCommande.map((lines) => {
-            const first = lines[0];
-            const resCnt = lines.filter((l) => l.statut_ligne === 'reserve' || l.statut_ligne === 'disponible').length;
-            const partCnt = lines.filter((l) => l.qte_reservee > 0 && l.qte_manquante > 0).length;
-            const rupCnt = lines.filter((l) => (l.statut_ligne === 'en_rupture' || l.statut_ligne === 'reassort_en_cours') && l.qte_reservee === 0).length;
-            const stdCnt = lines.filter((l) => l.type_ligne === 'standard').length;
-            const persoCnt = lines.length - stdCnt;
-            const cmdType = stdCnt > 0 && persoCnt > 0 ? 'Mixte' : stdCnt > 0 ? 'Standard' : 'Personnalisée';
-            return (
-              <Card key={first.commande_id} className="flex flex-col gap-2 border-l-4 border-blue-600 p-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-bold text-ink">{first.commandes?.clients?.nom || 'Client'}</span>
-                    <span className="text-gray-500">{first.commandes?.reference}</span>
-                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${cmdType === 'Mixte' ? 'bg-purple-100 text-purple-900' : cmdType === 'Standard' ? 'bg-blue-100 text-blue-900' : 'bg-amber-100 text-amber-900'}`}>
-                      {cmdType}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1 text-[11px] font-semibold">
-                    {resCnt > 0 && <span className="rounded bg-green-100 px-2 py-0.5 text-green-800">✔ {resCnt} réservée(s)</span>}
-                    {partCnt > 0 && <span className="rounded bg-orange-100 px-2 py-0.5 text-orange-800">⚡ {partCnt} partielle(s)</span>}
-                    {rupCnt > 0 && <span className="rounded bg-red-50 px-2 py-0.5 text-brand">⚠ {rupCnt} rupture(s)</span>}
-                  </div>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  {lines.map((ln) => {
-                    const pf = findPfForLine(ln);
-                    const dispo = pf?.quantite_dispo ?? 0;
-                    const isPerso = ln.type_ligne === 'personnalise';
-                    const isPartialOpen = partialLineId === ln.id;
-                    const alreadyDone = ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours';
-                    return (
-                      <div key={ln.id} className="flex flex-col gap-2 rounded border border-gray-200 bg-surface/50 px-2.5 py-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-ink">
-                              {ln.quantite} × {ln.modeles?.nom ?? 'Article'}
-                            </span>
-                            <span className="text-gray-600">
-                              {ln.couleur} · T.{ln.taille}
-                            </span>
-                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isPerso ? 'bg-amber-50 text-amber-900' : 'bg-blue-50 text-blue-800'}`}>
-                              {isPerso ? 'Personnalisé' : 'Standard'}
-                            </span>
-                            {ln.qte_reservee > 0 && ln.qte_manquante > 0 ? (
-                              <span className="rounded border border-orange-400 bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-900">
-                                ⚡ {ln.qte_reservee} réservée(s) · manque {ln.qte_manquante} pcs
-                              </span>
-                            ) : (
-                              <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[ln.statut_ligne] ?? ''}`}>
-                                {STATUT_LIGNE_LABELS[ln.statut_ligne] ?? ln.statut_ligne}
-                              </span>
-                            )}
-                            {!isPerso && pf && (
-                              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${dispo >= ln.quantite ? 'bg-green-100 text-green-800' : 'bg-red-50 text-brand'}`}>
-                                Stock fini : {dispo}
-                              </span>
-                            )}
-                          </div>
+          <Input
+            type="search"
+            placeholder="Rechercher client, référence, article…"
+            value={verifSearch}
+            onChange={(e) => setVerifSearch(e.target.value)}
+            className="!min-h-[40px] w-full text-xs"
+          />
+          {!filteredLignesByCmd.length ? (
+            <Empty text="Aucune commande active à vérifier." />
+          ) : (
+            filteredLignesByCmd.map((lines) => {
+              const first = lines[0];
+              const isOpen = openCmdId === first.commande_id;
+              const totalPcs = lines.reduce((s, l) => s + l.quantite, 0);
+              const resCnt = lines.filter((l) => l.statut_ligne === 'reserve' || l.statut_ligne === 'disponible').length;
+              const partCnt = lines.filter((l) => l.qte_reservee > 0 && l.qte_manquante > 0).length;
+              const rupCnt = lines.filter((l) => (l.statut_ligne === 'en_rupture' || l.statut_ligne === 'reassort_en_cours') && l.qte_reservee === 0).length;
+              const pendingCnt = Math.max(0, lines.length - resCnt - partCnt - rupCnt);
+              const stdCnt = lines.filter((l) => l.type_ligne === 'standard').length;
+              const persoCnt = lines.length - stdCnt;
+              const cmdType = stdCnt > 0 && persoCnt > 0 ? 'Mixte' : stdCnt > 0 ? 'Standard' : 'Personnalisée';
 
-                          {!alreadyDone ? (
-                            <div className="flex flex-wrap gap-1.5">
-                              <button
-                                type="button"
-                                disabled={confirmerLigneStock.isPending}
-                                onClick={() => confirmerLigneStock.mutate({ ln, mode: 'existe' })}
-                                className="min-h-[32px] rounded bg-green-600 px-2.5 text-[11px] font-semibold text-white hover:bg-green-700 disabled:opacity-40"
-                              >
-                                ✔ Existe ({ln.quantite})
-                              </button>
-                              {ln.quantite > 1 && (
-                                <button
-                                  type="button"
-                                  disabled={confirmerLigneStock.isPending}
-                                  onClick={() => {
-                                    setPartialLineId(isPartialOpen ? null : ln.id);
-                                    setPartialDispo(String(Math.min(ln.quantite - 1, Math.max(1, dispo))));
-                                  }}
-                                  className="min-h-[32px] rounded border border-orange-400 bg-orange-50 px-2.5 text-[11px] font-semibold text-orange-900 hover:bg-orange-100 disabled:opacity-40"
-                                >
-                                  ⚡ Manque qqs pcs
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={confirmerLigneStock.isPending}
-                                onClick={() => confirmerLigneStock.mutate({ ln, mode: 'rupture' })}
-                                className="min-h-[32px] rounded border border-brand bg-red-50 px-2.5 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
-                              >
-                                ⚠ Rupture
-                              </button>
-                            </div>
-                          ) : canConfirmStock && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {ln.reservation_id && (ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.qte_reservee > 0) && (
-                                <button
-                                  type="button"
-                                  disabled={reaffecterRes.isPending}
-                                  onClick={() => {
-                                    if (confirm('Retirer cette réservation et remettre les pièces en stock pour une autre commande ?')) {
-                                      reaffecterRes.mutate({ resId: ln.reservation_id!, targetCmdId: null });
-                                    }
-                                  }}
-                                  className="min-h-[30px] rounded border border-amber-400 bg-amber-50 px-2 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-40"
-                                >
-                                  ↩ Retirer réservation
-                                </button>
-                              )}
-                              {(ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours' || ln.qte_manquante > 0) && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openSupplierAlertFor(
-                                      `${ln.modeles?.nom ?? 'Article'}${ln.couleur ? ` ${ln.couleur}` : ''}${ln.taille ? ` T.${ln.taille}` : ''}`,
-                                      ln.qte_manquante || ln.quantite,
-                                      ln.commandes?.reference,
-                                    )
-                                  }
-                                  className="min-h-[30px] rounded border border-brand bg-red-50 px-2 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white"
-                                >
-                                  📞 Alerter fournisseur
-                                </button>
-                              )}
-                            </div>
-                          )}
+              const byArt = new Map<string, CommandeLigneStockRow[]>();
+              for (const l of lines) {
+                const k = l.modeles?.nom ?? 'Article';
+                byArt.set(k, [...(byArt.get(k) ?? []), l]);
+              }
+
+              return (
+                <Card key={first.commande_id} className="overflow-hidden border-l-4 border-blue-600 p-0 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setOpenCmdId(isOpen ? null : first.commande_id)}
+                    className="flex w-full flex-wrap items-center justify-between gap-2 bg-white px-3.5 py-3 text-left hover:bg-surface/60"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-bold capitalize text-ink">{first.commandes?.clients?.nom || 'Client'}</span>
+                      <span className="font-mono text-[11px] text-gray-500">{first.commandes?.reference}</span>
+                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${cmdType === 'Mixte' ? 'bg-purple-100 text-purple-900' : cmdType === 'Standard' ? 'bg-blue-100 text-blue-900' : 'bg-amber-100 text-amber-900'}`}>
+                        {cmdType}
+                      </span>
+                      <span className="rounded bg-surface px-2 py-0.5 text-[11px] font-bold text-ink">
+                        {totalPcs} pcs · {byArt.size} art.
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                      {pendingCnt > 0 && <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-700">⏳ {pendingCnt} à vérifier</span>}
+                      {resCnt > 0 && <span className="rounded bg-green-100 px-2 py-0.5 text-green-800">✔ {resCnt} rés.</span>}
+                      {partCnt > 0 && <span className="rounded bg-orange-100 px-2 py-0.5 text-orange-800">⚡ {partCnt} part.</span>}
+                      {rupCnt > 0 && <span className="rounded bg-red-50 px-2 py-0.5 text-brand">⚠ {rupCnt} rup.</span>}
+                      <span className="ml-1 font-bold text-brand">{isOpen ? '▲ Fermer' : 'Ouvrir ▾'}</span>
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="flex flex-col gap-2.5 border-t border-gray-200 bg-surface/40 p-3">
+                      {[...byArt.entries()].map(([artName, artLines]) => (
+                        <div key={artName} className="overflow-hidden rounded-md border border-gray-200 bg-white">
+                          <div className="flex items-center justify-between gap-2 border-b border-gray-100 bg-surface/70 px-3 py-1.5">
+                            <span className="font-bold capitalize text-ink">{artName}</span>
+                            <span className="text-[11px] font-semibold text-gray-600">
+                              {artLines.reduce((s, l) => s + l.quantite, 0)} pcs
+                            </span>
+                          </div>
+                          <div className="divide-y divide-gray-100">
+                            {artLines.map((ln) => {
+                              const pf = findPfForLine(ln);
+                              const dispo = pf?.quantite_dispo ?? 0;
+                              const isPerso = ln.type_ligne === 'personnalise';
+                              const isPartialOpen = partialLineId === ln.id;
+                              const alreadyDone = ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours';
+                              return (
+                                <div key={ln.id} className="flex flex-col gap-2 px-3 py-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="rounded bg-gray-100 px-1.5 py-0.5 font-semibold text-gray-700">
+                                        🎨 {ln.couleur || '—'}
+                                      </span>
+                                      <span className="rounded bg-surface px-1.5 py-0.5 font-bold text-ink">
+                                        T. {ln.taille} × {ln.quantite}
+                                      </span>
+                                      {ln.qte_reservee > 0 && ln.qte_manquante > 0 ? (
+                                        <span className="rounded border border-orange-400 bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-900">
+                                          ⚡ {ln.qte_reservee} rés. · manque {ln.qte_manquante}
+                                        </span>
+                                      ) : (
+                                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[ln.statut_ligne] ?? ''}`}>
+                                          {STATUT_LIGNE_LABELS[ln.statut_ligne] ?? ln.statut_ligne}
+                                        </span>
+                                      )}
+                                      {!isPerso && pf && (
+                                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${dispo >= ln.quantite ? 'bg-green-100 text-green-800' : 'bg-red-50 text-brand'}`}>
+                                          Stock : {dispo}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {!alreadyDone ? (
+                                      <div className="flex flex-wrap gap-1.5">
+                                        <button
+                                          type="button"
+                                          disabled={confirmerLigneStock.isPending}
+                                          onClick={() => confirmerLigneStock.mutate({ ln, mode: 'existe' })}
+                                          className="min-h-[30px] rounded bg-green-600 px-2.5 text-[11px] font-semibold text-white hover:bg-green-700 disabled:opacity-40"
+                                        >
+                                          ✔ Existe ({ln.quantite})
+                                        </button>
+                                        {ln.quantite > 1 && (
+                                          <button
+                                            type="button"
+                                            disabled={confirmerLigneStock.isPending}
+                                            onClick={() => {
+                                              setPartialLineId(isPartialOpen ? null : ln.id);
+                                              setPartialDispo(String(Math.min(ln.quantite - 1, Math.max(1, dispo))));
+                                            }}
+                                            className="min-h-[30px] rounded border border-orange-400 bg-orange-50 px-2 text-[11px] font-semibold text-orange-900 hover:bg-orange-100 disabled:opacity-40"
+                                          >
+                                            ⚡ Partiel
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          disabled={confirmerLigneStock.isPending}
+                                          onClick={() => confirmerLigneStock.mutate({ ln, mode: 'rupture' })}
+                                          className="min-h-[30px] rounded border border-brand bg-red-50 px-2 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
+                                        >
+                                          ⚠ Rupture
+                                        </button>
+                                      </div>
+                                    ) : canConfirmStock && (
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {ln.reservation_id && (ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.qte_reservee > 0) && (
+                                          <button
+                                            type="button"
+                                            disabled={reaffecterRes.isPending}
+                                            onClick={() => {
+                                              if (confirm('Retirer cette réservation et remettre les pièces en stock pour une autre commande ?')) {
+                                                reaffecterRes.mutate({ resId: ln.reservation_id!, targetCmdId: null });
+                                              }
+                                            }}
+                                            className="min-h-[28px] rounded border border-amber-400 bg-amber-50 px-2 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-40"
+                                          >
+                                            ↩ Retirer rés.
+                                          </button>
+                                        )}
+                                        {(ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours' || ln.qte_manquante > 0) && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              openSupplierAlertFor(
+                                                `${ln.modeles?.nom ?? 'Article'}${ln.couleur ? ` ${ln.couleur}` : ''}${ln.taille ? ` T.${ln.taille}` : ''}`,
+                                                ln.qte_manquante || ln.quantite,
+                                                ln.commandes?.reference,
+                                              )
+                                            }
+                                            className="min-h-[28px] rounded border border-brand bg-red-50 px-2 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white"
+                                          >
+                                            📞 Fournisseur
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {isPartialOpen && (
+                                    <div className="flex flex-wrap items-center gap-2 rounded border border-orange-300 bg-orange-50/40 p-2">
+                                      <span className="text-[11px] font-semibold text-ink">Qté dispo :</span>
+                                      <Input
+                                        type="number"
+                                        min={1}
+                                        max={ln.quantite - 1}
+                                        value={partialDispo}
+                                        onChange={(e) => setPartialDispo(e.target.value)}
+                                        className="!min-h-[32px] w-20 text-center text-xs font-bold"
+                                      />
+                                      <span className="text-[11px] font-bold text-brand">
+                                        → Manque {Math.max(1, ln.quantite - (parseInt(partialDispo, 10) || 0))} pcs (→ Traceur)
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={confirmerLigneStock.isPending}
+                                        onClick={() =>
+                                          confirmerLigneStock.mutate({
+                                            ln,
+                                            mode: 'partiel',
+                                            qteDispoSaisie: parseInt(partialDispo, 10) || 1,
+                                          })
+                                        }
+                                        className="min-h-[32px] rounded bg-orange-600 px-3 text-[11px] font-semibold text-white hover:bg-orange-700"
+                                      >
+                                        ✔ Valider
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
-
-                        {isPartialOpen && (
-                          <div className="flex flex-wrap items-center gap-2 rounded border border-orange-300 bg-white p-2">
-                            <span className="text-[11px] font-semibold text-ink">Quantité existante en stock :</span>
-                            <Input
-                              type="number"
-                              min={1}
-                              max={ln.quantite - 1}
-                              value={partialDispo}
-                              onChange={(e) => setPartialDispo(e.target.value)}
-                              className="!min-h-[34px] w-20 text-center text-xs font-bold"
-                            />
-                            <span className="text-[11px] font-bold text-brand">
-                              → Manque {Math.max(1, ln.quantite - (parseInt(partialDispo, 10) || 0))} pcs (envoyé au Traceur)
-                            </span>
-                            <button
-                              type="button"
-                              disabled={confirmerLigneStock.isPending}
-                              onClick={() =>
-                                confirmerLigneStock.mutate({
-                                  ln,
-                                  mode: 'partiel',
-                                  qteDispoSaisie: parseInt(partialDispo, 10) || 1,
-                                })
-                              }
-                              className="min-h-[34px] rounded bg-orange-600 px-3 text-[11px] font-semibold text-white hover:bg-orange-700"
-                            >
-                              ✔ Valider
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </Card>
-            );
-          })}
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              );
+            })
+          )}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-serif text-base font-bold text-ink">
-          📦 Réservation produit existant ({reservations.length})
-        </h2>
-        <Btn
-          type="button"
-          variant={showAdd ? 'ghost' : 'primary'}
-          onClick={() => setShowAdd((v) => !v)}
-          className="!min-h-[40px] text-xs"
-        >
-          {showAdd ? 'Fermer' : '+ Réserver un produit'}
-        </Btn>
-      </div>
+      {/* ONGLET 2 : Réservations produit existant */}
+      {subTab === 'reservations' && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-serif text-base font-bold text-ink">
+              📦 Réservation produit existant ({reservations.length})
+            </h2>
+            <Btn
+              type="button"
+              variant={showAdd ? 'ghost' : 'primary'}
+              onClick={() => setShowAdd((v) => !v)}
+              className="!min-h-[40px] text-xs"
+            >
+              {showAdd ? 'Fermer' : '+ Réserver un produit'}
+            </Btn>
+          </div>
 
       {showAdd && (
         <Card className="flex flex-col gap-3 border-2 border-brand p-4">
@@ -1488,6 +1580,8 @@ export function ReservationsStockPanel({
             </Card>
           ))}
         </div>
+      )}
+        </>
       )}
     </div>
   );
