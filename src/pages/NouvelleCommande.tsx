@@ -577,7 +577,8 @@ export default function NouvelleCommande() {
         if (hasBroderie(a.marquage)) targetRoles.push('responsable_picage');
         if (hasDTF(a.marquage)) targetRoles.push('responsable_impression');
 
-        const imagesToAttach = a.images.length > 0 ? a.images : allCommandeImages;
+        // Attacher uniquement les images propres à cet article (ne pas mélanger les images d'autres articles)
+        const imagesToAttach = a.images;
         const firstLigneId = insertedLignes?.[0]?.id ?? '';
 
         for (const targetRole of targetRoles) {
@@ -1202,7 +1203,7 @@ export default function NouvelleCommande() {
                           <button
                             type="button"
                             onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCommande(c))}
-                            className="rounded border border-white/30 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/20"
+                            className="rounded border border-white/40 bg-white px-2.5 py-1 text-xs font-bold text-ink hover:bg-amber-100"
                           >
                             {isEditingThis ? '✕ Fermer' : '✎ Modifier'}
                           </button>

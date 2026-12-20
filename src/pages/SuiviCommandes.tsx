@@ -1,16 +1,19 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { computeCommandeDetailedProgress, computeCommandeProgress, useCommandeImages, type BranchStatus } from '../lib/planJour';
 import { DESTINATION_LABELS, isRdOrExpress, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
-import { formatDate } from '../lib/format';
+import { formatDate, formatDateTime } from '../lib/format';
 import type { StatutLigne, TacheJour, TypeLigne } from '../lib/types';
-import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
+import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs } from '../components/ImagePicker';
-import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
+import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StockReceptionsPanel } from '../components/StockReceptionsPanel';
+import { useToast } from '../components/Toast';
+
+const TAILLES_EDIT_RAPIDES = ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', 'T1', 'T2', 'T3', 'Standard'];
 
 interface CommandeSuiviRow {
   id: string;
@@ -109,10 +112,103 @@ export function CommandesStatusTable({
 }: {
   compact?: boolean;
 }) {
-  const { hasAnyRole } = useAuth();
+  const { hasAnyRole, hasRole } = useAuth();
   const canManageRdExpress = hasAnyRole(['ordo', 'responsable', 'responsable_rd_express']);
+  const isCommercial = hasRole('commercial');
+  const qc = useQueryClient();
+  const toast = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'en_cours' | 'livree'>('all');
+  const [editingCmdId, setEditingCmdId] = useState<string | null>(null);
+  const [editDateLivraison, setEditDateLivraison] = useState('');
+  const [editCommercialNom, setEditCommercialNom] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editLines, setEditLines] = useState<{ id: string; article: string; taille: string; couleur: string; quantite: number }[]>([]);
+  const [openHistoryCmdId, setOpenHistoryCmdId] = useState<string | null>(null);
+
+  const { data: cmdHistory = [], isLoading: loadingHistory } = useQuery({
+    queryKey: ['commande_historique', openHistoryCmdId],
+    enabled: !!openHistoryCmdId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('historique')
+        .select('id, action, champ, ancienne_valeur, nouvelle_valeur, created_at, auteur:profiles!historique_user_id_fkey(full_name)')
+        .eq('entite', 'commande')
+        .eq('entite_id', openHistoryCmdId!)
+        .order('created_at', { ascending: false })
+        .limit(40);
+      if (error) return [];
+      return (data ?? []) as unknown as {
+        id: string;
+        action: string;
+        champ: string | null;
+        ancienne_valeur: string | null;
+        nouvelle_valeur: string | null;
+        created_at: string;
+        auteur?: { full_name: string } | null;
+      }[];
+    },
+  });
+
+  function startEditCmd(cmd: CommandeSuiviRow) {
+    setEditingCmdId(cmd.id);
+    setEditDateLivraison(cmd.date_livraison ?? '');
+    setEditCommercialNom(cmd.commercial_nom ?? '');
+    setEditNotes(cmd.notes ?? '');
+    setEditLines(
+      (cmd.commande_lignes ?? []).map((l) => ({
+        id: l.id,
+        article: l.modeles?.nom ?? 'Article',
+        taille: l.taille,
+        couleur: l.couleur,
+        quantite: l.quantite,
+      })),
+    );
+  }
+
+  const saveCmdEdit = useMutation({
+    mutationFn: async (cmd: CommandeSuiviRow) => {
+      const { error: cmdErr } = await supabase
+        .from('commandes')
+        .update({
+          date_livraison: editDateLivraison || null,
+          commercial_nom: editCommercialNom.trim() || null,
+          notes: editNotes.trim() || null,
+        })
+        .eq('id', cmd.id);
+      if (cmdErr) throw cmdErr;
+
+      const origById = new Map((cmd.commande_lignes ?? []).map((l) => [l.id, l]));
+      for (const el of editLines) {
+        const orig = origById.get(el.id);
+        const cleanQte = Math.max(1, Math.floor(Number(el.quantite) || 1));
+        const cleanTaille = el.taille.trim() || 'U';
+        const cleanCouleur = el.couleur.trim() || 'Standard';
+        if (!orig || orig.taille !== cleanTaille || orig.couleur !== cleanCouleur || orig.quantite !== cleanQte) {
+          const { error: lErr } = await supabase
+            .from('commande_lignes')
+            .update({ taille: cleanTaille, couleur: cleanCouleur, quantite: cleanQte })
+            .eq('id', el.id);
+          if (lErr) throw lErr;
+        }
+      }
+      await recordLastUpdate(cmd.id, null, `Commercial : commande ${cmd.reference} modifiée`);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      qc.invalidateQueries({ queryKey: ['commande_historique'] });
+      setEditingCmdId(null);
+      toast('Commande modifiée et enregistrée dans l’historique ✔', 'ok');
+    },
+    onError: (e: Error) => {
+      toast(
+        e.message.includes('row-level security') || e.message.includes('policy')
+          ? 'Modification bloquée : cette commande est déjà dispatchée ou démarrée.'
+          : e.message,
+        'err',
+      );
+    },
+  });
 
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'suivi'],
@@ -182,7 +278,7 @@ export function CommandesStatusTable({
       <div className="flex flex-wrap items-center gap-2">
         <Input
           type="search"
-          placeholder="Rechercher référence, client, étape…"
+          placeholder="Rechercher par N° commande (ex: CMD-…), client, commercial, étape…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="!min-h-[40px] flex-1 text-xs"
@@ -227,6 +323,15 @@ export function CommandesStatusTable({
               cmd.statut === 'a_faire' &&
               !cmdTasksList.some((t) => t.assigne_a != null || t.statut !== 'a_faire' || t.started_at != null);
             const rawLines = cmd.commande_lignes ?? [];
+            const anyLineStarted = rawLines.some(
+              (l) => l.expedie || (l.statut_ligne != null && ['reserve', 'disponible', 'livre'].includes(l.statut_ligne)),
+            );
+            const commercialCanEdit = isCommercial && isPendingDispatch && !anyLineStarted;
+            const commercialLockReason = cmd.chaine_production || cmdTasksList.some((t) => t.assigne_a != null)
+              ? 'Commande déjà dispatchée'
+              : 'Étape déjà démarrée';
+            const isEditingThis = editingCmdId === cmd.id;
+            const isHistoryOpen = openHistoryCmdId === cmd.id;
             const rdTotal = rawLines.reduce((s, l) => s + l.quantite, 0);
             const rdFait = rawLines.reduce((s, l) => s + Number(l.rd_express_qte_faite ?? 0), 0);
             const rdFin = rawLines.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
@@ -288,8 +393,140 @@ export function CommandesStatusTable({
                     >
                       {isPendingDispatch ? '⏳ En attente Ordo' : detailed.resume}
                     </span>
+                    {!compact && commercialCanEdit && (
+                      <button
+                        type="button"
+                        onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCmd(cmd))}
+                        className="rounded border border-white/40 bg-white px-2.5 py-1 text-xs font-bold text-ink hover:bg-amber-100"
+                      >
+                        {isEditingThis ? '✕ Fermer' : '✎ Modifier'}
+                      </button>
+                    )}
+                    {!compact && (
+                      <button
+                        type="button"
+                        onClick={() => setOpenHistoryCmdId(isHistoryOpen ? null : cmd.id)}
+                        className="rounded border border-white/25 bg-white/10 px-2 py-1 text-xs font-semibold text-white hover:bg-white/20"
+                      >
+                        📜 Historique
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {!compact && isCommercial && !commercialCanEdit && (
+                  <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs font-medium text-amber-900">
+                    🔒 Lecture seule — modification impossible : {commercialLockReason}.
+                  </div>
+                )}
+
+                {!compact && commercialCanEdit && isEditingThis && (
+                  <div className="border-b border-brand/30 bg-brand/5 p-4">
+                    <div className="mb-3 text-xs font-bold uppercase tracking-wide text-brand">
+                      Modifier la commande {cmd.reference}
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-gray-700">Commercial</label>
+                        <Input value={editCommercialNom} onChange={(e) => setEditCommercialNom(e.target.value)} className="!min-h-[38px] w-full text-sm" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-gray-700">Livraison prévue</label>
+                        <Input type="date" value={editDateLivraison} onChange={(e) => setEditDateLivraison(e.target.value)} className="!min-h-[38px] w-full text-sm" />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-xs font-semibold text-gray-700">Notes &amp; détails</label>
+                        <textarea
+                          rows={2}
+                          value={editNotes}
+                          onChange={(e) => setEditNotes(e.target.value)}
+                          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-ink"
+                        />
+                      </div>
+                    </div>
+                    {editLines.length > 0 && (
+                      <div className="mt-3 flex flex-col gap-2">
+                        <div className="text-xs font-semibold text-gray-700">Lignes articles (taille, couleur, quantité)</div>
+                        <datalist id="suivi-edit-tailles-datalist">
+                          {TAILLES_EDIT_RAPIDES.map((t) => <option key={t} value={t} />)}
+                        </datalist>
+                        {editLines.map((el, li) => (
+                          <div key={el.id} className="grid grid-cols-1 gap-2 rounded border border-gray-200 bg-white p-2 sm:grid-cols-12 sm:items-center">
+                            <div className="text-xs font-bold capitalize text-ink sm:col-span-4">{el.article}</div>
+                            <div className="sm:col-span-3">
+                              <Input
+                                list="suivi-edit-tailles-datalist"
+                                value={el.taille}
+                                onChange={(e) => setEditLines((prev) => prev.map((x, idx) => (idx === li ? { ...x, taille: e.target.value } : x)))}
+                                placeholder="Taille"
+                                className="!min-h-[34px] w-full text-xs"
+                              />
+                            </div>
+                            <div className="sm:col-span-3">
+                              <Input
+                                value={el.couleur}
+                                onChange={(e) => setEditLines((prev) => prev.map((x, idx) => (idx === li ? { ...x, couleur: e.target.value } : x)))}
+                                placeholder="Couleur"
+                                className="!min-h-[34px] w-full text-xs"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <Input
+                                type="number"
+                                min={1}
+                                value={el.quantite}
+                                onChange={(e) => setEditLines((prev) => prev.map((x, idx) => (idx === li ? { ...x, quantite: Number(e.target.value) } : x)))}
+                                className="!min-h-[34px] w-full text-xs"
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="mt-3 flex flex-wrap justify-end gap-2">
+                      <Btn variant="ghost" onClick={() => setEditingCmdId(null)}>Annuler</Btn>
+                      <Btn disabled={saveCmdEdit.isPending} onClick={() => saveCmdEdit.mutate(cmd)}>
+                        {saveCmdEdit.isPending ? 'Enregistrement...' : '✓ Enregistrer les modifications'}
+                      </Btn>
+                    </div>
+                  </div>
+                )}
+
+                {!compact && isHistoryOpen && (
+                  <div className="border-b border-gray-200 bg-slate-50 px-4 py-3">
+                    <div className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                      Historique des modifications
+                    </div>
+                    {loadingHistory ? (
+                      <div className="text-xs text-gray-500">Chargement…</div>
+                    ) : !cmdHistory.length ? (
+                      <div className="text-xs text-gray-500">Aucune modification enregistrée pour cette commande.</div>
+                    ) : (
+                      <div className="flex flex-col gap-1.5">
+                        {cmdHistory.map((h) => (
+                          <div key={h.id} className="rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700">
+                            <span className="font-semibold text-ink">{h.auteur?.full_name ?? 'Utilisateur'}</span>
+                            {' · '}
+                            <span className="text-slate-500">{formatDateTime(h.created_at)}</span>
+                            {h.champ && (
+                              <>
+                                {' · '}
+                                <span className="font-semibold text-brand">{h.champ}</span>
+                              </>
+                            )}
+                            {(h.ancienne_valeur || h.nouvelle_valeur) && (
+                              <div className="mt-0.5 text-[11px] text-slate-600">
+                                <span className="text-red-700 line-through">{h.ancienne_valeur || '—'}</span>
+                                {' → '}
+                                <span className="font-semibold text-green-800">{h.nouvelle_valeur || '—'}</span>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Grille d'informations clés (Commercial, Téléphone, Date commande, Livraison prévue) */}
                 {!compact && (

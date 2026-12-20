@@ -1,17 +1,17 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJour } from '../lib/planJour';
+import { formatTailles, parseTaillesInput, todayDateStr, useTachesHistorique, useTachesJour } from '../lib/planJour';
 import { formatTaskDuration } from '../lib/format';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
-import type { TacheJour, TaskImage } from '../lib/types';
+import type { TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn, type FicheHeaderData } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
-import { uploadToTaskImages } from '../components/ImagePicker';
+import ImagePicker, { uploadToTaskImages, type PickedImage } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
 function FicheTraceurCard({
@@ -19,13 +19,13 @@ function FicheTraceurCard({
   userId,
   isTraceur,
   refTraces,
-  cmdImages,
+  onAddTraceForCmd,
 }: {
   task: TacheJour;
   userId: string;
   isTraceur: boolean;
   refTraces: TacheJour[];
-  cmdImages?: TaskImage[];
+  onAddTraceForCmd: (prefill: { commandeId: string; commandeRef: string; clientNom: string; clientTel: string }) => void;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -57,7 +57,16 @@ function FicheTraceurCard({
   const [besoinM, setBesoinM] = useState(ex.besoin_tissu_m ?? '');
   const [besoinNote, setBesoinNote] = useState(ex.besoin_tissu_note ?? '');
   const [nbEmplacements, setNbEmplacements] = useState(ex.nb_emplacements_perso ?? '');
-  const [addingTrace, setAddingTrace] = useState(false);
+  const [taillesTxt, setTaillesTxt] = useState(() => formatTailles(d?.tailles));
+  const [taskImages, setTaskImages] = useState<PickedImage[]>(() =>
+    (task.task_images ?? []).map((im) => ({
+      source: im.source,
+      url: im.url,
+      titre: im.titre,
+      produit_url: im.produit_url,
+    })),
+  );
+  const [showImgEdit, setShowImgEdit] = useState(false);
   const [fichierUrl, setFichierUrl] = useState(ex.fichier_trace_url ?? '');
   const [fichierNom, setFichierNom] = useState(ex.fichier_trace_nom ?? '');
   const [estReference, setEstReference] = useState(ex.est_reference === '1');
@@ -93,64 +102,14 @@ function FicheTraceurCard({
     return besoinM;
   })();
 
-  async function addExtraTrace() {
-    setAddingTrace(true);
-    try {
-      const nextNum = (parseInt(ex.trace_numero || '1', 10) || 1) + 1;
-      const baseTitre = task.titre.replace(/\s*\(Tracé #\d+\)$/i, '');
-      const { data: newT, error: tErr } = await supabase
-        .from('taches_jour')
-        .insert({
-          date: task.date,
-          role_cible: 'traceur',
-          assigne_a: userId || null,
-          commande_id: task.commande_id,
-          ordre_id: task.ordre_id,
-          modele: task.modele,
-          titre: `${baseTitre} (Tracé #${nextNum})`,
-          instructions: task.instructions,
-          priorite: task.priorite,
-          statut: 'a_faire',
-          origine: 'manuelle',
-          type_travail: task.type_travail ?? 'fabrication',
-        })
-        .select('id')
-        .single();
-      if (tErr) throw tErr;
-      if (newT?.id) {
-        const { error: detErr } = await supabase.from('tache_details').insert({
-          tache_id: newT.id,
-          tissu_ref: tissuRef.trim(),
-          tissu_couleur: tissuCouleur.trim(),
-          laize_cm: laize !== '' ? Number(laize) : null,
-          tailles: d?.tailles ?? [],
-          quantite_prevue: d?.quantite_prevue ?? 0,
-          extras: {
-            client_nom: header.client,
-            client_tel: header.telephone,
-            commande_ref: commandeRef,
-            of_numero: ofNumero,
-            type_marquage: header.type_marquage,
-            emplacements: ex.emplacements ?? '',
-            date_max: header.date_max,
-            trace_numero: String(nextNum),
-          },
-        });
-        if (detErr) throw detErr;
-      }
-      qc.invalidateQueries({ queryKey: ['taches_jour'] });
-      await recordLastUpdate(task.commande_id, task.id, `Traceur : tracé supplémentaire #${nextNum} ajouté`);
-      toast(`Tracé supplémentaire #${nextNum} ajouté ✔`, 'ok');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Erreur ajout tracé', 'err');
-    } finally {
-      setAddingTrace(false);
-    }
-  }
-
   async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
     setSaving(true);
     try {
+      const parsedTailles = parseTaillesInput(taillesTxt);
+      const finalTailles = parsedTailles.length > 0 ? parsedTailles : (d?.tailles ?? []);
+      const finalQte = parsedTailles.length > 0
+        ? parsedTailles.reduce((s, t) => s + t.quantite, 0)
+        : (d?.quantite_prevue ?? 0);
       const finalBesoin = (besoinM.trim() || computedBesoin || conso).trim();
       const nextExtras: Record<string, string> = {
         ...ex,
@@ -184,6 +143,11 @@ function FicheTraceurCard({
           : {}),
       };
       if (navigator.onLine) {
+        const cleanModele = header.modele.trim() || task.modele || task.titre;
+        const nextTitre = header.client ? `${cleanModele} – ${header.client}` : cleanModele;
+        if (cleanModele !== task.modele || nextTitre !== task.titre) {
+          await supabase.from('taches_jour').update({ modele: cleanModele, titre: nextTitre }).eq('id', task.id);
+        }
         const { error } = await supabase.from('tache_details').upsert({
           tache_id: task.id,
           tissu_ref: tissuRef.trim(),
@@ -191,11 +155,27 @@ function FicheTraceurCard({
           tissu_dispo_m: tissuDispo !== '' ? Number(tissuDispo) : null,
           laize_cm: laize !== '' ? Number(laize) : null,
           nb_plis: plisTrace !== '' ? parseInt(plisTrace, 10) || null : (d?.nb_plis ?? null),
-          quantite_prevue: d?.quantite_prevue ?? 0,
-          tailles: d?.tailles ?? [],
+          quantite_prevue: finalQte,
+          tailles: finalTailles,
           extras: nextExtras,
         }, { onConflict: 'tache_id' });
         if (error) throw error;
+
+        if (isTraceur) {
+          await supabase.from('task_images').delete().eq('tache_id', task.id);
+          if (taskImages.length > 0) {
+            await supabase.from('task_images').insert(
+              taskImages.map((im) => ({
+                tache_id: task.id,
+                commande_id: task.commande_id,
+                source: im.source,
+                url: im.url,
+                titre: im.titre,
+                produit_url: im.produit_url ?? null,
+              })),
+            );
+          }
+        }
       }
 
       if (nextStatut) {
@@ -321,7 +301,7 @@ function FicheTraceurCard({
         </div>
       )}
 
-      {/* Bloc Commande | Quantité | Photo (identique aux fiches Tenue Pro) */}
+      {/* Bloc Commande | Quantité | Photo propre à CET article uniquement */}
       <FicheCommandeCard
         client={header.client}
         telephone={header.telephone}
@@ -329,9 +309,58 @@ function FicheTraceurCard({
         emplacements={ex.emplacements}
         dateMax={header.date_max}
         modele={header.modele}
-        tailles={d?.tailles}
-        images={mergeTaskAndCommandeImages(task.task_images, cmdImages)}
+        tailles={parseTaillesInput(taillesTxt).length > 0 ? parseTaillesInput(taillesTxt) : d?.tailles}
+        images={taskImages.map((im, idx) => ({
+          id: `ti-${idx}`,
+          tache_id: task.id,
+          modele_id: null,
+          commande_id: task.commande_id,
+          source: im.source,
+          url: im.url,
+          titre: im.titre,
+          produit_url: im.produit_url ?? null,
+        }))}
       />
+
+      {!traceurReadOnly && (
+        <div className="flex flex-col gap-2 rounded border border-gray-200 bg-white p-2.5 text-xs">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div>
+              <label className="text-[10px] font-bold text-gray-600">Article / Modèle (modifiable)</label>
+              <Input
+                value={header.modele}
+                onChange={(e) => setHeader({ ...header, modele: e.target.value })}
+                placeholder="Nom de l'article pour ce tracé…"
+                className="mt-0.5 !min-h-[38px] w-full text-xs font-semibold"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-gray-600">Tailles &amp; quantités (ex: S:2, M:4, L:2)</label>
+              <Input
+                value={taillesTxt}
+                onChange={(e) => setTaillesTxt(e.target.value)}
+                placeholder="S:1, M:2, L:2"
+                className="mt-0.5 !min-h-[38px] w-full text-xs"
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-gray-500">
+              🖼 Image(s) propre(s) à cet article : <strong>{taskImages.length}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowImgEdit((v) => !v)}
+              className="rounded border border-gray-300 bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-brand hover:text-brand"
+            >
+              {showImgEdit ? 'Fermer photos' : '🖼 Modifier / ajouter photo de cet article'}
+            </button>
+          </div>
+          {showImgEdit && (
+            <ImagePicker images={taskImages} onChange={setTaskImages} />
+          )}
+        </div>
+      )}
 
       {/* Utiliser un tracé en référence */}
       {!traceurReadOnly && refTraces.length > 0 && (
@@ -516,8 +545,19 @@ function FicheTraceurCard({
           </>
         )}
         {isTraceur && (
-          <Btn variant="ghost" disabled={addingTrace} onClick={addExtraTrace} className="border-dashed border-brand text-xs text-brand">
-            {addingTrace ? 'Ajout…' : '+ Ajouter un tracé pour cette commande'}
+          <Btn
+            variant="ghost"
+            onClick={() =>
+              onAddTraceForCmd({
+                commandeId: task.commande_id ?? '',
+                commandeRef,
+                clientNom: header.client,
+                clientTel: header.telephone,
+              })
+            }
+            className="border-dashed border-brand text-xs text-brand"
+          >
+            + Ajouter un tracé (autre article)
           </Btn>
         )}
       </div>
@@ -527,13 +567,134 @@ function FicheTraceurCard({
 
 export default function Traceur() {
   const { session, hasRole } = useAuth();
+  const qc = useQueryClient();
+  const toast = useToast();
   const [date, setDate] = useState(() => todayDateStr());
+  const [searchCmd, setSearchCmd] = useState('');
   const { data: tasks = [], isLoading } = useTachesJour(date);
   const { data: histoTraces = [] } = useTachesHistorique('traceur');
-  const traceurTasks = tasks.filter((t) => t.role_cible === 'traceur');
-  const cmdIds = traceurTasks.map((t) => t.commande_id).filter(Boolean) as string[];
-  const { data: imagesByCmd } = useCommandeImages(cmdIds);
   const isTraceur = hasRole('traceur');
+
+  // Formulaire "+ Nouveau tracé (article)" pour le Traceur
+  const [showNewTrace, setShowNewTrace] = useState(false);
+  const [newCmdId, setNewCmdId] = useState('');
+  const [newCmdRef, setNewCmdRef] = useState('');
+  const [newClient, setNewClient] = useState('');
+  const [newClientTel, setNewClientTel] = useState('');
+  const [newArticle, setNewArticle] = useState('');
+  const [newCouleur, setNewCouleur] = useState('');
+  const [newTailles, setNewTailles] = useState('');
+  const [newImages, setNewImages] = useState<PickedImage[]>([]);
+  const [creatingTrace, setCreatingTrace] = useState(false);
+
+  const { data: commandesMini = [] } = useQuery({
+    queryKey: ['commandes', 'traceur_mini'],
+    enabled: showNewTrace,
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('commandes')
+        .select('id, reference, clients(nom, telephone), commande_lignes(taille, couleur, quantite, modeles(nom))')
+        .order('created_at', { ascending: false })
+        .limit(80);
+      return (data ?? []) as unknown as {
+        id: string;
+        reference: string;
+        clients?: { nom: string; telephone?: string | null } | null;
+        commande_lignes?: { taille: string; couleur: string; quantite: number; modeles?: { nom: string } | null }[];
+      }[];
+    },
+  });
+
+  const selectedCmdObj = commandesMini.find((c) => c.id === newCmdId);
+  const selectedCmdArticles = useMemo(() => {
+    const map = new Map<string, { taille: string; couleur: string; quantite: number }[]>();
+    for (const l of selectedCmdObj?.commande_lignes ?? []) {
+      const k = l.modeles?.nom ?? 'Article';
+      map.set(k, [...(map.get(k) ?? []), { taille: l.taille, couleur: l.couleur, quantite: l.quantite }]);
+    }
+    return [...map.entries()];
+  }, [selectedCmdObj]);
+
+  async function createNewTrace() {
+    if (!newArticle.trim()) return toast("Indiquez le nom de l'article pour ce tracé", 'err');
+    setCreatingTrace(true);
+    try {
+      const parsed = parseTaillesInput(newTailles);
+      const qte = parsed.reduce((s, t) => s + t.quantite, 0);
+      const titre = newClient.trim() ? `${newArticle.trim()} – ${newClient.trim()}` : newArticle.trim();
+      const { data: newT, error: tErr } = await supabase
+        .from('taches_jour')
+        .insert({
+          date,
+          role_cible: 'traceur',
+          assigne_a: session?.user.id || null,
+          commande_id: newCmdId || null,
+          modele: newArticle.trim(),
+          titre,
+          instructions: '',
+          priorite: 'normale',
+          statut: 'a_faire',
+          origine: 'manuelle',
+          type_travail: 'fabrication',
+        })
+        .select('id')
+        .single();
+      if (tErr) throw tErr;
+
+      if (newT?.id) {
+        const { error: detErr } = await supabase.from('tache_details').insert({
+          tache_id: newT.id,
+          tissu_couleur: newCouleur.trim(),
+          tailles: parsed,
+          quantite_prevue: qte,
+          extras: {
+            client_nom: newClient.trim(),
+            client_tel: newClientTel.trim(),
+            commande_ref: newCmdRef.trim(),
+          },
+        });
+        if (detErr) throw detErr;
+
+        if (newImages.length > 0) {
+          await supabase.from('task_images').insert(
+            newImages.map((im) => ({
+              tache_id: newT.id,
+              commande_id: newCmdId || null,
+              source: im.source,
+              url: im.url,
+              titre: im.titre,
+              produit_url: im.produit_url ?? null,
+            })),
+          );
+        }
+      }
+
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(newCmdId || null, newT?.id ?? null, `Traceur : nouveau tracé créé (${newArticle.trim()})`);
+      toast(`Tracé « ${newArticle.trim()} » ajouté ✔`, 'ok');
+      setShowNewTrace(false);
+      setNewArticle('');
+      setNewCouleur('');
+      setNewTailles('');
+      setNewImages([]);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur création tracé', 'err');
+    } finally {
+      setCreatingTrace(false);
+    }
+  }
+
+  const traceurTasks = useMemo(() => {
+    const q = searchCmd.trim().toLowerCase();
+    return tasks
+      .filter((t) => t.role_cible === 'traceur')
+      .filter((t) => {
+        if (!q) return true;
+        const ex = t.tache_details?.extras ?? {};
+        const hay = `${t.titre} ${t.modele} ${ex.commande_ref ?? ''} ${t.commandes?.reference ?? ''} ${ex.client_nom ?? ''} ${t.commandes?.clients?.nom ?? ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+  }, [tasks, searchCmd]);
 
   const refTraces = histoTraces.filter(
     (t) => t.tache_details?.extras?.est_reference === '1' || Boolean(t.tache_details?.extras?.nt_ref),
@@ -541,9 +702,116 @@ export default function Traceur() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle right={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />}>
+      <PageTitle
+        right={
+          <div className="flex items-center gap-2">
+            {isTraceur && (
+              <Btn
+                type="button"
+                variant={showNewTrace ? 'ghost' : 'primary'}
+                onClick={() => setShowNewTrace((v) => !v)}
+                className="!min-h-[38px] text-xs"
+              >
+                {showNewTrace ? 'Fermer' : '+ Nouveau tracé'}
+              </Btn>
+            )}
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[38px] text-xs font-semibold" />
+          </div>
+        }
+      >
         Fiche Traceur
       </PageTitle>
+
+      <Input
+        type="search"
+        placeholder="Rechercher par N° commande (ex: CMD-…), article, client…"
+        value={searchCmd}
+        onChange={(e) => setSearchCmd(e.target.value)}
+        className="!min-h-[40px] w-full text-xs"
+      />
+
+      {isTraceur && showNewTrace && (
+        <Card className="flex flex-col gap-3 border-2 border-brand p-4 text-xs">
+          <div className="font-serif text-sm font-bold text-ink">+ Nouveau tracé (un tracé par article)</div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div>
+              <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Commande (optionnel)</label>
+              <Select
+                value={newCmdId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setNewCmdId(id);
+                  const c = commandesMini.find((x) => x.id === id);
+                  if (c) {
+                    setNewCmdRef(c.reference);
+                    setNewClient(c.clients?.nom ?? '');
+                    setNewClientTel(c.clients?.telephone ?? '');
+                  }
+                }}
+                className="!min-h-[38px] w-full text-xs"
+              >
+                <option value="">— Choisir par N° commande —</option>
+                {commandesMini.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.reference}{c.clients?.nom ? ` · ${c.clients.nom}` : ''}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">N° commande (texte)</label>
+              <Input value={newCmdRef} onChange={(e) => setNewCmdRef(e.target.value)} placeholder="CMD-…" className="!min-h-[38px] w-full text-xs" />
+            </div>
+          </div>
+
+          {selectedCmdArticles.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded border border-blue-200 bg-blue-50/50 p-2">
+              <span className="font-bold text-blue-900">Articles de cette commande :</span>
+              {selectedCmdArticles.map(([artName, lines]) => (
+                <button
+                  key={artName}
+                  type="button"
+                  onClick={() => {
+                    setNewArticle(artName);
+                    setNewCouleur([...new Set(lines.map((l) => l.couleur).filter(Boolean))].join(', '));
+                    setNewTailles(lines.map((l) => `${l.taille}:${l.quantite}`).join(', '));
+                  }}
+                  className="rounded border border-blue-300 bg-white px-2 py-1 text-[11px] font-semibold text-blue-900 hover:bg-blue-600 hover:text-white"
+                >
+                  + {artName} ({lines.reduce((s, l) => s + l.quantite, 0)} pcs)
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div>
+              <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Article / Modèle *</label>
+              <Input value={newArticle} onChange={(e) => setNewArticle(e.target.value)} placeholder="Ex: Veste Flexi" className="!min-h-[38px] w-full text-xs" />
+            </div>
+            <div>
+              <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Couleur</label>
+              <Input value={newCouleur} onChange={(e) => setNewCouleur(e.target.value)} placeholder="Ex: Noir" className="!min-h-[38px] w-full text-xs" />
+            </div>
+            <div>
+              <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles &amp; quantités</label>
+              <Input value={newTailles} onChange={(e) => setNewTailles(e.target.value)} placeholder="S:1, M:2, L:2" className="!min-h-[38px] w-full text-xs" />
+            </div>
+          </div>
+
+          <div className="rounded border border-gray-200 bg-surface/40 p-2.5">
+            <div className="mb-1 text-[11px] font-bold text-ink">🖼 Image propre à cet article</div>
+            <ImagePicker images={newImages} onChange={setNewImages} />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Btn type="button" variant="ghost" onClick={() => setShowNewTrace(false)}>Annuler</Btn>
+            <Btn type="button" disabled={creatingTrace} onClick={createNewTrace}>
+              {creatingTrace ? 'Création…' : '✔ Créer ce tracé'}
+            </Btn>
+          </div>
+        </Card>
+      )}
 
       {isLoading ? (
         <Spinner />
@@ -557,7 +825,18 @@ export default function Traceur() {
             userId={session?.user.id ?? ''}
             isTraceur={isTraceur}
             refTraces={refTraces.filter((r) => r.id !== t.id)}
-            cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
+            onAddTraceForCmd={(prefill) => {
+              setNewCmdId(prefill.commandeId);
+              setNewCmdRef(prefill.commandeRef);
+              setNewClient(prefill.clientNom);
+              setNewClientTel(prefill.clientTel);
+              setNewArticle('');
+              setNewCouleur('');
+              setNewTailles('');
+              setNewImages([]);
+              setShowNewTrace(true);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         ))
       )}

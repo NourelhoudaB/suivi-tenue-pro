@@ -26,7 +26,7 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
   const toast = useToast();
   const task = usePatched('taches_jour', rawTask);
   const [busy, setBusy] = useState(false);
-  const [showDetails, setShowDetails] = useState(false);
+  const [showDetails, setShowDetails] = useState(true);
   const [zoomUrl, setZoomUrl] = useState<string | null>(null);
 
   const d = task.tache_details;
@@ -113,7 +113,31 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
               {STATUT_JOUR_LABELS[task.statut]}
             </span>
           </div>
-          {keyFacts && <p className="mt-0.5 text-xs text-gray-600">{keyFacts}</p>}
+          {/* Badges clés toujours visibles (N° commande, client, délai, quantité, couleur) */}
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+            {(ex.commande_ref || task.commandes?.reference) && (
+              <span className="rounded bg-ink px-2 py-0.5 font-mono font-bold text-white">
+                {ex.commande_ref || task.commandes?.reference}
+              </span>
+            )}
+            {(ex.client_nom || task.commandes?.clients?.nom) && (
+              <span className="rounded bg-surface px-2 py-0.5 font-semibold text-ink">
+                👤 {ex.client_nom || task.commandes?.clients?.nom}
+                {ex.client_tel ? ` · ${ex.client_tel}` : ''}
+              </span>
+            )}
+            {ex.date_max && (
+              <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-900">
+                ⚡ {ex.date_max}
+              </span>
+            )}
+          </div>
+          {keyFacts && <p className="mt-1 text-xs font-medium text-gray-700">{keyFacts}</p>}
+          {!!d?.tailles?.length && (
+            <p className="mt-0.5 text-xs text-ink">
+              📏 Tailles : <strong>{formatTailles(d.tailles)}</strong>
+            </p>
+          )}
           {(ex.type_marquage || ex.emplacements) && (
             <p className="mt-0.5 text-[11px] font-semibold text-brand">
               {ex.type_marquage ? `🧵 ${ex.type_marquage}` : ''}
@@ -242,13 +266,22 @@ export default function MaJournee() {
   const [photoUrl, setPhotoUrl] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [savingCr, setSavingCr] = useState(false);
+  const [searchCmd, setSearchCmd] = useState('');
 
   const uid = session?.user.id ?? '';
   const myTasks = useMemo(() => {
     if (!profile) return [];
-    if (hasAnyRole(['admin', 'responsable'])) return allTasks;
-    return allTasks.filter((t) => t.assigne_a === uid || (!t.assigne_a && hasRole(t.role_cible)));
-  }, [allTasks, profile, uid, hasRole, hasAnyRole]);
+    const base = hasAnyRole(['admin', 'responsable'])
+      ? allTasks
+      : allTasks.filter((t) => t.assigne_a === uid || (!t.assigne_a && hasRole(t.role_cible)));
+    const q = searchCmd.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((t) => {
+      const ex = t.tache_details?.extras ?? {};
+      const hay = `${t.titre} ${t.modele} ${ex.commande_ref ?? ''} ${t.commandes?.reference ?? ''} ${ex.client_nom ?? ''} ${t.commandes?.clients?.nom ?? ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [allTasks, profile, uid, hasRole, hasAnyRole, searchCmd]);
 
   const doneCount = myTasks.filter((t) => t.statut === 'termine').length;
   const pct = myTasks.length ? Math.round((doneCount / myTasks.length) * 100) : 0;
@@ -339,6 +372,14 @@ export default function MaJournee() {
       <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-200">
         <div className="h-full rounded-full bg-green-600 transition-all" style={{ width: `${pct}%` }} />
       </div>
+
+      <Input
+        type="search"
+        placeholder="Rechercher par N° commande (ex: CMD-…), client, article…"
+        value={searchCmd}
+        onChange={(e) => setSearchCmd(e.target.value)}
+        className="!min-h-[40px] w-full text-xs"
+      />
 
       {isLoading ? (
         <Spinner />

@@ -227,6 +227,7 @@ export default function PlanDuJour() {
   const [date, setDate] = useState(() => todayDateStr());
   const [roleTab, setRoleTab] = useState<'all' | ProductionRole>('all');
   const [personFilter, setPersonFilter] = useState<string>('all');
+  const [searchCmd, setSearchCmd] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [showTech, setShowTech] = useState(false);
   const [showExtra, setShowExtra] = useState(false);
@@ -286,12 +287,80 @@ export default function PlanDuJour() {
   });
 
   const { data: commandes = [] } = useQuery({
-    queryKey: ['commandes', 'mini'],
+    queryKey: ['commandes', 'mini_full'],
     queryFn: async () => {
-      const { data } = await supabase.from('commandes').select('id, reference, clients(nom)').order('created_at', { ascending: false }).limit(80);
-      return (data ?? []) as unknown as { id: string; reference: string; clients?: { nom: string } }[];
+      const { data } = await supabase
+        .from('commandes')
+        .select('id, reference, date_livraison, notes, commercial_nom, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, modeles(nom))')
+        .order('created_at', { ascending: false })
+        .limit(100);
+      return (data ?? []) as unknown as {
+        id: string;
+        reference: string;
+        date_livraison: string | null;
+        notes: string | null;
+        commercial_nom: string | null;
+        clients?: { nom: string; telephone?: string | null } | null;
+        commande_lignes?: { id: string; taille: string; couleur: string; quantite: number; modeles?: { nom: string } | null }[];
+      }[];
     },
   });
+
+  async function applyCommandeToForm(cmdId: string, specificArticle?: string) {
+    const c = commandes.find((x) => x.id === cmdId);
+    if (!c) return;
+    const allLines = c.commande_lignes ?? [];
+    const lines = specificArticle
+      ? allLines.filter((l) => (l.modeles?.nom ?? 'Article') === specificArticle)
+      : allLines;
+    const totalQte = lines.reduce((s, l) => s + l.quantite, 0);
+    const couleurs = [...new Set(lines.map((l) => l.couleur).filter(Boolean))].join(', ');
+    const taillesStr = lines.map((l) => `${l.taille}:${l.quantite}`).join(', ');
+    const artNames = [...new Set(lines.map((l) => l.modeles?.nom).filter(Boolean) as string[])];
+    const modeleNom = specificArticle || artNames.join(' + ') || '';
+    const clientNom = c.clients?.nom ?? '';
+    const titreAuto = modeleNom && clientNom ? `${modeleNom} – ${clientNom}` : modeleNom || clientNom || c.reference;
+    const dateMax = c.date_livraison ? `Livraison ${c.date_livraison.split('-').reverse().join('/')}` : '';
+
+    // Charger les images de la commande si aucune image n'est encore attachée
+    let fetchedImgs: PickedImage[] | null = null;
+    if (form.images.length === 0) {
+      const { data: imgs } = await supabase
+        .from('task_images')
+        .select('source, url, titre, produit_url')
+        .eq('commande_id', c.id)
+        .limit(8);
+      if (imgs?.length) {
+        const seen = new Set<string>();
+        fetchedImgs = (imgs as PickedImage[]).filter((im) => {
+          if (seen.has(im.url)) return false;
+          seen.add(im.url);
+          return true;
+        });
+      }
+    }
+
+    setForm((f) => ({
+      ...f,
+      commande_id: c.id,
+      commande_ref: c.reference,
+      modele: modeleNom || f.modele,
+      titre: titreAuto || f.titre,
+      quantite_prevue: totalQte > 0 ? String(totalQte) : f.quantite_prevue,
+      tissu_couleur: couleurs || f.tissu_couleur,
+      tailles_txt: taillesStr || f.tailles_txt,
+      instructions: c.notes?.trim() || f.instructions,
+      images: fetchedImgs && f.images.length === 0 ? fetchedImgs : f.images,
+      existing_extras: {
+        ...f.existing_extras,
+        commande_ref: c.reference,
+        ...(clientNom ? { client_nom: clientNom } : {}),
+        ...(c.clients?.telephone ? { client_tel: c.clients.telephone } : {}),
+        ...(c.commercial_nom ? { commercial_nom: c.commercial_nom } : {}),
+        ...(dateMax ? { date_max: dateMax } : {}),
+      },
+    }));
+  }
 
   const { data: ordres = [] } = useQuery({
     queryKey: ['ordres', 'mini'],
@@ -412,13 +481,17 @@ export default function PlanDuJour() {
   });
 
   const filtered = useMemo(() => {
+    const q = searchCmd.trim().toLowerCase();
     return tasks.filter((t) => {
       if (roleTab !== 'all' && t.role_cible !== roleTab) return false;
-      if (personFilter === 'unassigned') return !t.assigne_a;
-      if (personFilter !== 'all') return t.assigne_a === personFilter;
-      return true;
+      if (personFilter === 'unassigned' && t.assigne_a) return false;
+      if (personFilter !== 'all' && personFilter !== 'unassigned' && t.assigne_a !== personFilter) return false;
+      if (!q) return true;
+      const ex = t.tache_details?.extras ?? {};
+      const hay = `${t.titre} ${t.modele} ${ex.commande_ref ?? ''} ${t.commandes?.reference ?? ''} ${ex.client_nom ?? ''} ${t.commandes?.clients?.nom ?? ''} ${t.instructions ?? ''}`.toLowerCase();
+      return hay.includes(q);
     });
-  }, [tasks, roleTab, personFilter]);
+  }, [tasks, roleTab, personFilter, searchCmd]);
 
   const saveTask = useMutation({
     mutationFn: async (f: FormState) => {
@@ -833,30 +906,20 @@ export default function PlanDuJour() {
                   <span className="text-xs font-bold uppercase tracking-wider text-ink">Informations principales</span>
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-gray-600">Titre de la tâche *</label>
-                  <Input
-                    placeholder="Ex: Coupe pantalon industriel — Client X"
-                    value={form.titre}
-                    onChange={(e) => setForm({ ...form, titre: e.target.value })}
-                    required
-                    className="!min-h-[42px] w-full bg-white text-sm"
-                  />
-                </div>
-
-                {/* Commande & OF production */}
+                {/* N° de commande (remplissage automatique de tous les détails) & OF production */}
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <ComboField
-                    label="Commande (saisir ou choisir)"
-                    placeholder="Ex: CMD-2026-001 ou choisir…"
+                    label="N° de commande (rechercher par numéro ou client)"
+                    placeholder="Ex: CMD-20261220-… ou nom client"
                     value={form.commande_ref}
                     options={commandeOptions}
                     onChangeText={(txt) => {
                       const match = commandes.find((c) => c.reference.toLowerCase() === txt.trim().toLowerCase());
                       setForm((f) => ({ ...f, commande_ref: txt, commande_id: match?.id ?? '' }));
+                      if (match) applyCommandeToForm(match.id);
                     }}
                     onSelectOption={(opt) => {
-                      setForm((f) => ({ ...f, commande_id: opt.id, commande_ref: opt.label }));
+                      applyCommandeToForm(opt.id);
                     }}
                   />
                   <ComboField
@@ -881,6 +944,47 @@ export default function PlanDuJour() {
                         quantite_prevue: o ? String(o.quantite) : f.quantite_prevue,
                       }));
                     }}
+                  />
+                </div>
+
+                {/* Si la commande contient plusieurs articles, permettre d'en choisir 1 seul pour cette tâche */}
+                {form.commande_id && (() => {
+                  const selCmd = commandes.find((c) => c.id === form.commande_id);
+                  const byArt = new Map<string, number>();
+                  for (const l of selCmd?.commande_lignes ?? []) {
+                    const k = l.modeles?.nom ?? 'Article';
+                    byArt.set(k, (byArt.get(k) ?? 0) + l.quantite);
+                  }
+                  if (byArt.size <= 1) return null;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded border border-blue-200 bg-blue-50/60 p-2 text-xs">
+                      <span className="font-bold text-blue-900">📦 Cibler un article de {selCmd?.reference} :</span>
+                      {[...byArt.entries()].map(([artName, qte]) => (
+                        <button
+                          key={artName}
+                          type="button"
+                          onClick={() => applyCommandeToForm(selCmd!.id, artName)}
+                          className={`rounded border px-2 py-1 text-[11px] font-semibold ${
+                            form.modele === artName
+                              ? 'border-brand bg-brand text-white'
+                              : 'border-blue-300 bg-white text-blue-900 hover:bg-blue-600 hover:text-white'
+                          }`}
+                        >
+                          {artName} ({qte} pcs)
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-gray-600">Titre de la tâche *</label>
+                  <Input
+                    placeholder="Ex: Coupe pantalon industriel — Client X"
+                    value={form.titre}
+                    onChange={(e) => setForm({ ...form, titre: e.target.value })}
+                    required
+                    className="!min-h-[42px] w-full bg-white text-sm"
                   />
                 </div>
 
@@ -1390,14 +1494,23 @@ export default function PlanDuJour() {
         })}
       </div>
 
-      {/* Filtre personne (discret) */}
-      <Select value={personFilter} onChange={(e) => setPersonFilter(e.target.value)} className="!min-h-[42px] text-xs text-gray-600">
-        <option value="all">Toute l'équipe</option>
-        <option value="unassigned">Non assignées (À prendre)</option>
-        {activeUsers.map((u) => (
-          <option key={u.id} value={u.id}>{u.full_name} · {ROLE_LABELS[u.role]}</option>
-        ))}
-      </Select>
+      {/* Recherche par N° de commande / client / article + filtre personne */}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Input
+          type="search"
+          placeholder="Rechercher par N° commande (ex: CMD-…), client, article…"
+          value={searchCmd}
+          onChange={(e) => setSearchCmd(e.target.value)}
+          className="!min-h-[42px] flex-1 text-xs"
+        />
+        <Select value={personFilter} onChange={(e) => setPersonFilter(e.target.value)} className="!min-h-[42px] text-xs text-gray-600 sm:w-64">
+          <option value="all">Toute l'équipe</option>
+          <option value="unassigned">Non assignées (À prendre)</option>
+          {activeUsers.map((u) => (
+            <option key={u.id} value={u.id}>{u.full_name} · {ROLE_LABELS[u.role]}</option>
+          ))}
+        </Select>
+      </div>
 
       {/* Liste épurée des tâches (clic pour déplier détails & actions) */}
       {isLoading ? (
