@@ -103,7 +103,7 @@ export interface Profile {
   must_change_password?: boolean;
 }
 export interface Modele { id: string; code: string; nom: string }
-export interface Client { id: string; nom: string }
+export interface Client { id: string; nom: string; telephone?: string | null }
 export interface Ligne {
   id: string; commande_id: string; modele_id: string; taille: string; couleur: string;
   quantite: number; expedie: boolean; expedie_at: string | null; modeles?: Modele;

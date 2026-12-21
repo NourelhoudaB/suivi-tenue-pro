@@ -13,7 +13,7 @@ import {
   STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_FORM_OPTIONS, TYPE_TRAVAIL_LABELS, TYPES_MARQUAGE,
 } from '../lib/constants';
 import { ReservationsStockPanel } from './ReservationsStock';
-import { formatDate, formatTaskDuration } from '../lib/format';
+import { formatDate, formatTaskDuration, matchesOrderSearch } from '../lib/format';
 import type { AppRole, Priorite, ProductionRole, SemiFiniStock, TacheJour, TacheModele, TypeTravail, UserRoleRow } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
@@ -44,9 +44,8 @@ function ComboField({
 }) {
   const [open, setOpen] = useState(false);
   const filtered = useMemo(() => {
-    const q = value.trim().toLowerCase();
-    if (!q) return options.slice(0, 25);
-    return options.filter((o) => `${o.label} ${o.sub ?? ''}`.toLowerCase().includes(q)).slice(0, 25);
+    if (!value.trim()) return options.slice(0, 25);
+    return options.filter((o) => matchesOrderSearch(value, [o.label, o.sub])).slice(0, 25);
   }, [options, value]);
 
   return (
@@ -424,7 +423,12 @@ export default function PlanDuJour() {
   const resolvedProduitFini = form.commande_id ? Boolean(autoProduitFini) : form.produit_fini;
 
   const commandeOptions = useMemo<ComboOption[]>(
-    () => commandes.map((c) => ({ id: c.id, label: c.reference, sub: c.clients?.nom })),
+    () =>
+      commandes.map((c) => ({
+        id: c.id,
+        label: c.reference,
+        sub: [c.clients?.nom, c.clients?.telephone].filter(Boolean).join(' · ') || undefined,
+      })),
     [commandes],
   );
   const ordreOptions = useMemo<ComboOption[]>(
@@ -507,15 +511,22 @@ export default function PlanDuJour() {
   });
 
   const filtered = useMemo(() => {
-    const q = searchCmd.trim().toLowerCase();
     return tasks.filter((t) => {
       if (roleTab !== 'all' && t.role_cible !== roleTab) return false;
       if (personFilter === 'unassigned' && t.assigne_a) return false;
       if (personFilter !== 'all' && personFilter !== 'unassigned' && t.assigne_a !== personFilter) return false;
-      if (!q) return true;
+      if (!searchCmd.trim()) return true;
       const ex = t.tache_details?.extras ?? {};
-      const hay = `${t.titre} ${t.modele} ${ex.commande_ref ?? ''} ${t.commandes?.reference ?? ''} ${ex.client_nom ?? ''} ${t.commandes?.clients?.nom ?? ''} ${t.instructions ?? ''}`.toLowerCase();
-      return hay.includes(q);
+      return matchesOrderSearch(searchCmd, [
+        t.titre,
+        t.modele,
+        ex.commande_ref,
+        t.commandes?.reference,
+        ex.client_nom,
+        ex.client_tel,
+        t.commandes?.clients?.nom,
+        t.instructions,
+      ]);
     });
   }, [tasks, roleTab, personFilter, searchCmd]);
 
@@ -1024,8 +1035,8 @@ export default function PlanDuJour() {
                 {/* N° de commande (remplissage automatique de tous les détails) & OF production */}
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <ComboField
-                    label="N° de commande (rechercher par numéro ou client)"
-                    placeholder="Ex: CMD-20261220-… ou nom client"
+                    label="N° de commande (rechercher par N°, tél ou client)"
+                    placeholder="Ex: 245, CMD-…, tél client ou nom"
                     value={form.commande_ref}
                     options={commandeOptions}
                     onChangeText={(txt) => {
@@ -1621,7 +1632,7 @@ export default function PlanDuJour() {
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
           type="search"
-          placeholder="Rechercher par N° commande (ex: CMD-…), client, article…"
+          placeholder="Rechercher par N° commande (ex: 245, CMD-…), tél client, client, article…"
           value={searchCmd}
           onChange={(e) => setSearchCmd(e.target.value)}
           className="!min-h-[42px] flex-1 text-xs"

@@ -56,3 +56,20 @@ export function formatTaskDuration(startedAt?: string | null, finishedAt?: strin
   const txt = formatMinutes(mins);
   return finishedAt ? txt : `En cours (${txt})`;
 }
+
+/**
+ * Recherche insensible à la casse et tolérante aux espaces/tirets
+ * (permet de retrouver par N° de commande ex: "245" ou "CMD-...", N° téléphone client, nom, etc.).
+ */
+export function matchesOrderSearch(query: string, fields: Array<string | null | undefined>): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const hay = fields.filter(Boolean).join(' ').toLowerCase();
+  if (hay.includes(q)) return true;
+  const qCompact = q.replace(/[^a-z0-9]/g, '');
+  if (qCompact.length >= 2) {
+    const hayCompact = hay.replace(/[^a-z0-9]/g, '');
+    if (hayCompact.includes(qCompact)) return true;
+  }
+  return false;
+}

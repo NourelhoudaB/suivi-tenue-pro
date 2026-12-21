@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { hasBroderie, hasDTF } from '../lib/constants';
-import { formatDateTime } from '../lib/format';
+import { formatDateTime, matchesOrderSearch } from '../lib/format';
 import type { Commande, ConceptionLogo, DestinationLogo } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { downloadLogoFile, ImageLightbox, uploadLogoFile } from '../components/ImagePicker';
@@ -91,7 +91,7 @@ export default function Graphiste() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, clients(nom), commande_lignes(quantite, couleur, taille, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, clients(nom, telephone), commande_lignes(quantite, couleur, taille, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(200);
       if (error) throw error;
@@ -113,12 +113,10 @@ export default function Graphiste() {
   });
 
   const filteredCommandes = useMemo(() => {
-    const q = searchCmd.trim().toLowerCase();
-    if (!q) return commandes;
-    return commandes.filter((c) => {
-      const hay = `${c.reference} ${c.clients?.nom ?? ''} ${c.notes ?? ''}`.toLowerCase();
-      return hay.includes(q);
-    });
+    if (!searchCmd.trim()) return commandes;
+    return commandes.filter((c) =>
+      matchesOrderSearch(searchCmd, [c.reference, c.clients?.telephone, c.clients?.nom, c.notes]),
+    );
   }, [commandes, searchCmd]);
 
   const selectedCmd = useMemo(
@@ -295,7 +293,7 @@ export default function Graphiste() {
                 type="search"
                 value={searchCmd}
                 onChange={(e) => setSearchCmd(e.target.value)}
-                placeholder="Filtrer par référence ou client…"
+                placeholder="Rechercher par N° commande, tél ou client…"
                 className="!min-h-[40px] w-full text-xs"
               />
             </div>

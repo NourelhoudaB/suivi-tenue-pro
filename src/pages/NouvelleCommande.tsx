@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { DESTINATION_LABELS, hasBroderie, hasDTF, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
 import { computeCommandeDetailedProgress, computeCommandeProgress, todayDateStr, useCommandeImages } from '../lib/planJour';
-import { formatDate, formatDateTime } from '../lib/format';
+import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
 import type { ProduitFiniStock, ReservationStock, StatutLigne, TacheJour, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
@@ -312,17 +312,10 @@ export default function NouvelleCommande() {
   });
 
   function getCommercialEditStatus(c: CommandeRow): { editable: boolean; reason: string | null } {
-    const tasks = tasksByCmd[c.id] ?? [];
-    if (c.chaine_production || tasks.some((t) => t.assigne_a != null)) {
-      return { editable: false, reason: 'Commande déjà dispatchée' };
-    }
     const lines = c.commande_lignes ?? [];
-    const anyLineStarted = lines.some(
-      (l) => l.expedie || (l.statut_ligne != null && ['reserve', 'disponible', 'livre'].includes(l.statut_ligne)),
-    );
-    const anyTaskStarted = tasks.some((t) => t.statut !== 'a_faire' || t.started_at != null);
-    if (c.statut !== 'a_faire' || anyTaskStarted || anyLineStarted) {
-      return { editable: false, reason: 'Étape déjà démarrée' };
+    const allShipped = lines.length > 0 && lines.every((l) => l.expedie);
+    if (c.statut === 'termine' || allShipped) {
+      return { editable: false, reason: 'Commande entièrement livrée' };
     }
     return { editable: true, reason: null };
   }
@@ -386,7 +379,7 @@ export default function NouvelleCommande() {
     onError: (e: Error) => {
       toast(
         e.message.includes('row-level security') || e.message.includes('policy')
-          ? 'Modification bloquée : cette commande est déjà dispatchée ou démarrée.'
+          ? 'Modification impossible : cette commande est déjà clôturée ou livrée.'
           : e.message,
         'err',
       );
@@ -403,13 +396,19 @@ export default function NouvelleCommande() {
   }, [orders]);
 
   const filteredOrders = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return orders.filter((o) => {
       const comm = (o.commercial_nom ?? '').trim();
       if (commercialFilter !== 'all' && comm.toLowerCase() !== commercialFilter.toLowerCase()) return false;
-      if (!q) return true;
+      if (!search.trim()) return true;
       const articlesTxt = (o.commande_lignes ?? []).map((l) => `${l.modeles?.nom ?? ''} ${l.taille} ${l.couleur}`).join(' ');
-      return `${o.reference} ${o.clients?.nom ?? ''} ${comm} ${o.notes ?? ''} ${articlesTxt}`.toLowerCase().includes(q);
+      return matchesOrderSearch(search, [
+        o.reference,
+        o.clients?.telephone,
+        o.clients?.nom,
+        comm,
+        o.notes,
+        articlesTxt,
+      ]);
     });
   }, [orders, search, commercialFilter]);
 
@@ -1075,7 +1074,7 @@ export default function NouvelleCommande() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <Input
                 type="search"
-                placeholder="Rechercher client, commercial, référence…"
+                placeholder="Rechercher par N° commande, tél client, client, commercial…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="!min-h-[42px] w-full flex-1 text-xs"
