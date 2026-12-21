@@ -5,8 +5,9 @@ import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { insertRow, updateRow, usePatched } from '../lib/offline';
 import {
-  formatTailles, requiresCompteRendu, todayDateStr, useTachesJour,
+  formatTailles, requiresCompteRendu, useTachesJourOuPeriode,
 } from '../lib/planJour';
+import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import {
   DESTINATION_LABELS, RAISONS_BLOCAGE, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS,
 } from '../lib/constants';
@@ -35,8 +36,9 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
   const isBlocked = task.statut === 'bloque' || task.statut === 'non_fait';
 
   const isStockRole = task.role_cible === 'responsable_stock';
+  const nbPlisVal = d?.nb_plis ?? ((ex.nb_plis_trace ?? '').trim() !== '' ? Number(ex.nb_plis_trace) : null);
 
-  // Résumé court (max 3 infos clés, adapté au rôle)
+  // Résumé court (max 4 infos clés, adapté au rôle)
   const keyFacts = isStockRole
     ? [
         d?.quantite_prevue ? `${d.quantite_prevue} pcs` : null,
@@ -47,7 +49,8 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
     : [
         d?.quantite_prevue ? `${d.quantite_prevue} pcs` : null,
         d?.tissu_ref ? `${d.tissu_ref}${d.tissu_couleur ? ` ${d.tissu_couleur}` : ''}` : null,
-        d?.laize_cm != null ? `Laize ${d.laize_cm} cm` : d?.nb_plis != null ? `${d.nb_plis} plis` : null,
+        d?.laize_cm != null ? `Laize ${d.laize_cm} cm` : null,
+        nbPlisVal != null && !isNaN(nbPlisVal) ? `${nbPlisVal} plis` : null,
       ].filter(Boolean).join(' · ');
 
   const hasMoreDetails = isStockRole
@@ -61,6 +64,7 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
     : Boolean(
         task.instructions ||
         task.origine_note ||
+        (nbPlisVal != null && !isNaN(nbPlisVal)) ||
         d?.fournisseur ||
         d?.lot ||
         d?.tissu_dispo_m != null ||
@@ -185,7 +189,7 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
                 <>
                   {d && (
                     <div className="flex flex-wrap gap-x-3 gap-y-1 text-gray-600">
-                      {d.nb_plis != null && <span>Plis : <strong>{d.nb_plis}</strong></span>}
+                      {nbPlisVal != null && !isNaN(nbPlisVal) && <span>Plis : <strong>{nbPlisVal}</strong></span>}
                       {d.fournisseur && <span>Fournisseur : <strong>{d.fournisseur}</strong></span>}
                       {d.tissu_dispo_m != null && <span>Dispo : <strong>{d.tissu_dispo_m} m</strong></span>}
                       {d.longueur_matelas != null && <span>Matelas : <strong>{d.longueur_matelas} m</strong></span>}
@@ -254,8 +258,8 @@ export default function MaJournee() {
   const { session, profile, hasRole, hasAnyRole } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
-  const today = todayDateStr();
-  const { data: allTasks = [], isLoading } = useTachesJour(today);
+  const dp = useDateOrPeriodState();
+  const { data: allTasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
 
   const [crModal, setCrModal] = useState<{ task: TacheJour; targetStatut: StatutTacheJour } | null>(null);
   const [crStatut, setCrStatut] = useState<StatutTacheJour>('termine');
@@ -364,7 +368,23 @@ export default function MaJournee() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle right={<span className="text-sm font-bold text-brand">{doneCount}/{myTasks.length}</span>}>
+      <PageTitle
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <DateOrPeriodPicker
+              mode={dp.mode}
+              onModeChange={dp.setMode}
+              date={dp.date}
+              onDateChange={dp.setDate}
+              dateFrom={dp.dateFrom}
+              onDateFromChange={dp.setDateFrom}
+              dateTo={dp.dateTo}
+              onDateToChange={dp.setDateTo}
+            />
+            <span className="text-sm font-bold text-brand">{doneCount}/{myTasks.length}</span>
+          </div>
+        }
+      >
         Ma journée
       </PageTitle>
 

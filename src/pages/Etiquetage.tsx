@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { computeCommandeProgress, mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesJour } from '../lib/planJour';
+import { computeCommandeProgress, mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesJourOuPeriode } from '../lib/planJour';
+import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { DESTINATION_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
 import type { SemiFiniStock, SortieChaine, TacheJour, TaskImage } from '../lib/types';
@@ -485,8 +486,8 @@ function FicheEtiquetageCard({
 export default function Etiquetage() {
   const { session } = useAuth();
   const [tab, setTab] = useState<'fiches' | 'semi_fini'>('fiches');
-  const [date, setDate] = useState(() => todayDateStr());
-  const { data: tasks = [], isLoading } = useTachesJour(date);
+  const dp = useDateOrPeriodState();
+  const { data: tasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const etiqTasks = tasks.filter((t) => t.role_cible === 'etiquetage');
   const cmdIds = [...new Set(etiqTasks.map((t) => t.commande_id).filter(Boolean) as string[])];
   const { data: imagesByCmd } = useCommandeImages(cmdIds);
@@ -531,7 +532,16 @@ export default function Etiquetage() {
       <PageTitle
         right={
           tab === 'fiches' ? (
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />
+            <DateOrPeriodPicker
+              mode={dp.mode}
+              onModeChange={dp.setMode}
+              date={dp.date}
+              onDateChange={dp.setDate}
+              dateFrom={dp.dateFrom}
+              onDateFromChange={dp.setDateFrom}
+              dateTo={dp.dateTo}
+              onDateToChange={dp.setDateTo}
+            />
           ) : undefined
         }
       >

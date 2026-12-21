@@ -3,13 +3,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { todayDateStr, useTachesJour, useTachesRoleActiveOrDate } from '../lib/planJour';
+import { useTachesJourOuPeriode, useTachesRoleJourOuPeriode } from '../lib/planJour';
+import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { hasDTF, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
-import type { TacheJour } from '../lib/types';
+import type { ConceptionLogo, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
+import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
 import { useToast } from '../components/Toast';
 
 type DtfSupport = 'semi_fini' | 'produit_fini';
@@ -31,10 +33,12 @@ function FicheImpressionCard({
   task,
   userId,
   coupeDoneByCmd,
+  conceptions,
 }: {
   task: TacheJour;
   userId: string;
   coupeDoneByCmd: Set<string>;
+  conceptions: ConceptionLogo[];
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -174,6 +178,9 @@ function FicheImpressionCard({
         legacyNote={task.instructions}
       />
 
+      {/* Conceptions logo reçues du Graphiste */}
+      <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
+
       <FicheCommandeCard
         client={client}
         telephone={telephone}
@@ -298,15 +305,17 @@ function FicheImpressionCard({
 
 export default function Impression() {
   const { session } = useAuth();
-  const [date, setDate] = useState(() => todayDateStr());
-  const { data: roleTasks = [], isLoading } = useTachesRoleActiveOrDate('responsable_impression', date);
-  const { data: dayTasks = [] } = useTachesJour(date);
+  const dp = useDateOrPeriodState();
+  const { data: roleTasks = [], isLoading } = useTachesRoleJourOuPeriode('responsable_impression', dp.mode, dp.date, dp.dateFrom, dp.dateTo);
+  const { data: dayTasks = [] } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
+  const { data: conceptions = [] } = useConceptionsLogoByDestination('impression');
 
   // Ne montrer que les commandes dont la personnalisation inclut DTF
   const dtfTasks = roleTasks.filter((t) => {
     const marquage = t.tache_details?.extras?.type_marquage;
     return !marquage || hasDTF(marquage);
   });
+  const taskCmdIds = new Set(dtfTasks.map((t) => t.commande_id).filter(Boolean) as string[]);
 
   const coupeDoneByCmd = new Set(
     dayTasks
@@ -316,9 +325,28 @@ export default function Impression() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle right={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />}>
+      <PageTitle
+        right={
+          <DateOrPeriodPicker
+            mode={dp.mode}
+            onModeChange={dp.setMode}
+            date={dp.date}
+            onDateChange={dp.setDate}
+            dateFrom={dp.dateFrom}
+            onDateFromChange={dp.setDateFrom}
+            dateTo={dp.dateTo}
+            onDateToChange={dp.setDateTo}
+          />
+        }
+      >
         Commandes Impression (DTF)
       </PageTitle>
+
+      <StandaloneConceptionsLogoPanel
+        conceptions={conceptions}
+        excludeCommandeIds={taskCmdIds}
+        title="🎨 Conceptions logo Impression DTF reçues du Graphiste"
+      />
 
       {isLoading ? (
         <Spinner />
@@ -331,6 +359,7 @@ export default function Impression() {
             task={t}
             userId={session?.user.id ?? ''}
             coupeDoneByCmd={coupeDoneByCmd}
+            conceptions={conceptions}
           />
         ))
       )}

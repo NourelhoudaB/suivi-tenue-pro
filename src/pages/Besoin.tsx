@@ -164,7 +164,9 @@ function TissusASortirPanel({ canValidate }: { canValidate: boolean }) {
                 {d?.tissu_ref && <span className="rounded bg-surface px-2 py-0.5">Tissu : <strong>{d.tissu_ref}</strong></span>}
                 {d?.tissu_couleur && <span className="rounded bg-surface px-2 py-0.5">Couleur : <strong>{d.tissu_couleur}</strong></span>}
                 {d?.laize_cm != null && <span className="rounded bg-surface px-2 py-0.5">Laize : <strong>{d.laize_cm} cm</strong></span>}
-                {d?.nb_plis != null && <span className="rounded bg-surface px-2 py-0.5">Plis : <strong>{d.nb_plis}</strong></span>}
+                {(d?.nb_plis != null || (ex.nb_plis_trace ?? '').trim() !== '') && (
+                  <span className="rounded bg-surface px-2 py-0.5">Plis : <strong>{d?.nb_plis ?? ex.nb_plis_trace}</strong></span>
+                )}
               </div>
 
               {ex.besoin_tissu_note && (

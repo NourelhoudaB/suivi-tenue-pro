@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow, usePatched } from '../lib/offline';
-import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesJour } from '../lib/planJour';
+import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesJourOuPeriode } from '../lib/planJour';
+import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { PRIORITE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatTaskDuration, isLate } from '../lib/format';
 import type { Priorite, Statut, TacheJour, TaskImage } from '../lib/types';
@@ -431,9 +432,9 @@ export default function Coupe() {
   const toast = useToast();
   const manager = !!profile && ['admin', 'responsable'].includes(profile.role);
   const [tab, setTab] = useState<'fiches' | 'file'>('fiches');
-  const [date, setDate] = useState(() => todayDateStr());
+  const dp = useDateOrPeriodState();
 
-  const { data: tasks = [], isLoading: loadingTasks } = useTachesJour(date);
+  const { data: tasks = [], isLoading: loadingTasks } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const coupeTasks = tasks.filter((t) => t.role_cible === 'coupe');
   const cmdIds = coupeTasks.map((t) => t.commande_id).filter(Boolean) as string[];
   const { data: imagesByCmd } = useCommandeImages(cmdIds);
@@ -457,7 +458,16 @@ export default function Coupe() {
       <PageTitle
         right={
           tab === 'fiches' ? (
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />
+            <DateOrPeriodPicker
+              mode={dp.mode}
+              onModeChange={dp.setMode}
+              date={dp.date}
+              onDateChange={dp.setDate}
+              dateFrom={dp.dateFrom}
+              onDateFromChange={dp.setDateFrom}
+              dateTo={dp.dateTo}
+              onDateToChange={dp.setDateTo}
+            />
           ) : (
             <span className="text-sm text-gray-600">{fileData?.length ?? 0} ordre(s)</span>
           )

@@ -3,7 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJour } from '../lib/planJour';
+import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJourOuPeriode } from '../lib/planJour';
+import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { formatDateTime, formatTaskDuration } from '../lib/format';
 import { LOGICIELS_TRACE, MODELE_BASE_LABELS, MODELE_BASE_TYPES, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { TacheJour, TaskImage } from '../lib/types';
@@ -94,6 +95,7 @@ function FicheModelisteCard({
           tissu_couleur: tissuCouleur.trim(),
           tissu_dispo_m: tissuDispo !== '' ? Number(tissuDispo) : null,
           laize_cm: laize !== '' ? Number(laize) : null,
+          nb_plis: d?.nb_plis ?? null,
           quantite_prevue: d?.quantite_prevue ?? 0,
           tailles: d?.tailles ?? [],
           extras: nextExtras,
@@ -382,11 +384,11 @@ function FicheModelisteCard({
 export default function Modeliste() {
   const { session, profile, hasAnyRole } = useAuth();
   const [tab, setTab] = useState<'jour' | 'historique'>('jour');
-  const [date, setDate] = useState(() => todayDateStr());
+  const dp = useDateOrPeriodState();
   const [search, setSearch] = useState('');
   const [authorFilter, setAuthorFilter] = useState('all');
 
-  const { data: tasks = [], isLoading } = useTachesJour(date);
+  const { data: tasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: historique = [], isLoading: loadingHisto } = useTachesHistorique('modeliste');
   const modelisteTasks = tasks.filter((t) => t.role_cible === 'modeliste');
   const cmdIds = useMemo(
@@ -436,7 +438,16 @@ export default function Modeliste() {
       <PageTitle
         right={
           tab === 'jour' ? (
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />
+            <DateOrPeriodPicker
+              mode={dp.mode}
+              onModeChange={dp.setMode}
+              date={dp.date}
+              onDateChange={dp.setDate}
+              dateFrom={dp.dateFrom}
+              onDateFromChange={dp.setDateFrom}
+              dateTo={dp.dateTo}
+              onDateToChange={dp.setDateTo}
+            />
           ) : (
             <span className="text-xs font-semibold text-gray-500">{filteredHisto.length} terminé(s)</span>
           )

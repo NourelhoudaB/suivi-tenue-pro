@@ -27,6 +27,7 @@ const MAP: Record<string, string[]> = {
   mouvements_stock: ['mouvements_stock'],
   sous_traitants: ['sous_traitants'],
   user_roles: ['user_roles'],
+  conceptions_logo: ['conceptions_logo'],
 };
 
 /** Realtime : toute modification invalide les requêtes concernées (listes et tableau de bord vivants). */

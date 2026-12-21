@@ -36,6 +36,22 @@ export default function Layout() {
           </Link>
           <div className="flex items-center gap-2">
             {profile && (
+              <Link
+                to="/alertes"
+                className="relative flex min-h-[44px] items-center gap-1 rounded border border-gray-200 px-2.5 text-xs font-semibold text-ink hover:border-brand hover:text-brand"
+                aria-label="Alertes et Messagerie interne"
+                title="Alertes & Messagerie interne"
+              >
+                <IconBell width={16} height={16} />
+                <span className="hidden sm:inline">Messagerie</span>
+                {unread > 0 && (
+                  <span className="min-w-[18px] rounded-full bg-brand px-1 text-center text-[10px] font-bold text-white">
+                    {unread}
+                  </span>
+                )}
+              </Link>
+            )}
+            {profile && (
               <span className="rounded bg-surface px-2.5 py-1 text-xs font-semibold text-ink">
                 {ROLE_LABELS[profile.role]}
               </span>

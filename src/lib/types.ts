@@ -1,5 +1,5 @@
 export type AppRole =
-  | 'admin' | 'responsable' | 'ordo' | 'commercial' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
+  | 'admin' | 'responsable' | 'ordo' | 'commercial' | 'graphiste' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
   | 'etiquetage' | 'semi_fini'
   | 'responsable_stock' | 'responsable_impression' | 'responsable_picage' | 'responsable_broderie'
   | 'responsable_rd_express' | 'chef_chaine_1' | 'chef_chaine_2';
@@ -35,6 +35,25 @@ export type ModeleBaseType =
   | 'modification';
 export type TypeMouvementSemiFini = 'ajout' | 'etiquete' | 'production' | 'remise_etiquetage';
 export type ConfirmationStock = 'en_attente' | 'existe' | 'rupture';
+
+export type DestinationLogo = 'broderie' | 'impression' | 'tous';
+
+export interface ConceptionLogo {
+  id: string;
+  commande_id: string;
+  titre: string;
+  emplacement: string;
+  notes: string;
+  destination: DestinationLogo;
+  file_url: string;
+  file_name: string;
+  file_ext: string;
+  mime_type: string;
+  created_by: string | null;
+  created_by_name: string;
+  created_at: string;
+  commandes?: { reference: string; clients?: { nom: string } | null } | null;
+}
 
 export interface Profile {
   id: string;

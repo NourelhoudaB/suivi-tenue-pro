@@ -105,6 +105,26 @@ export default function Home() {
         <p className="text-xs text-gray-500">Suivi de commande et de production · Tenue Pro</p>
       </div>
 
+      {r === 'graphiste' && (
+        <>
+          <Link
+            to="/etape/graphiste"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Conceptions Logo (Graphiste)</div>
+              <div className="text-xs text-white/85">Insérer des logos (.AI, .PDF, .SVG, .PNG, .JPG…) vers Broderie, Picage &amp; Impression DTF</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <Section title="Commandes & Messagerie">
+            <RowLink to="/nouvelle-commande" icon={<IconUpload />} title="Nouvelle commande" sub="Créer et enregistrer une nouvelle commande" />
+            <RowLink to="/suivi-commandes" icon={<IconChart />} title="Liste des commandes" sub="Consulter toutes les commandes et leur suivi" />
+            <RowLink to="/alertes" icon={<IconBell />} title="Messagerie interne & Alertes" sub="Envoyer et recevoir des messages avec toute l'équipe" badge={unreadNotifs} />
+          </Section>
+        </>
+      )}
+
       {r === 'modeliste' && (
         <>
           <Link

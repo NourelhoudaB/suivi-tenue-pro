@@ -5,8 +5,9 @@ import { supabase } from '../lib/supabase';
 import { useProfiles } from '../lib/queries';
 import {
   formatTailles, mergeTaskAndCommandeImages, parseTaillesInput, shiftDate, todayDateStr,
-  useCommandeImages, useTacheModeles, useTachesJour,
+  useCommandeImages, useTacheModeles, useTachesJourOuPeriode,
 } from '../lib/planJour';
+import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import {
   DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE, EMPLACEMENTS_PERSO, isRdOrExpress, OPERATEURS_ETIQUETAGE, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
   STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_FORM_OPTIONS, TYPE_TRAVAIL_LABELS, TYPES_MARQUAGE,
@@ -224,7 +225,9 @@ function taskToForm(t: TacheJour): FormState {
 export default function PlanDuJour() {
   const qc = useQueryClient();
   const toast = useToast();
-  const [date, setDate] = useState(() => todayDateStr());
+  const dp = useDateOrPeriodState();
+  const date = dp.date;
+  const setDate = dp.setDate;
   const [roleTab, setRoleTab] = useState<'all' | ProductionRole>('all');
   const [personFilter, setPersonFilter] = useState<string>('all');
   const [searchCmd, setSearchCmd] = useState('');
@@ -238,7 +241,7 @@ export default function PlanDuJour() {
   const [sfPopupSearch, setSfPopupSearch] = useState('');
   const [sfPopupFilter, setSfPopupFilter] = useState<'all' | 'coupé' | 'pret a couture' | 'en cours'>('all');
 
-  const { data: tasks = [], isLoading } = useTachesJour(date);
+  const { data: tasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: profiles = [] } = useProfiles();
   const { data: modelesTache = [] } = useTacheModeles();
 
@@ -737,7 +740,7 @@ export default function PlanDuJour() {
       qc.invalidateQueries({ queryKey: ['commandes'] });
       qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
       qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
-      toast(form.id ? 'Tâche mise à jour' : 'Tâche ajoutée', 'ok');
+      toast(form.id ? 'Tâche mise à jour (ouvrier notifié ✔)' : 'Tâche ajoutée', 'ok');
       setShowForm(false);
       setShowTech(false);
       setShowExtra(false);
@@ -802,7 +805,7 @@ export default function PlanDuJour() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
-      toast('Tâche supprimée', 'ok');
+      toast('Tâche supprimée (ouvrier notifié ✔)', 'ok');
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -872,12 +875,25 @@ export default function PlanDuJour() {
         Plan du jour
       </PageTitle>
 
-      {/* Barre date simple */}
+      {/* Barre date (Jour ou Période Du → Au) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-white p-2.5">
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => setDate((d) => shiftDate(d, -1))} className="h-11 w-10 rounded border border-gray-200 font-bold" aria-label="Jour précédent">◀</button>
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[44px] font-semibold" />
-          <button type="button" onClick={() => setDate((d) => shiftDate(d, 1))} className="h-11 w-10 rounded border border-gray-200 font-bold" aria-label="Jour suivant">▶</button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {dp.mode === 'jour' && (
+            <button type="button" onClick={() => setDate((d) => shiftDate(d, -1))} className="h-9 w-9 rounded border border-gray-200 font-bold" aria-label="Jour précédent">◀</button>
+          )}
+          <DateOrPeriodPicker
+            mode={dp.mode}
+            onModeChange={dp.setMode}
+            date={dp.date}
+            onDateChange={dp.setDate}
+            dateFrom={dp.dateFrom}
+            onDateFromChange={dp.setDateFrom}
+            dateTo={dp.dateTo}
+            onDateToChange={dp.setDateTo}
+          />
+          {dp.mode === 'jour' && (
+            <button type="button" onClick={() => setDate((d) => shiftDate(d, 1))} className="h-9 w-9 rounded border border-gray-200 font-bold" aria-label="Jour suivant">▶</button>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button type="button" disabled={duplicateYesterday.isPending} onClick={() => duplicateYesterday.mutate()} className="min-h-[44px] rounded border border-gray-200 px-3 text-xs font-semibold text-ink hover:border-brand">
@@ -1207,6 +1223,10 @@ export default function PlanDuJour() {
                       <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laize (cm)</label>
                       <Input type="number" step="0.5" placeholder="Ex: 150" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} className="w-full" />
                     </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Nombre de plis</label>
+                      <Input type="number" min={0} placeholder="Ex: 20" value={form.nb_plis} onChange={(e) => setForm({ ...form, nb_plis: e.target.value })} className="w-full" />
+                    </div>
                     <div className="sm:col-span-2">
                       <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>
                       <Input placeholder="Ex: M:40, L:50, XL:20" value={form.tailles_txt} onChange={(e) => setForm({ ...form, tailles_txt: e.target.value })} className="w-full" />
@@ -1234,6 +1254,10 @@ export default function PlanDuJour() {
                     <div>
                       <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laize (cm)</label>
                       <Input type="number" step="0.5" placeholder="Ex: 150" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Nombre de plis</label>
+                      <Input type="number" min={0} placeholder="Ex: 20" value={form.nb_plis} onChange={(e) => setForm({ ...form, nb_plis: e.target.value })} className="w-full" />
                     </div>
                     <div className="sm:col-span-2">
                       <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles & quantités</label>

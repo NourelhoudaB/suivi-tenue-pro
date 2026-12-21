@@ -3,17 +3,19 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { todayDateStr, useTachesRoleActiveOrDate } from '../lib/planJour';
+import { useTachesRoleJourOuPeriode } from '../lib/planJour';
+import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { hasBroderie, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
-import type { TacheJour } from '../lib/types';
+import type { ConceptionLogo, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
+import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
 import { uploadToTaskImages } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
-function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) {
+function FichePicageCard({ task, userId, conceptions }: { task: TacheJour; userId: string; conceptions: ConceptionLogo[] }) {
   const qc = useQueryClient();
   const toast = useToast();
   const d = task.tache_details;
@@ -144,6 +146,9 @@ function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) 
         tacheId={task.id}
         legacyNote={task.instructions}
       />
+
+      {/* Conceptions logo reçues du Graphiste */}
+      <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
 
       <FicheCommandeCard
         client={client}
@@ -297,27 +302,50 @@ function FichePicageCard({ task, userId }: { task: TacheJour; userId: string }) 
 
 export default function Picage() {
   const { session } = useAuth();
-  const [date, setDate] = useState(() => todayDateStr());
-  const { data: tasks = [], isLoading } = useTachesRoleActiveOrDate('responsable_picage', date);
+  const dp = useDateOrPeriodState();
+  const { data: tasks = [], isLoading } = useTachesRoleJourOuPeriode('responsable_picage', dp.mode, dp.date, dp.dateFrom, dp.dateTo);
+  const { data: conceptions = [] } = useConceptionsLogoByDestination('broderie');
 
   // Ne montrer que les commandes dont la personnalisation inclut Broderie
   const picageTasks = tasks.filter((t) => {
     const marquage = t.tache_details?.extras?.type_marquage;
     return !marquage || hasBroderie(marquage);
   });
+  const taskCmdIds = new Set(picageTasks.map((t) => t.commande_id).filter(Boolean) as string[]);
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle right={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />}>
+      <PageTitle
+        right={
+          <DateOrPeriodPicker
+            mode={dp.mode}
+            onModeChange={dp.setMode}
+            date={dp.date}
+            onDateChange={dp.setDate}
+            dateFrom={dp.dateFrom}
+            onDateFromChange={dp.setDateFrom}
+            dateTo={dp.dateTo}
+            onDateToChange={dp.setDateTo}
+          />
+        }
+      >
         Commandes Picage (Broderie)
       </PageTitle>
+
+      <StandaloneConceptionsLogoPanel
+        conceptions={conceptions}
+        excludeCommandeIds={taskCmdIds}
+        title="🎨 Conceptions logo Broderie / Picage reçues du Graphiste"
+      />
 
       {isLoading ? (
         <Spinner />
       ) : !picageTasks.length ? (
         <Empty text="Aucune commande Broderie en picage pour cette date." />
       ) : (
-        picageTasks.map((t) => <FichePicageCard key={t.id} task={t} userId={session?.user.id ?? ''} />)
+        picageTasks.map((t) => (
+          <FichePicageCard key={t.id} task={t} userId={session?.user.id ?? ''} conceptions={conceptions} />
+        ))
       )}
     </div>
   );

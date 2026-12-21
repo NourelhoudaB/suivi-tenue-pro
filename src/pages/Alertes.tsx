@@ -19,10 +19,12 @@ const ICON: Record<string, string> = {
 };
 
 const MSG_TARGETS: { v: 'all' | AppRole; label: string }[] = [
-  { v: 'ordo', label: 'Ordo (Service Ordo)' },
   { v: 'all', label: 'Toute l\'équipe' },
+  { v: 'ordo', label: 'Ordo (Service Ordo)' },
   { v: 'admin', label: 'Administrateur (Direction)' },
   { v: 'responsable', label: 'Responsable' },
+  { v: 'commercial', label: 'Commercial' },
+  { v: 'graphiste', label: 'Graphiste' },
   { v: 'responsable_stock', label: 'Responsable Stock' },
   { v: 'modeliste', label: 'Modéliste' },
   { v: 'traceur', label: 'Traceur' },
@@ -43,8 +45,8 @@ export default function Alertes() {
   const { profile, hasAnyRole } = useAuth();
   const isOperationalManager = hasAnyRole(['ordo', 'responsable']);
   const canSeeSummary = hasAnyRole(['admin', 'ordo', 'responsable']);
-  const canSendInternalMsg = hasAnyRole(['admin', 'ordo', 'responsable']);
-  const [msgTarget, setMsgTarget] = useState<'all' | AppRole>(profile?.role === 'admin' ? 'ordo' : 'all');
+  const canSendInternalMsg = Boolean(profile);
+  const [msgTarget, setMsgTarget] = useState<'all' | AppRole>(profile?.role === 'admin' ? 'ordo' : 'ordo');
   const [msgText, setMsgText] = useState('');
 
   const sendInternalMsg = useMutation({

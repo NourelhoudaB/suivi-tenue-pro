@@ -59,6 +59,74 @@ export async function uploadToTaskImages(file: File, folder = 'tasks'): Promise<
   return data.publicUrl;
 }
 
+/**
+ * Upload d'un fichier conception logo (.ai, .pdf, .svg, .png, .jpg, .jpeg, .eps, .psd, .webp…)
+ * SANS compression ni conversion, afin de conserver le fichier vectoriel / haute définition d'origine.
+ */
+export async function uploadLogoFile(
+  file: File,
+  folder = 'logos',
+): Promise<{ url: string; fileName: string; fileExt: string; mimeType: string }> {
+  const lowerName = file.name.toLowerCase();
+  const rawExt = lowerName.includes('.') ? (lowerName.split('.').pop()?.replace(/[^a-z0-9]/g, '') ?? '') : '';
+  const ext = rawExt || 'bin';
+  const mimeByExt: Record<string, string> = {
+    ai: 'application/postscript',
+    eps: 'application/postscript',
+    pdf: 'application/pdf',
+    svg: 'image/svg+xml',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    psd: 'application/octet-stream',
+  };
+  const contentType = file.type || mimeByExt[ext] || 'application/octet-stream';
+  const safeBase = file.name
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .slice(0, 48) || 'logo';
+  const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safeBase}.${ext}`;
+  const { error } = await supabase.storage.from('task-images').upload(path, file, {
+    contentType,
+    upsert: false,
+  });
+  if (error) throw new Error(error.message);
+  const { data } = supabase.storage.from('task-images').getPublicUrl(path);
+  return {
+    url: data.publicUrl,
+    fileName: file.name,
+    fileExt: ext.toUpperCase(),
+    mimeType: contentType,
+  };
+}
+
+/** Télécharge un fichier distant en conservant son nom exact (ex: logo.ai, logo.pdf). */
+export async function downloadLogoFile(url: string, fileName: string) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('Téléchargement impossible');
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = fileName || 'logo';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+  } catch {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName || 'logo';
+    a.target = '_blank';
+    a.rel = 'noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+}
+
 /** Visionneuse plein écran au clic sur une miniature. */
 export function ImageLightbox({ url, titre, produitUrl, onClose }: {
   url: string; titre?: string; produitUrl?: string | null; onClose: () => void;

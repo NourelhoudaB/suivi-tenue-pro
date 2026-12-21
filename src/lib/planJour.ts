@@ -264,6 +264,68 @@ export function useTachesPeriode(dateFrom: string, dateTo: string) {
   });
 }
 
+/** Tâches d'un jour OU d'une période ("du ... au ..."), selon le mode choisi. */
+export function useTachesJourOuPeriode(
+  mode: 'jour' | 'periode',
+  date: string,
+  dateFrom: string,
+  dateTo: string,
+) {
+  const from = mode === 'jour' ? date : (dateFrom <= dateTo ? dateFrom : dateTo);
+  const to = mode === 'jour' ? date : (dateFrom <= dateTo ? dateTo : dateFrom);
+  return useQuery({
+    queryKey: mode === 'jour' ? ['taches_jour', date] : ['taches_jour', 'periode', from, to],
+    queryFn: async () => {
+      let q = supabase
+        .from('taches_jour')
+        .select(TACHE_JOUR_SELECT);
+      if (mode === 'jour') {
+        q = q.eq('date', date);
+      } else {
+        q = q.gte('date', from).lte('date', to).order('date', { ascending: false });
+      }
+      const { data, error } = await q
+        .order('ordre_affichage', { ascending: true })
+        .order('created_at', { ascending: true })
+        .limit(1000);
+      if (error) throw error;
+      return sortTachesJour((data ?? []) as unknown as TacheJour[]);
+    },
+  });
+}
+
+/** Tâches d'un rôle pour la date choisie (+ non terminées) OU sur une période ("du ... au ..."). */
+export function useTachesRoleJourOuPeriode(
+  role: AppRole,
+  mode: 'jour' | 'periode',
+  date: string,
+  dateFrom: string,
+  dateTo: string,
+) {
+  const from = mode === 'jour' ? date : (dateFrom <= dateTo ? dateFrom : dateTo);
+  const to = mode === 'jour' ? date : (dateFrom <= dateTo ? dateTo : dateFrom);
+  return useQuery({
+    queryKey: mode === 'jour' ? ['taches_jour', 'role_active', role, date] : ['taches_jour', 'role_periode', role, from, to],
+    queryFn: async () => {
+      let q = supabase
+        .from('taches_jour')
+        .select(TACHE_JOUR_SELECT)
+        .eq('role_cible', role);
+      if (mode === 'jour') {
+        q = q.or(`date.eq.${date},statut.neq.termine`);
+      } else {
+        q = q.gte('date', from).lte('date', to).order('date', { ascending: false });
+      }
+      const { data, error } = await q
+        .order('ordre_affichage', { ascending: true })
+        .order('created_at', { ascending: true })
+        .limit(1000);
+      if (error) throw error;
+      return sortTachesJour((data ?? []) as unknown as TacheJour[]);
+    },
+  });
+}
+
 /** Tâches d'un rôle pour la date choisie + toutes les tâches non terminées des jours précédents. */
 export function useTachesRoleActiveOrDate(role: AppRole, date: string) {
   return useQuery({

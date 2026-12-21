@@ -3,18 +3,20 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { todayDateStr, useTachesRoleActiveOrDate } from '../lib/planJour';
+import { useTachesRoleJourOuPeriode } from '../lib/planJour';
+import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { hasBroderie, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
-import type { TacheJour } from '../lib/types';
+import type { ConceptionLogo, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
+import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
 import { useToast } from '../components/Toast';
 
 type Provenance = 'etiquetage' | 'stock';
 
-function FicheBroderieCard({ task, userId }: { task: TacheJour; userId: string }) {
+function FicheBroderieCard({ task, userId, conceptions }: { task: TacheJour; userId: string; conceptions: ConceptionLogo[] }) {
   const qc = useQueryClient();
   const toast = useToast();
   const d = task.tache_details;
@@ -130,6 +132,9 @@ function FicheBroderieCard({ task, userId }: { task: TacheJour; userId: string }
         legacyNote={task.instructions}
       />
 
+      {/* Conceptions logo reçues du Graphiste */}
+      <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
+
       {/* Infos Wilcom reçues du Responsable Picage */}
       {(ex.wilcom_fiche_url || ex.wilcom_fiche_notes) && (
         <div className="flex flex-col gap-1 rounded border border-blue-200 bg-blue-50/70 p-2.5 text-xs">
@@ -201,27 +206,50 @@ function FicheBroderieCard({ task, userId }: { task: TacheJour; userId: string }
 
 export default function Broderie() {
   const { session } = useAuth();
-  const [date, setDate] = useState(() => todayDateStr());
-  const { data: tasks = [], isLoading } = useTachesRoleActiveOrDate('responsable_broderie', date);
+  const dp = useDateOrPeriodState();
+  const { data: tasks = [], isLoading } = useTachesRoleJourOuPeriode('responsable_broderie', dp.mode, dp.date, dp.dateFrom, dp.dateTo);
+  const { data: conceptions = [] } = useConceptionsLogoByDestination('broderie');
 
   // Ne montrer que les commandes dont la personnalisation inclut Broderie
   const broderieTasks = tasks.filter((t) => {
     const marquage = t.tache_details?.extras?.type_marquage;
     return !marquage || hasBroderie(marquage);
   });
+  const taskCmdIds = new Set(broderieTasks.map((t) => t.commande_id).filter(Boolean) as string[]);
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle right={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />}>
+      <PageTitle
+        right={
+          <DateOrPeriodPicker
+            mode={dp.mode}
+            onModeChange={dp.setMode}
+            date={dp.date}
+            onDateChange={dp.setDate}
+            dateFrom={dp.dateFrom}
+            onDateFromChange={dp.setDateFrom}
+            dateTo={dp.dateTo}
+            onDateToChange={dp.setDateTo}
+          />
+        }
+      >
         Responsable Machine Broderie
       </PageTitle>
+
+      <StandaloneConceptionsLogoPanel
+        conceptions={conceptions}
+        excludeCommandeIds={taskCmdIds}
+        title="🎨 Conceptions logo Broderie reçues du Graphiste"
+      />
 
       {isLoading ? (
         <Spinner />
       ) : !broderieTasks.length ? (
         <Empty text="Aucune commande Broderie à traiter pour cette date." />
       ) : (
-        broderieTasks.map((t) => <FicheBroderieCard key={t.id} task={t} userId={session?.user.id ?? ''} />)
+        broderieTasks.map((t) => (
+          <FicheBroderieCard key={t.id} task={t} userId={session?.user.id ?? ''} conceptions={conceptions} />
+        ))
       )}
     </div>
   );

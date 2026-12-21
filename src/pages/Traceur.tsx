@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { formatTailles, parseTaillesInput, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJour } from '../lib/planJour';
+import { formatTailles, parseTaillesInput, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJourOuPeriode } from '../lib/planJour';
+import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { formatTaskDuration } from '../lib/format';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { TacheJour, TaskImage } from '../lib/types';
@@ -20,6 +21,7 @@ function FicheTraceurCard({
   isTraceur,
   refTraces,
   fallbackImages,
+  matelassagePlis,
   onAddTraceForCmd,
 }: {
   task: TacheJour;
@@ -27,6 +29,7 @@ function FicheTraceurCard({
   isTraceur: boolean;
   refTraces: TacheJour[];
   fallbackImages?: TaskImage[];
+  matelassagePlis?: number | null;
   onAddTraceForCmd: (prefill: { commandeId: string; commandeRef: string; clientNom: string; clientTel: string }) => void;
 }) {
   const qc = useQueryClient();
@@ -55,7 +58,11 @@ function FicheTraceurCard({
   const [conso, setConso] = useState(ex.conso_estimee ?? '');
   const [rendement, setRendement] = useState(ex.rendement ?? '');
   const [longueurTrace, setLongueurTrace] = useState(ex.longueur_trace_m ?? '');
-  const [plisTrace, setPlisTrace] = useState(ex.nb_plis_trace ?? (d?.nb_plis != null ? String(d.nb_plis) : ''));
+  const serverPlis = (ex.nb_plis_trace ?? '').trim() || (d?.nb_plis != null ? String(d.nb_plis) : '');
+  const [plisTrace, setPlisTrace] = useState(serverPlis);
+  useEffect(() => {
+    if (serverPlis) setPlisTrace((prev) => (prev === '' ? serverPlis : prev));
+  }, [serverPlis]);
   const [besoinM, setBesoinM] = useState(ex.besoin_tissu_m ?? '');
   const [besoinNote, setBesoinNote] = useState(ex.besoin_tissu_note ?? '');
   const [nbEmplacements, setNbEmplacements] = useState(ex.nb_emplacements_perso ?? '');
@@ -99,10 +106,12 @@ function FicheTraceurCard({
 
   const computedBesoin = (() => {
     const l = parseFloat(longueurTrace.replace(',', '.'));
-    const p = parseInt(plisTrace, 10);
+    const p = parseInt(plisTrace, 10) || (matelassagePlis ?? NaN);
     if (!isNaN(l) && l > 0 && !isNaN(p) && p > 0) return (l * p).toFixed(2);
     return besoinM;
   })();
+
+  const displayedPlis = plisTrace.trim() || (d?.nb_plis != null ? String(d.nb_plis) : (matelassagePlis != null ? String(matelassagePlis) : ''));
 
   async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
     setSaving(true);
@@ -237,6 +246,14 @@ function FicheTraceurCard({
         <div className="min-w-0">
           <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
           <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+            <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-900">
+              📚 Nombre de plis : {displayedPlis || '—'}
+            </span>
+            {matelassagePlis != null && String(matelassagePlis) !== (plisTrace.trim() || (d?.nb_plis != null ? String(d.nb_plis) : '')) && (
+              <span className="rounded bg-blue-100 px-2 py-0.5 font-bold text-blue-900">
+                Matelassage : {matelassagePlis} plis
+              </span>
+            )}
             {ex.reassort_stock === '1' && (
               <span className="rounded bg-red-100 px-2 py-0.5 font-bold text-brand">🔄 Réassort stock</span>
             )}
@@ -575,9 +592,10 @@ export default function Traceur() {
   const { session, hasRole } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
-  const [date, setDate] = useState(() => todayDateStr());
+  const dp = useDateOrPeriodState();
+  const date = dp.date;
   const [searchCmd, setSearchCmd] = useState('');
-  const { data: tasks = [], isLoading } = useTachesJour(date);
+  const { data: tasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: histoTraces = [] } = useTachesHistorique('traceur');
   const isTraceur = hasRole('traceur');
 
@@ -588,8 +606,10 @@ export default function Traceur() {
   const [newClient, setNewClient] = useState('');
   const [newClientTel, setNewClientTel] = useState('');
   const [newArticle, setNewArticle] = useState('');
+  const [selectedArticles, setSelectedArticles] = useState<string[]>([]);
   const [newCouleur, setNewCouleur] = useState('');
   const [newTailles, setNewTailles] = useState('');
+  const [newNbPlis, setNewNbPlis] = useState('');
   const [newImages, setNewImages] = useState<PickedImage[]>([]);
   const [creatingTrace, setCreatingTrace] = useState(false);
 
@@ -648,15 +668,18 @@ export default function Traceur() {
       if (tErr) throw tErr;
 
       if (newT?.id) {
+        const parsedPlis = newNbPlis.trim() !== '' ? parseInt(newNbPlis, 10) : null;
         const { error: detErr } = await supabase.from('tache_details').insert({
           tache_id: newT.id,
           tissu_couleur: newCouleur.trim(),
+          nb_plis: parsedPlis != null && !isNaN(parsedPlis) ? parsedPlis : null,
           tailles: parsed,
           quantite_prevue: qte,
           extras: {
             client_nom: newClient.trim(),
             client_tel: newClientTel.trim(),
             commande_ref: newCmdRef.trim(),
+            ...(newNbPlis.trim() ? { nb_plis_trace: newNbPlis.trim() } : {}),
           },
         });
         if (detErr) throw detErr;
@@ -680,8 +703,10 @@ export default function Traceur() {
       toast(`Tracé « ${newArticle.trim()} » ajouté ✔`, 'ok');
       setShowNewTrace(false);
       setNewArticle('');
+      setSelectedArticles([]);
       setNewCouleur('');
       setNewTailles('');
+      setNewNbPlis('');
       setNewImages([]);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur création tracé', 'err');
@@ -710,7 +735,64 @@ export default function Traceur() {
     () => [...new Set(traceurTasks.map((t) => t.commande_id).filter(Boolean) as string[])],
     [traceurTasks],
   );
+  const traceIds = useMemo(() => traceurTasks.map((t) => t.id), [traceurTasks]);
   const { data: imagesByCmd } = useCommandeImages(traceCmdIds);
+
+  // Récupérer le nombre de plis saisi en Matelassage pour ces tracés / commandes
+  const { data: matPlisByTraceId = {} } = useQuery({
+    queryKey: ['traceur_matelassage_plis', traceIds.join(','), traceCmdIds.join(',')],
+    enabled: traceIds.length > 0,
+    queryFn: async () => {
+      type MatRow = {
+        id: string;
+        commande_id: string | null;
+        tache_parent_id: string | null;
+        modele: string;
+        tache_details?: { nb_plis?: number | null; extras?: Record<string, string> | null } | null;
+      };
+      const rows: MatRow[] = [];
+      const seen = new Set<string>();
+      if (traceIds.length > 0) {
+        const { data } = await supabase
+          .from('taches_jour')
+          .select('id, commande_id, tache_parent_id, modele, tache_details(nb_plis, extras)')
+          .eq('role_cible', 'matelassage')
+          .in('tache_parent_id', traceIds);
+        for (const r of (data ?? []) as unknown as MatRow[]) {
+          if (!seen.has(r.id)) { seen.add(r.id); rows.push(r); }
+        }
+      }
+      if (traceCmdIds.length > 0) {
+        const { data } = await supabase
+          .from('taches_jour')
+          .select('id, commande_id, tache_parent_id, modele, tache_details(nb_plis, extras)')
+          .eq('role_cible', 'matelassage')
+          .in('commande_id', traceCmdIds);
+        for (const r of (data ?? []) as unknown as MatRow[]) {
+          if (!seen.has(r.id)) { seen.add(r.id); rows.push(r); }
+        }
+      }
+      const map: Record<string, number> = {};
+      for (const t of traceurTasks) {
+        const direct = rows.find(
+          (m) => m.tache_parent_id === t.id || m.tache_details?.extras?.ref_trace_tache_id === t.id,
+        );
+        const byArticle = !direct && t.commande_id
+          ? rows.find(
+              (m) =>
+                m.commande_id === t.commande_id &&
+                m.modele.trim().toLowerCase() === t.modele.trim().toLowerCase() &&
+                m.tache_details?.nb_plis != null,
+            )
+          : undefined;
+        const matched = direct ?? byArticle;
+        if (matched?.tache_details?.nb_plis != null) {
+          map[t.id] = matched.tache_details.nb_plis;
+        }
+      }
+      return map;
+    },
+  });
 
   // Associer les images par (commande_id + modele) depuis TOUTES les tâches de ces commandes (objet plain JSON-safe pour le cache React Query)
   const { data: articleImgsByKey = {} } = useQuery({
@@ -746,7 +828,16 @@ export default function Traceur() {
                 {showNewTrace ? 'Fermer' : '+ Nouveau tracé'}
               </Btn>
             )}
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[38px] text-xs font-semibold" />
+            <DateOrPeriodPicker
+              mode={dp.mode}
+              onModeChange={dp.setMode}
+              date={dp.date}
+              onDateChange={dp.setDate}
+              dateFrom={dp.dateFrom}
+              onDateFromChange={dp.setDateFrom}
+              dateTo={dp.dateTo}
+              onDateToChange={dp.setDateTo}
+            />
           </div>
         }
       >
@@ -763,7 +854,7 @@ export default function Traceur() {
 
       {isTraceur && showNewTrace && (
         <Card className="flex flex-col gap-3 border-2 border-brand p-4 text-xs">
-          <div className="font-serif text-sm font-bold text-ink">+ Nouveau tracé (un tracé par article)</div>
+          <div className="font-serif text-sm font-bold text-ink">+ Nouveau tracé (un ou plusieurs articles)</div>
           <div className="grid gap-2 sm:grid-cols-2">
             <div>
               <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Commande (optionnel)</label>
@@ -772,6 +863,7 @@ export default function Traceur() {
                 onChange={(e) => {
                   const id = e.target.value;
                   setNewCmdId(id);
+                  setSelectedArticles([]);
                   const c = commandesMini.find((x) => x.id === id);
                   if (c) {
                     setNewCmdRef(c.reference);
@@ -796,26 +888,71 @@ export default function Traceur() {
           </div>
 
           {selectedCmdArticles.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 rounded border border-blue-200 bg-blue-50/50 p-2">
-              <span className="font-bold text-blue-900">Articles de cette commande :</span>
-              {selectedCmdArticles.map(([artName, lines]) => (
+            <div className="flex flex-col gap-1.5 rounded border border-blue-200 bg-blue-50/50 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="font-bold text-blue-900">
+                  Articles de cette commande (sélection multiple possible : {selectedArticles.length}/{selectedCmdArticles.length})
+                </span>
                 <button
-                  key={artName}
                   type="button"
                   onClick={() => {
-                    setNewArticle(artName);
-                    setNewCouleur([...new Set(lines.map((l) => l.couleur).filter(Boolean))].join(', '));
-                    setNewTailles(lines.map((l) => `${l.taille}:${l.quantite}`).join(', '));
+                    const allSelected = selectedArticles.length === selectedCmdArticles.length;
+                    const next = allSelected ? [] : selectedCmdArticles.map(([n]) => n);
+                    setSelectedArticles(next);
+                    const pickedLines = selectedCmdArticles
+                      .filter(([n]) => next.includes(n))
+                      .flatMap(([, ls]) => ls);
+                    setNewArticle(next.join(' + '));
+                    setNewCouleur([...new Set(pickedLines.map((l) => l.couleur).filter(Boolean))].join(', '));
+                    const tailleMap = new Map<string, number>();
+                    for (const l of pickedLines) {
+                      tailleMap.set(l.taille, (tailleMap.get(l.taille) ?? 0) + l.quantite);
+                    }
+                    setNewTailles([...tailleMap.entries()].map(([t, q]) => `${t}:${q}`).join(', '));
                   }}
-                  className="rounded border border-blue-300 bg-white px-2 py-1 text-[11px] font-semibold text-blue-900 hover:bg-blue-600 hover:text-white"
+                  className="text-[11px] font-semibold text-blue-700 underline hover:text-brand"
                 >
-                  + {artName} ({lines.reduce((s, l) => s + l.quantite, 0)} pcs)
+                  {selectedArticles.length === selectedCmdArticles.length ? 'Tout désélectionner' : 'Tout sélectionner'}
                 </button>
-              ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedCmdArticles.map(([artName, lines]) => {
+                  const active = selectedArticles.includes(artName);
+                  return (
+                    <button
+                      key={artName}
+                      type="button"
+                      onClick={() => {
+                        const next = active
+                          ? selectedArticles.filter((n) => n !== artName)
+                          : [...selectedArticles, artName];
+                        setSelectedArticles(next);
+                        const pickedLines = selectedCmdArticles
+                          .filter(([n]) => next.includes(n))
+                          .flatMap(([, ls]) => ls);
+                        setNewArticle(next.join(' + '));
+                        setNewCouleur([...new Set(pickedLines.map((l) => l.couleur).filter(Boolean))].join(', '));
+                        const tailleMap = new Map<string, number>();
+                        for (const l of pickedLines) {
+                          tailleMap.set(l.taille, (tailleMap.get(l.taille) ?? 0) + l.quantite);
+                        }
+                        setNewTailles([...tailleMap.entries()].map(([t, q]) => `${t}:${q}`).join(', '));
+                      }}
+                      className={`rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        active
+                          ? 'border-blue-700 bg-blue-700 text-white'
+                          : 'border-blue-300 bg-white text-blue-900 hover:bg-blue-600 hover:text-white'
+                      }`}
+                    >
+                      {active ? '✔ ' : '+ '}{artName} ({lines.reduce((s, l) => s + l.quantite, 0)} pcs)
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-4">
             <div>
               <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Article / Modèle *</label>
               <Input value={newArticle} onChange={(e) => setNewArticle(e.target.value)} placeholder="Ex: Veste Flexi" className="!min-h-[38px] w-full text-xs" />
@@ -827,6 +964,10 @@ export default function Traceur() {
             <div>
               <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tailles &amp; quantités</label>
               <Input value={newTailles} onChange={(e) => setNewTailles(e.target.value)} placeholder="S:1, M:2, L:2" className="!min-h-[38px] w-full text-xs" />
+            </div>
+            <div>
+              <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Nombre de plis</label>
+              <Input type="number" min={0} value={newNbPlis} onChange={(e) => setNewNbPlis(e.target.value)} placeholder="Ex: 20" className="!min-h-[38px] w-full text-xs" />
             </div>
           </div>
 
@@ -864,6 +1005,7 @@ export default function Traceur() {
             isTraceur={isTraceur}
             refTraces={refTraces.filter((r) => r.id !== t.id)}
             fallbackImages={fallbackImgs}
+            matelassagePlis={matPlisByTraceId[t.id] ?? null}
             onAddTraceForCmd={(prefill) => {
               setNewCmdId(prefill.commandeId);
               setNewCmdRef(prefill.commandeRef);

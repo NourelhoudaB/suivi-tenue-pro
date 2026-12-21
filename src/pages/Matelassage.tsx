@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesJour } from '../lib/planJour';
+import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesJourOuPeriode } from '../lib/planJour';
+import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { formatTaskDuration } from '../lib/format';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { Etape, Ordre, TacheJour, TaskImage } from '../lib/types';
@@ -290,8 +291,8 @@ function FicheMatelassageCard({
 
 export default function Matelassage() {
   const { session } = useAuth();
-  const [date, setDate] = useState(() => todayDateStr());
-  const { data: tasks = [], isLoading } = useTachesJour(date);
+  const dp = useDateOrPeriodState();
+  const { data: tasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const matTasks = tasks.filter((t) => t.role_cible === 'matelassage');
 
   const cmdIds = [...new Set(matTasks.map((t) => t.commande_id).filter(Boolean) as string[])];
@@ -340,7 +341,20 @@ export default function Matelassage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle right={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="!min-h-[40px] text-xs font-semibold" />}>
+      <PageTitle
+        right={
+          <DateOrPeriodPicker
+            mode={dp.mode}
+            onModeChange={dp.setMode}
+            date={dp.date}
+            onDateChange={dp.setDate}
+            dateFrom={dp.dateFrom}
+            onDateFromChange={dp.setDateFrom}
+            dateTo={dp.dateTo}
+            onDateToChange={dp.setDateTo}
+          />
+        }
+      >
         Fiche Matelassage
       </PageTitle>
 
