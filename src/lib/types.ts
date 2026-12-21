@@ -71,6 +71,7 @@ export interface RdCollectionVersion {
   notes_rd: string;
   photo_echantillon_url: string;
   remarque_manager: string;
+  details?: Record<string, string> | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
