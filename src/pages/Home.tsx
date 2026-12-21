@@ -352,7 +352,7 @@ export default function Home() {
           </Link>
 
           <Section title="Suivi commandes">
-            <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="État actuel et étape de chaque commande (lecture seule)" />
+            <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Consulter, modifier ou supprimer les commandes non livrées" />
             <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes restantes en temps réel" badge={toShip.data} />
             <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Importer le sheet commercial" />
           </Section>

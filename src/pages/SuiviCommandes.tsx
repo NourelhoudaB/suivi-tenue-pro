@@ -365,6 +365,32 @@ export function CommandesStatusTable({
     },
   });
 
+  const deleteCmd = useMutation({
+    mutationFn: async (cmd: CommandeSuiviRow) => {
+      const { error } = await supabase.from('commandes').delete().eq('id', cmd.id);
+      if (error) throw error;
+      return cmd;
+    },
+    onSuccess: (cmd) => {
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['a_expedier'] });
+      qc.invalidateQueries({ queryKey: ['conceptions_logo'] });
+      qc.invalidateQueries({ queryKey: ['stock_dashboard_kpis'] });
+      if (editingCmdId === cmd.id) setEditingCmdId(null);
+      if (openHistoryCmdId === cmd.id) setOpenHistoryCmdId(null);
+      toast(`Commande ${cmd.reference} supprimée ✔`, 'ok');
+    },
+    onError: (e: Error) => {
+      toast(
+        e.message.includes('row-level security') || e.message.includes('policy')
+          ? 'Suppression impossible : cette commande est déjà clôturée ou livrée.'
+          : e.message,
+        'err',
+      );
+    },
+  });
+
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'suivi'],
     queryFn: async () => {
@@ -803,13 +829,34 @@ export function CommandesStatusTable({
                       {totalPcs} pcs{expPcs > 0 ? ` · ${expPcs} liv.` : ''}
                     </span>
                     {commercialCanEdit && (
-                      <button
-                        type="button"
-                        onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCmd(cmd))}
-                        className="min-h-[32px] rounded-md border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
-                      >
-                        {isEditingThis ? '✕ Fermer' : '✎ Modifier'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCmd(cmd))}
+                          className="min-h-[32px] rounded-md border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                        >
+                          {isEditingThis ? '✕ Fermer' : '✎ Modifier'}
+                        </button>
+                        {!compact && (
+                          <button
+                            type="button"
+                            disabled={deleteCmd.isPending}
+                            onClick={() => {
+                              const clientNom = cmd.clients?.nom || 'Client';
+                              if (
+                                window.confirm(
+                                  `Supprimer définitivement la commande ${cmd.reference} (${clientNom}) ?\n\nLes articles, tâches liées et logos associés seront également supprimés.`,
+                                )
+                              ) {
+                                deleteCmd.mutate(cmd);
+                              }
+                            }}
+                            className="min-h-[32px] rounded-md border border-red-200 bg-red-50 px-2.5 text-xs font-bold text-brand transition-colors hover:bg-brand hover:text-white disabled:opacity-50"
+                          >
+                            🗑 Supprimer
+                          </button>
+                        )}
+                      </>
                     )}
                     {!compact && (
                       <>
