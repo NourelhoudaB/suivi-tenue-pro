@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { useCommandeImages } from '../lib/planJour';
-import { formatDate, formatDateTime } from '../lib/format';
+import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
 import type { ChaineReception, SemiFiniMouvement } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs } from '../components/ImagePicker';
@@ -21,7 +21,7 @@ interface ChaineCommande {
   last_update_by: string | null;
   last_update_role: string | null;
   last_update_summary: string | null;
-  clients?: { nom: string } | null;
+  clients?: { nom: string; telephone?: string | null } | null;
   commande_lignes?: {
     id: string;
     taille: string;
@@ -50,16 +50,27 @@ export default function ChefChaine() {
     (activeChaine === 'chaine_2' && hasAnyRole(['chef_chaine_2', 'ordo', 'responsable']));
 
   const [search, setSearch] = useState('');
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [expandAll, setExpandAll] = useState(false);
   const [confirmingMouvId, setConfirmingMouvId] = useState<string | null>(null);
   const [qteRecueDraft, setQteRecueDraft] = useState('');
   const [noteRecueDraft, setNoteRecueDraft] = useState('');
+
+  function toggleExpand(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'chef_chaine', activeChaine],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, notes, chaine_production, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom), commande_lignes(id, taille, couleur, quantite, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, notes, chaine_production, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, modeles(nom))')
         .eq('chaine_production', activeChaine)
         .order('created_at', { ascending: false })
         .limit(120);
@@ -129,11 +140,10 @@ export default function ChefChaine() {
   });
 
   const filteredCmds = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return commandes;
+    if (!search.trim()) return commandes;
     return commandes.filter((c) => {
       const arts = (c.commande_lignes ?? []).map((l) => `${l.modeles?.nom ?? ''} ${l.couleur} ${l.taille}`).join(' ');
-      return `${c.reference} ${c.clients?.nom ?? ''} ${c.notes ?? ''} ${arts}`.toLowerCase().includes(q);
+      return matchesOrderSearch(search, [c.reference, c.clients?.telephone, c.clients?.nom, c.notes, arts]);
     });
   }, [commandes, search]);
 
@@ -174,20 +184,33 @@ export default function ChefChaine() {
         Chef {chaineLabel}
       </PageTitle>
 
-      <Input
-        type="search"
-        placeholder="Rechercher référence, client, article, couleur…"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        className="!min-h-[42px] text-xs"
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="search"
+          placeholder="Rechercher par N° commande (ex: 245, CMD-…), tél client, client, article, couleur…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="!min-h-[38px] min-w-[200px] flex-1 text-xs"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            const next = !expandAll;
+            setExpandAll(next);
+            setExpandedIds(new Set());
+          }}
+          className="min-h-[38px] rounded-md border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 transition-colors hover:border-gray-400 hover:text-ink"
+        >
+          {expandAll ? '▴ Tout replier' : '▾ Tout déplier'}
+        </button>
+      </div>
 
       {loadingCmds || loadingMouv ? (
         <Spinner />
       ) : !filteredCmds.length && !standaloneMouv.length ? (
         <Empty text={`Aucune commande ou pièce envoyée à ${chaineLabel}.`} />
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2.5">
           {filteredCmds.map((cmd) => {
             const imgs = (imagesByCmd?.[cmd.id] ?? []).map((im) => ({
               source: im.source,
@@ -198,140 +221,200 @@ export default function ChefChaine() {
             const cmdMouv = mouvements.filter((m) => m.commande_id === cmd.id);
             const cmdRec = receptions.filter((r) => r.commande_id === cmd.id);
             const totalCmd = (cmd.commande_lignes ?? []).reduce((s, l) => s + l.quantite, 0);
+            const totalEnv = cmdMouv.reduce((s, m) => s + m.quantite, 0);
+            const totalRec = cmdRec.reduce((s, r) => s + r.quantite, 0);
+            const pctRec = totalCmd > 0 ? Math.min(100, Math.round((totalRec / totalCmd) * 100)) : 0;
+            const isExpanded = expandAll || expandedIds.has(cmd.id);
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const isOverdue = Boolean(cmd.date_livraison) && totalRec < totalCmd && cmd.date_livraison! < todayIso;
+            const tone =
+              totalCmd > 0 && totalRec >= totalCmd
+                ? { border: 'border-emerald-200 border-l-4 border-l-emerald-600', badge: 'bg-emerald-600 text-white', bar: 'bg-emerald-600', surface: 'bg-emerald-50/50 border-emerald-100', label: `Reçu complet (${totalRec}/${totalCmd})` }
+                : isOverdue
+                  ? { border: 'border-red-200 border-l-4 border-l-brand', badge: 'bg-brand text-white', bar: 'bg-brand', surface: 'bg-red-50/45 border-red-100', label: `En retard · Reçu ${totalRec}/${totalCmd}` }
+                  : totalRec > 0
+                    ? { border: 'border-gray-200 border-l-4 border-l-blue-600', badge: 'bg-blue-600 text-white', bar: 'bg-blue-600', surface: 'bg-blue-50/45 border-blue-100', label: `En cours · Reçu ${totalRec}/${totalCmd}` }
+                    : totalEnv > 0
+                      ? { border: 'border-gray-200 border-l-4 border-l-amber-500', badge: 'bg-amber-500 text-white', bar: 'bg-amber-500', surface: 'bg-amber-50/45 border-amber-100', label: `Envoyé d'Étiquetage (${totalEnv} pcs) · À confirmer` }
+                      : { border: 'border-gray-200 border-l-4 border-l-ink', badge: 'bg-ink text-white', bar: 'bg-ink', surface: 'bg-slate-50/70 border-slate-200/70', label: 'En attente d\'Étiquetage' };
 
             return (
-              <Card key={cmd.id} className="flex flex-col gap-3 border-l-4 border-l-ink">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
+              <div key={cmd.id} className={`overflow-hidden rounded-xl border bg-white shadow-sm transition-shadow hover:shadow-md ${tone.border}`}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => toggleExpand(cmd.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggleExpand(cmd.id);
+                    }
+                  }}
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-white px-4 py-3 hover:bg-gray-50/60"
+                >
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-serif text-base font-bold text-ink">{cmd.clients?.nom || 'Client'}</h2>
-                      <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-bold text-white">{chaineLabel}</span>
+                      <span className="text-xs font-bold text-gray-400">{isExpanded ? '▾' : '▸'}</span>
+                      <h2 className="font-serif text-base font-bold capitalize text-ink">{cmd.clients?.nom || 'Client'}</h2>
+                      <span className="rounded bg-ink px-2 py-0.5 font-mono text-[11px] font-bold text-white">{cmd.reference}</span>
+                      <span className="rounded border border-gray-200 bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">{chaineLabel}</span>
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-xs text-gray-500">
-                      <span className="font-mono font-semibold text-gray-700">{cmd.reference}</span>
-                      <span>· {totalCmd} pcs</span>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 pl-4 text-xs text-gray-500">
+                      <span>{totalCmd} pcs</span>
                       {cmd.date_livraison && (
-                        <span>· Livraison : <strong className="text-ink">{formatDate(cmd.date_livraison)}</strong></span>
+                        <span>
+                          Livraison :{' '}
+                          <strong className={isOverdue ? 'text-brand' : 'text-amber-800'}>
+                            {formatDate(cmd.date_livraison)}{isOverdue ? ' (En retard)' : ''}
+                          </strong>
+                        </span>
                       )}
                     </div>
                   </div>
-                  {imgs.length > 0 && <ImageThumbs images={imgs} />}
+                  <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                    {imgs.length > 0 && <ImageThumbs images={imgs} />}
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(cmd.id)}
+                      className="min-h-[32px] rounded-md border border-gray-200 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-gray-400"
+                    >
+                      {isExpanded ? 'Masquer' : `Détails (${cmdMouv.length})`}
+                    </button>
+                  </div>
                 </div>
 
-                <LastUpdateBadge
-                  at={cmd.last_update_at}
-                  by={cmd.last_update_by}
-                  role={cmd.last_update_role}
-                  summary={cmd.last_update_summary}
-                />
-
-                <HighlightedNotesBlock commandeId={cmd.id} legacyNote={cmd.notes} allowAdd={false} />
-
-                {/* Détails des articles */}
-                {(cmd.commande_lignes ?? []).length > 0 && (
-                  <div className="flex flex-col gap-1 rounded border border-gray-200 bg-surface/60 p-2.5 text-xs">
-                    <div className="font-bold text-ink">📋 Articles de la commande</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(cmd.commande_lignes ?? []).map((l) => (
-                        <span key={l.id} className="rounded border border-gray-200 bg-white px-2.5 py-1 text-xs">
-                          <strong>{l.quantite}×</strong> {l.modeles?.nom ?? 'Article'}
-                          <span className="text-gray-500"> · {l.couleur || '—'} · T. {l.taille}</span>
-                        </span>
-                      ))}
+                {/* Bandeau état & avancement réception */}
+                <div className={`${isExpanded ? 'border-b' : ''} flex flex-wrap items-center justify-between gap-2 px-4 py-2 ${tone.surface}`}>
+                  <span className={`rounded-md px-2.5 py-0.5 text-xs font-bold ${tone.badge}`}>{tone.label}</span>
+                  <div className="flex items-center gap-2">
+                    <div className="h-1.5 w-24 overflow-hidden rounded-full bg-gray-200/90">
+                      <div className={`h-full rounded-full transition-all ${tone.bar}`} style={{ width: `${pctRec}%` }} />
                     </div>
+                    <span className="font-mono text-[11px] font-bold text-ink">{pctRec}%</span>
                   </div>
-                )}
-
-                {/* Pièces envoyées depuis Étiquetage + bouton Marquer reçu */}
-                <div className="flex flex-col gap-2 rounded border border-blue-200 bg-blue-50/50 p-3 text-xs">
-                  <div className="font-bold text-blue-950">
-                    🏷 Pièces envoyées d&apos;Étiquetage vers {chaineLabel} ({cmdMouv.length})
-                  </div>
-                  {cmdMouv.length === 0 ? (
-                    <div className="text-gray-500">Aucune pièce encore envoyée depuis Étiquetage pour cette commande.</div>
-                  ) : (
-                    cmdMouv.map((m) => {
-                      const recForMouv = cmdRec.filter((r) => r.mouvement_id === m.id);
-                      const totalRecMouv = recForMouv.reduce((s, r) => s + r.quantite, 0);
-                      const isConfirming = confirmingMouvId === m.id;
-                      return (
-                        <div key={m.id} className="flex flex-col gap-1.5 rounded border border-blue-200 bg-white p-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <span className="font-bold text-ink">{m.quantite} pcs</span>
-                              {' · '}{m.article}
-                              {m.couleur ? ` · ${m.couleur}` : ''}
-                              {m.taille ? ` · T.${m.taille}` : ''}
-                              <div className="text-[11px] text-gray-500">
-                                📅 {formatDate(m.date_mouvement)}
-                                {m.operateur ? ` · Étiqueté par ${m.operateur}` : ''}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              {totalRecMouv > 0 && (
-                                <span className="rounded bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-800">
-                                  ✔ Reçu : {totalRecMouv} pcs
-                                </span>
-                              )}
-                              {canMarkReceived && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setConfirmingMouvId(isConfirming ? null : m.id);
-                                    setQteRecueDraft(String(m.quantite));
-                                    setNoteRecueDraft('');
-                                  }}
-                                  className="min-h-[32px] rounded bg-green-600 px-2.5 text-[11px] font-bold text-white hover:bg-green-700"
-                                >
-                                  ✔ Marquer reçu
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {isConfirming && (
-                            <div className="flex flex-wrap items-center gap-2 rounded border border-green-300 bg-green-50/40 p-2">
-                              <Input
-                                type="number"
-                                min={1}
-                                value={qteRecueDraft}
-                                onChange={(e) => setQteRecueDraft(e.target.value)}
-                                placeholder="Qté"
-                                className="!min-h-[34px] w-24 text-xs font-bold"
-                              />
-                              <Input
-                                value={noteRecueDraft}
-                                onChange={(e) => setNoteRecueDraft(e.target.value)}
-                                placeholder="Note réception chaîne (optionnel)"
-                                className="!min-h-[34px] flex-1 text-xs"
-                              />
-                              <button
-                                type="button"
-                                disabled={marquerRecu.isPending}
-                                onClick={() => marquerRecu.mutate(m)}
-                                className="min-h-[34px] rounded bg-green-700 px-3 text-xs font-bold text-white"
-                              >
-                                Confirmer
-                              </button>
-                            </div>
-                          )}
-
-                          {recForMouv.length > 0 && (
-                            <div className="flex flex-col gap-0.5 border-t border-gray-100 pt-1 text-[11px] text-gray-600">
-                              {recForMouv.map((r) => (
-                                <div key={r.id}>
-                                  ✔ <strong>{r.quantite} pcs</strong> reçues par <strong>{r.auteur?.full_name ?? chaineLabel}</strong> le {formatDateTime(r.received_at)}
-                                  {r.note ? ` · « ${r.note} »` : ''}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
                 </div>
-              </Card>
+
+                {isExpanded && (
+                  <>
+                    <div className="flex flex-col gap-3 px-4 py-3">
+                      {/* Détails des articles */}
+                      {(cmd.commande_lignes ?? []).length > 0 && (
+                        <div className="flex flex-col gap-1.5 rounded-lg border border-gray-200 bg-surface/60 p-2.5 text-xs">
+                          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Articles de la commande</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(cmd.commande_lignes ?? []).map((l) => (
+                              <span key={l.id} className="rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs">
+                                <strong>{l.quantite}×</strong> {l.modeles?.nom ?? 'Article'}
+                                <span className="text-gray-500"> · {l.couleur || '—'} · T. {l.taille}</span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Pièces envoyées depuis Étiquetage + bouton Marquer reçu */}
+                      <div className="flex flex-col gap-2 rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-xs">
+                        <div className="font-bold text-blue-950">
+                          Pièces envoyées d&apos;Étiquetage vers {chaineLabel} ({cmdMouv.length})
+                        </div>
+                        {cmdMouv.length === 0 ? (
+                          <div className="text-gray-500">Aucune pièce encore envoyée depuis Étiquetage pour cette commande.</div>
+                        ) : (
+                          cmdMouv.map((m) => {
+                            const recForMouv = cmdRec.filter((r) => r.mouvement_id === m.id);
+                            const totalRecMouv = recForMouv.reduce((s, r) => s + r.quantite, 0);
+                            const isConfirming = confirmingMouvId === m.id;
+                            return (
+                              <div key={m.id} className="flex flex-col gap-1.5 rounded-md border border-blue-200 bg-white p-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <span className="font-bold text-ink">{m.quantite} pcs</span>
+                                    {' · '}{m.article}
+                                    {m.couleur ? ` · ${m.couleur}` : ''}
+                                    {m.taille ? ` · T.${m.taille}` : ''}
+                                    <div className="text-[11px] text-gray-500">
+                                      {formatDate(m.date_mouvement)}
+                                      {m.operateur ? ` · Étiqueté par ${m.operateur}` : ''}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    {totalRecMouv > 0 && (
+                                      <span className="rounded bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-800">
+                                        ✔ Reçu : {totalRecMouv} pcs
+                                      </span>
+                                    )}
+                                    {canMarkReceived && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setConfirmingMouvId(isConfirming ? null : m.id);
+                                          setQteRecueDraft(String(m.quantite));
+                                          setNoteRecueDraft('');
+                                        }}
+                                        className="min-h-[32px] rounded-md bg-green-600 px-2.5 text-[11px] font-bold text-white hover:bg-green-700"
+                                      >
+                                        ✔ Marquer reçu
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {isConfirming && (
+                                  <div className="flex flex-wrap items-center gap-2 rounded border border-green-300 bg-green-50/40 p-2">
+                                    <Input
+                                      type="number"
+                                      min={1}
+                                      value={qteRecueDraft}
+                                      onChange={(e) => setQteRecueDraft(e.target.value)}
+                                      placeholder="Qté"
+                                      className="!min-h-[34px] w-24 text-xs font-bold"
+                                    />
+                                    <Input
+                                      value={noteRecueDraft}
+                                      onChange={(e) => setNoteRecueDraft(e.target.value)}
+                                      placeholder="Note réception chaîne (optionnel)"
+                                      className="!min-h-[34px] flex-1 text-xs"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={marquerRecu.isPending}
+                                      onClick={() => marquerRecu.mutate(m)}
+                                      className="min-h-[34px] rounded bg-green-700 px-3 text-xs font-bold text-white"
+                                    >
+                                      Confirmer
+                                    </button>
+                                  </div>
+                                )}
+
+                                {recForMouv.length > 0 && (
+                                  <div className="flex flex-col gap-0.5 border-t border-gray-100 pt-1 text-[11px] text-gray-600">
+                                    {recForMouv.map((r) => (
+                                      <div key={r.id}>
+                                        ✔ <strong>{r.quantite} pcs</strong> reçues par <strong>{r.auteur?.full_name ?? chaineLabel}</strong> le {formatDateTime(r.received_at)}
+                                        {r.note ? ` · « ${r.note} »` : ''}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      <HighlightedNotesBlock commandeId={cmd.id} legacyNote={cmd.notes} allowAdd={false} collapseLegacy />
+                    </div>
+
+                    <LastUpdateBadge
+                      at={cmd.last_update_at}
+                      by={cmd.last_update_by}
+                      role={cmd.last_update_role}
+                      summary={cmd.last_update_summary}
+                      minimal
+                    />
+                  </>
+                )}
+              </div>
             );
           })}
 

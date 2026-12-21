@@ -184,8 +184,10 @@ function parseOrderNotesSuivi(notes: string | null): { urgence: string | null; i
 
 export function CommandesStatusTable({
   compact = false,
+  showCommercialFilter = !compact,
 }: {
   compact?: boolean;
+  showCommercialFilter?: boolean;
 }) {
   const { hasAnyRole, hasRole } = useAuth();
   const canManageRdExpress = hasAnyRole(['ordo', 'responsable', 'responsable_rd_express']);
@@ -194,6 +196,7 @@ export function CommandesStatusTable({
   const toast = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'retard' | 'bloquee' | 'attente_ordo' | 'en_cours' | 'livree'>('all');
+  const [commercialFilter, setCommercialFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'personnalise' | 'standard' | 'mixte'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'livraison' | 'priorite'>('recent');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
@@ -455,6 +458,19 @@ export function CommandesStatusTable({
     return { all: enriched.length, retard, bloquee, attenteOrdo, enCours, livree };
   }, [enriched]);
 
+  const commerciauxList = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of commandes) {
+      const name = (c.commercial_nom ?? '').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const existing = [...map.keys()].find((k) => k.toLowerCase() === key);
+      if (existing) map.set(existing, (map.get(existing) ?? 0) + 1);
+      else map.set(name, 1);
+    }
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [commandes]);
+
   const rows = useMemo(() => {
     const filtered = enriched.filter((r) => {
       if (statusFilter === 'retard' && !r.isOverdue) return false;
@@ -463,6 +479,9 @@ export function CommandesStatusTable({
       if (statusFilter === 'en_cours' && (r.progress.livree || r.isTrulyPendingOrdo)) return false;
       if (statusFilter === 'livree' && !r.progress.livree) return false;
       if (typeFilter !== 'all' && r.detailed.typeCommande !== typeFilter) return false;
+      if (commercialFilter !== 'all' && (r.cmd.commercial_nom ?? '').trim().toLowerCase() !== commercialFilter.toLowerCase()) {
+        return false;
+      }
       return matchesOrderSearch(search, [
         r.cmd.reference,
         r.cmd.clients?.telephone,
@@ -486,7 +505,7 @@ export function CommandesStatusTable({
       return [...filtered].sort((a, b) => b.priorityScore - a.priorityScore);
     }
     return filtered;
-  }, [enriched, search, statusFilter, typeFilter, sortBy]);
+  }, [enriched, search, statusFilter, typeFilter, commercialFilter, sortBy]);
 
   if (loadingCmds || loadingTasks) return <Spinner />;
 
@@ -565,6 +584,40 @@ export function CommandesStatusTable({
           </button>
         )}
       </div>
+
+      {/* Filtre par commercial si plusieurs commerciaux présents */}
+      {showCommercialFilter && commerciauxList.length > 1 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button
+            type="button"
+            onClick={() => setCommercialFilter('all')}
+            className={`min-h-[30px] shrink-0 rounded-full border px-2.5 text-[11px] font-semibold transition-colors ${
+              commercialFilter === 'all'
+                ? 'border-ink bg-ink text-white'
+                : 'border-gray-200 bg-white text-gray-600 hover:border-gray-400'
+            }`}
+          >
+            Tous commerciaux ({commandes.length})
+          </button>
+          {commerciauxList.map(([name, cnt]) => {
+            const active = commercialFilter.toLowerCase() === name.toLowerCase();
+            return (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setCommercialFilter(name)}
+                className={`min-h-[30px] shrink-0 rounded-full border px-2.5 text-[11px] font-semibold capitalize transition-colors ${
+                  active
+                    ? 'border-ink bg-ink text-white'
+                    : 'border-gray-200 bg-white text-gray-600 hover:border-gray-400'
+                }`}
+              >
+                {name} ({cnt})
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {!rows.length ? (
         <Empty text="Aucune commande ne correspond à ces filtres." />
