@@ -6,12 +6,15 @@ import { useAuth } from '../lib/auth';
 import { hasBroderie, hasDTF } from '../lib/constants';
 import { formatDateTime } from '../lib/format';
 import type { Commande, ConceptionLogo, DestinationLogo } from '../lib/types';
-import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
+import { Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { downloadLogoFile, ImageLightbox, uploadLogoFile } from '../components/ImagePicker';
 import { DESTINATION_LOGO_LABELS, isPreviewableImage } from '../components/ConceptionsLogoBlock';
 import { useToast } from '../components/Toast';
 
-const ACCEPTED_LOGO_FORMATS = '.ai,.AI,.pdf,.PDF,.svg,.SVG,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.webp,.WEBP,.eps,.EPS,.psd,.PSD,image/*,application/pdf';
+const ACCEPTED_LOGO_FORMATS =
+  '.ai,.AI,.pdf,.PDF,.svg,.SVG,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.webp,.WEBP,.eps,.EPS,.psd,.PSD,image/*,application/pdf';
+
+const EMPLACEMENTS_RAPIDES = ['Cœur', 'Dos', 'Manche G', 'Manche D', 'Casquette'];
 
 function detectDefaultDestination(notes?: string | null): DestinationLogo {
   const n = notes ?? '';
@@ -21,6 +24,20 @@ function detectDefaultDestination(notes?: string | null): DestinationLogo {
   if (brod) return 'broderie';
   if (dtf) return 'impression';
   return 'broderie';
+}
+
+function StepHeader({ num, title, hint }: { num: number; title: string; hint?: string }) {
+  return (
+    <div className="mb-2.5 flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink text-[11px] font-bold text-white">
+          {num}
+        </span>
+        <span className="text-xs font-bold uppercase tracking-wide text-ink">{title}</span>
+      </div>
+      {hint && <span className="text-[11px] text-gray-400">{hint}</span>}
+    </div>
+  );
 }
 
 export default function Graphiste() {
@@ -33,6 +50,9 @@ export default function Graphiste() {
   const [destination, setDestination] = useState<DestinationLogo>('broderie');
   const [emplacement, setEmplacement] = useState('');
   const [notes, setNotes] = useState('');
+  const [showOptions, setShowOptions] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [destFilter, setDestFilter] = useState<'all' | DestinationLogo>('all');
   const [uploadingState, setUploadingState] = useState<{ done: number; total: number } | null>(null);
   const [zoom, setZoom] = useState<ConceptionLogo | null>(null);
 
@@ -76,16 +96,19 @@ export default function Graphiste() {
     [commandes, selectedCmdId],
   );
 
-  const cmdConceptions = useMemo(
-    () => (selectedCmdId ? conceptions.filter((c) => c.commande_id === selectedCmdId) : conceptions),
-    [conceptions, selectedCmdId],
-  );
-
   const countByCmd = useMemo(() => {
     const m = new Map<string, number>();
     for (const c of conceptions) m.set(c.commande_id, (m.get(c.commande_id) ?? 0) + 1);
     return m;
   }, [conceptions]);
+
+  const displayedConceptions = useMemo(() => {
+    return conceptions.filter((c) => {
+      if (selectedCmdId && c.commande_id !== selectedCmdId) return false;
+      if (destFilter !== 'all' && c.destination !== destFilter) return false;
+      return true;
+    });
+  }, [conceptions, selectedCmdId, destFilter]);
 
   function onSelectCommande(id: string) {
     setSelectedCmdId(id);
@@ -93,12 +116,10 @@ export default function Graphiste() {
     if (cmd) setDestination(detectDefaultDestination(cmd.notes));
   }
 
-  async function handleFilesUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
+  async function processFiles(files: File[]) {
     if (!files.length) return;
     if (!selectedCmdId) {
-      toast('Choisissez d\'abord une commande avant d\'insérer des logos', 'err');
+      toast('Sélectionnez d\'abord une commande.', 'err');
       return;
     }
 
@@ -140,7 +161,6 @@ export default function Graphiste() {
       const { error: insErr } = await supabase.from('conceptions_logo').insert(uploadedRows);
       if (insErr) throw insErr;
 
-      // Notifier en une seule fois Broderie+Picage et/ou Impression DTF
       await supabase.rpc('notifier_conceptions_logo', {
         p_commande_id: selectedCmdId,
         p_destination: destination,
@@ -150,13 +170,13 @@ export default function Graphiste() {
       qc.invalidateQueries({ queryKey: ['conceptions_logo'] });
       qc.invalidateQueries({ queryKey: ['notifications'] });
       toast(
-        `${uploadedRows.length} conception(s) logo envoyée(s) vers ${DESTINATION_LOGO_LABELS[destination]} ✔`,
+        `${uploadedRows.length} fichier(s) envoyé(s) vers ${DESTINATION_LOGO_LABELS[destination]}`,
         'ok',
       );
       setEmplacement('');
       setNotes('');
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Erreur lors de l\'envoi des logos', 'err');
+      toast(err instanceof Error ? err.message : 'Erreur lors de l\'envoi', 'err');
     } finally {
       setUploadingState(null);
     }
@@ -174,259 +194,359 @@ export default function Graphiste() {
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
+  const uploadPct = uploadingState ? Math.round((uploadingState.done / uploadingState.total) * 100) : 0;
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
+      {/* En-tête épuré */}
       <PageTitle
         right={
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Link
-              to="/nouvelle-commande"
-              className="flex min-h-[38px] items-center rounded bg-brand px-3 text-xs font-bold text-white hover:bg-brand-dark"
-            >
-              + Nouvelle commande
-            </Link>
+          <div className="flex items-center gap-2">
             <Link
               to="/suivi-commandes"
-              className="flex min-h-[38px] items-center rounded border border-gray-300 bg-white px-3 text-xs font-semibold text-ink hover:border-brand"
+              className="flex min-h-[38px] items-center rounded-md border border-gray-200 bg-white px-3 text-xs font-semibold text-ink transition-colors hover:border-gray-400"
             >
-              Liste commandes
+              Commandes
+            </Link>
+            <Link
+              to="/nouvelle-commande"
+              className="flex min-h-[38px] items-center rounded-md bg-brand px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-dark"
+            >
+              + Nouvelle commande
             </Link>
           </div>
         }
       >
-        🎨 Graphiste — Conceptions Logo
+        Conceptions Logo
       </PageTitle>
 
-      {/* Formulaire d'envoi de 1 à 20+ conceptions logo pour une commande */}
-      <Card className="flex flex-col gap-3 border-2 border-purple-300 bg-purple-50/30 p-4 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="font-serif text-base font-bold text-ink">
-            Insérer &amp; envoyer des conceptions logo
+      {/* Carte d'envoi structurée en 3 étapes claires */}
+      <Card className="divide-y divide-gray-100 overflow-hidden border border-gray-200 p-0 shadow-sm">
+        {/* Étape 1 : Commande */}
+        <div className="p-4 sm:p-5">
+          <StepHeader num={1} title="Commande" hint="Sélectionnez la commande cible" />
+          <div className="grid gap-2.5 sm:grid-cols-12">
+            <div className="sm:col-span-5">
+              <Input
+                type="search"
+                value={searchCmd}
+                onChange={(e) => setSearchCmd(e.target.value)}
+                placeholder="Filtrer par référence ou client…"
+                className="!min-h-[40px] w-full text-xs"
+              />
+            </div>
+            <div className="sm:col-span-7">
+              <Select
+                value={selectedCmdId}
+                onChange={(e) => onSelectCommande(e.target.value)}
+                className="!min-h-[40px] w-full text-xs font-semibold"
+              >
+                <option value="">Choisir une commande ({filteredCommandes.length})…</option>
+                {filteredCommandes.map((c) => {
+                  const cnt = countByCmd.get(c.id) ?? 0;
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {c.reference}
+                      {c.clients?.nom ? ` — ${c.clients.nom}` : ''}
+                      {cnt > 0 ? ` (${cnt} logo${cnt > 1 ? 's' : ''})` : ''}
+                    </option>
+                  );
+                })}
+              </Select>
+            </div>
           </div>
-          <span className="rounded bg-purple-100 px-2 py-0.5 text-[11px] font-bold text-purple-900">
-            Formats : .AI · .PDF · .SVG · .PNG · .JPEG · .EPS · .PSD (illimité / 20+ par commande)
-          </span>
-        </div>
 
-        <div className="grid gap-2 sm:grid-cols-2">
-          <div>
-            <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">
-              Rechercher une commande
-            </label>
-            <Input
-              type="search"
-              value={searchCmd}
-              onChange={(e) => setSearchCmd(e.target.value)}
-              placeholder="N° commande (CMD-…), client…"
-              className="!min-h-[38px] w-full text-xs"
-            />
-          </div>
-          <div>
-            <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">
-              Commande cible *
-            </label>
-            <Select
-              value={selectedCmdId}
-              onChange={(e) => onSelectCommande(e.target.value)}
-              className="!min-h-[38px] w-full text-xs font-semibold"
-            >
-              <option value="">— Choisir une commande —</option>
-              {filteredCommandes.map((c) => {
-                const cnt = countByCmd.get(c.id) ?? 0;
-                return (
-                  <option key={c.id} value={c.id}>
-                    {c.reference}{c.clients?.nom ? ` · ${c.clients.nom}` : ''}{cnt > 0 ? ` (${cnt} logo${cnt > 1 ? 's' : ''})` : ''}
-                  </option>
-                );
-              })}
-            </Select>
-          </div>
-        </div>
-
-        {selectedCmd && (
-          <div className="rounded border border-gray-200 bg-white p-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-ink px-2 py-0.5 font-mono font-bold text-white">{selectedCmd.reference}</span>
-              {selectedCmd.clients?.nom && <span className="font-bold text-ink">{selectedCmd.clients.nom}</span>}
-              <span className="rounded bg-purple-100 px-2 py-0.5 font-bold text-purple-900">
-                {countByCmd.get(selectedCmd.id) ?? 0} conception(s) déjà envoyée(s)
+          {selectedCmd && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-gray-200 bg-surface px-3 py-2 text-xs">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="rounded bg-ink px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                  {selectedCmd.reference}
+                </span>
+                <span className="font-semibold text-ink">{selectedCmd.clients?.nom || 'Client'}</span>
+                {selectedCmd.notes && (
+                  <span className="truncate text-[11px] text-gray-500 max-w-md">{selectedCmd.notes}</span>
+                )}
+              </div>
+              <span className="shrink-0 text-[11px] font-semibold text-gray-600">
+                {countByCmd.get(selectedCmd.id) ?? 0} logo(s) envoyé(s)
               </span>
             </div>
-            {selectedCmd.notes && (
-              <p className="mt-1 text-[11px] text-gray-600">{selectedCmd.notes}</p>
-            )}
-          </div>
-        )}
+          )}
+        </div>
 
-        <div>
-          <div className="mb-1 text-[11px] font-bold text-gray-700">
-            Destination directe selon la personnalisation :
-          </div>
-          <div className="grid gap-2 sm:grid-cols-3">
+        {/* Étape 2 : Destination & options */}
+        <div className="p-4 sm:p-5">
+          <StepHeader num={2} title="Destination" hint="Routage automatique" />
+          <div className="grid grid-cols-3 gap-2">
             {([
-              { v: 'broderie', label: '🧵 Broderie → Broderie & Picage' },
-              { v: 'impression', label: '🖨 Impression / DTF → Impression DTF' },
-              { v: 'tous', label: '🧵+🖨 Les deux (Broderie/Picage + DTF)' },
-            ] as { v: DestinationLogo; label: string }[]).map((opt) => {
+              { v: 'broderie', label: 'Broderie & Picage', sub: 'Personnalisation broderie' },
+              { v: 'impression', label: 'Impression DTF', sub: 'Impression / transfert' },
+              { v: 'tous', label: 'Les deux', sub: 'Broderie + DTF' },
+            ] as { v: DestinationLogo; label: string; sub: string }[]).map((opt) => {
               const active = destination === opt.v;
               return (
                 <button
                   key={opt.v}
                   type="button"
                   onClick={() => setDestination(opt.v)}
-                  className={`min-h-[40px] rounded border px-3 py-1.5 text-left text-xs font-bold transition-colors ${
+                  className={`flex flex-col items-start rounded-md border px-3 py-2.5 text-left transition-colors ${
                     active
-                      ? 'border-purple-700 bg-purple-700 text-white'
-                      : 'border-gray-300 bg-white text-ink hover:border-purple-500'
+                      ? 'border-ink bg-ink text-white shadow-sm'
+                      : 'border-gray-200 bg-white text-ink hover:border-gray-400'
                   }`}
                 >
-                  {active ? '✔ ' : ''}{opt.label}
+                  <span className="text-xs font-bold leading-tight">{opt.label}</span>
+                  <span className={`mt-0.5 text-[10px] leading-tight ${active ? 'text-gray-300' : 'text-gray-500'}`}>
+                    {opt.sub}
+                  </span>
                 </button>
               );
             })}
           </div>
+
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => setShowOptions((v) => !v)}
+              className="text-xs font-semibold text-gray-500 hover:text-ink"
+            >
+              {showOptions ? '▾ Masquer emplacement & remarque' : '▸ Ajouter un emplacement ou une remarque (optionnel)'}
+            </button>
+
+            {showOptions && (
+              <div className="mt-2.5 flex flex-col gap-2.5 rounded-md border border-gray-100 bg-surface/60 p-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {EMPLACEMENTS_RAPIDES.map((emp) => (
+                    <button
+                      key={emp}
+                      type="button"
+                      onClick={() => setEmplacement(emplacement === emp ? '' : emp)}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                        emplacement === emp
+                          ? 'border-ink bg-ink text-white'
+                          : 'border-gray-200 bg-white text-gray-700 hover:border-gray-400'
+                      }`}
+                    >
+                      {emp}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Input
+                    value={emplacement}
+                    onChange={(e) => setEmplacement(e.target.value)}
+                    placeholder="Emplacement (ex: Cœur, Dos…)"
+                    className="!min-h-[38px] w-full text-xs"
+                  />
+                  <Input
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Remarque technique (dimensions, couleurs…)"
+                    className="!min-h-[38px] w-full text-xs"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-2">
-          <div>
-            <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">
-              Emplacement (optionnel, ex: Cœur, Dos, Manche G)
-            </label>
-            <Input
-              value={emplacement}
-              onChange={(e) => setEmplacement(e.target.value)}
-              placeholder="Cœur / Dos / Casquette…"
-              className="!min-h-[38px] w-full text-xs"
+        {/* Étape 3 : Fichiers logo */}
+        <div className="p-4 sm:p-5">
+          <StepHeader num={3} title="Fichiers" hint="Multi-fichiers · illimité" />
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (selectedCmdId) setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              const dropped = Array.from(e.dataTransfer.files ?? []);
+              if (dropped.length) processFiles(dropped);
+            }}
+            className={`flex min-h-[84px] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-4 py-4 text-center transition-colors ${
+              !selectedCmdId
+                ? 'cursor-not-allowed border-gray-200 bg-gray-50 text-gray-400'
+                : dragOver
+                  ? 'border-brand bg-red-50/40 text-ink'
+                  : 'border-gray-300 bg-surface/50 text-ink hover:border-ink hover:bg-surface'
+            }`}
+          >
+            {uploadingState ? (
+              <div className="flex w-full max-w-xs flex-col gap-1.5">
+                <span className="text-xs font-semibold text-ink">
+                  Envoi en cours ({uploadingState.done} / {uploadingState.total})…
+                </span>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
+                  <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${uploadPct}%` }} />
+                </div>
+              </div>
+            ) : (
+              <>
+                <span className="text-sm font-semibold">
+                  {selectedCmdId
+                    ? 'Déposer vos fichiers logo ici ou cliquer pour parcourir'
+                    : 'Sélectionnez d\'abord une commande à l\'étape 1'}
+                </span>
+                <span className="text-[11px] text-gray-500">
+                  AI, PDF, SVG, PNG, JPG, EPS, PSD · jusqu&apos;à 50 Mo / fichier
+                </span>
+              </>
+            )}
+            <input
+              type="file"
+              multiple
+              accept={ACCEPTED_LOGO_FORMATS}
+              disabled={!selectedCmdId || uploadingState !== null}
+              onChange={(e) => {
+                const picked = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                if (picked.length) processFiles(picked);
+              }}
+              className="hidden"
             />
-          </div>
-          <div>
-            <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">
-              Remarque technique (dimensions, couleurs fils/DTF…)
-            </label>
-            <Input
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Ex: Largeur 9 cm, fond transparent…"
-              className="!min-h-[38px] w-full text-xs"
-            />
-          </div>
+          </label>
         </div>
-
-        <label
-          className={`flex min-h-[64px] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-4 py-3 text-center transition-colors ${
-            selectedCmdId
-              ? 'border-purple-500 bg-white hover:bg-purple-50'
-              : 'cursor-not-allowed border-gray-300 bg-gray-100 opacity-70'
-          }`}
-        >
-          <span className="text-sm font-bold text-purple-900">
-            {uploadingState
-              ? `⏳ Envoi en cours (${uploadingState.done} / ${uploadingState.total})…`
-              : '📤 Sélectionner un ou plusieurs fichiers logo (vous pouvez en sélectionner 20+ à la fois)'}
-          </span>
-          <span className="text-[11px] text-gray-500">
-            .AI, .PDF, .SVG, .PNG, .JPG, .JPEG, .EPS, .PSD, .WEBP — jusqu&apos;à 50 Mo / fichier
-          </span>
-          <input
-            type="file"
-            multiple
-            accept={ACCEPTED_LOGO_FORMATS}
-            disabled={!selectedCmdId || uploadingState !== null}
-            onChange={handleFilesUpload}
-            className="hidden"
-          />
-        </label>
       </Card>
 
-      {/* Liste des conceptions envoyées (pour la commande sélectionnée ou toutes les commandes) */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-serif text-base font-bold text-ink">
-          {selectedCmd
-            ? `Conceptions de ${selectedCmd.reference} (${cmdConceptions.length})`
-            : `Toutes les conceptions récentes (${cmdConceptions.length})`}
-        </h2>
-        {selectedCmdId && (
-          <Btn type="button" variant="ghost" onClick={() => setSelectedCmdId('')} className="!min-h-[34px] text-xs">
-            Afficher toutes les commandes
-          </Btn>
-        )}
-      </div>
+      {/* Liste des conceptions envoyées */}
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="font-serif text-base font-bold text-ink">
+              {selectedCmd ? `Conceptions — ${selectedCmd.reference}` : 'Conceptions récentes'}
+            </h2>
+            <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-gray-600">
+              {displayedConceptions.length}
+            </span>
+          </div>
 
-      {loadingCmds || loadingLogos ? (
-        <Spinner />
-      ) : !cmdConceptions.length ? (
-        <Empty text={selectedCmd ? 'Aucune conception logo encore insérée pour cette commande.' : 'Aucune conception logo envoyée.'} />
-      ) : (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {cmdConceptions.map((logo) => {
-            const canPreview = isPreviewableImage(logo);
-            return (
-              <Card key={logo.id} className="flex flex-col justify-between gap-2 p-3 text-xs">
-                <div className="flex items-start gap-2.5">
-                  {canPreview ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {([
+              ['all', 'Toutes'],
+              ['broderie', 'Broderie'],
+              ['impression', 'DTF'],
+            ] as const).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setDestFilter(k)}
+                className={`min-h-[32px] rounded-md border px-2.5 text-xs font-medium transition-colors ${
+                  destFilter === k
+                    ? 'border-ink bg-ink text-white'
+                    : 'border-gray-200 bg-white text-gray-600 hover:border-gray-400'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+            {selectedCmdId && (
+              <button
+                type="button"
+                onClick={() => setSelectedCmdId('')}
+                className="min-h-[32px] rounded-md border border-gray-200 bg-white px-2.5 text-xs font-medium text-gray-600 hover:border-gray-400"
+              >
+                Toutes les commandes
+              </button>
+            )}
+          </div>
+        </div>
+
+        {loadingCmds || loadingLogos ? (
+          <Spinner />
+        ) : !displayedConceptions.length ? (
+          <Empty
+            text={
+              selectedCmd
+                ? 'Aucune conception logo pour cette commande.'
+                : 'Aucune conception logo enregistrée.'
+            }
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {displayedConceptions.map((logo) => {
+              const canPreview = isPreviewableImage(logo);
+              return (
+                <Card
+                  key={logo.id}
+                  className="flex flex-col justify-between gap-3 border border-gray-200 p-3 text-xs transition-colors hover:border-gray-300"
+                >
+                  <div className="flex items-start gap-3">
+                    {canPreview ? (
+                      <button
+                        type="button"
+                        onClick={() => setZoom(logo)}
+                        className="h-12 w-12 shrink-0 overflow-hidden rounded-md border border-gray-200 bg-surface"
+                        title="Aperçu"
+                      >
+                        <img
+                          src={logo.file_url}
+                          alt={logo.file_name}
+                          className="h-full w-full object-contain"
+                          loading="lazy"
+                        />
+                      </button>
+                    ) : (
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-surface font-mono text-[11px] font-bold text-ink">
+                        .{(logo.file_ext || 'FILE').toUpperCase()}
+                      </div>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        {logo.commandes?.reference && (
+                          <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                            {logo.commandes.reference}
+                          </span>
+                        )}
+                        <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-gray-700">
+                          {DESTINATION_LOGO_LABELS[logo.destination]}
+                        </span>
+                      </div>
+                      <div className="mt-1 truncate font-semibold text-ink" title={logo.file_name}>
+                        {logo.titre || logo.file_name}
+                      </div>
+                      <div className="truncate text-[11px] text-gray-400">
+                        {logo.file_name} · {formatDateTime(logo.created_at)}
+                      </div>
+                      {(logo.emplacement || logo.notes) && (
+                        <div className="mt-1 truncate text-[11px] text-gray-600">
+                          {logo.emplacement && <span className="font-semibold text-ink">{logo.emplacement}</span>}
+                          {logo.emplacement && logo.notes ? ' · ' : ''}
+                          {logo.notes}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 border-t border-gray-100 pt-2">
                     <button
                       type="button"
-                      onClick={() => setZoom(logo)}
-                      className="h-14 w-14 shrink-0 overflow-hidden rounded border border-gray-200 bg-surface"
+                      onClick={() => downloadLogoFile(logo.file_url, logo.file_name)}
+                      className="flex min-h-[34px] flex-1 items-center justify-center rounded-md bg-ink px-3 text-[11px] font-semibold text-white transition-colors hover:bg-gray-800"
                     >
-                      <img src={logo.file_url} alt={logo.file_name} className="h-full w-full object-contain" loading="lazy" />
+                      Télécharger logo
                     </button>
-                  ) : (
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded border border-purple-300 bg-purple-100 font-mono text-xs font-extrabold text-purple-900">
-                      .{(logo.file_ext || 'FILE').toUpperCase()}
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1">
-                      {logo.commandes?.reference && (
-                        <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
-                          {logo.commandes.reference}
-                        </span>
-                      )}
-                      <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900">
-                        {DESTINATION_LOGO_LABELS[logo.destination]}
-                      </span>
-                    </div>
-                    <div className="mt-1 truncate font-bold text-ink" title={logo.file_name}>
-                      {logo.titre || logo.file_name}
-                    </div>
-                    <div className="truncate text-[10px] text-gray-500">
-                      {logo.file_name} · {formatDateTime(logo.created_at)}
-                    </div>
-                    {logo.emplacement && (
-                      <div className="text-[10px] font-semibold text-brand">📍 {logo.emplacement}</div>
-                    )}
-                    {logo.notes && (
-                      <div className="text-[10px] text-gray-600">{logo.notes}</div>
-                    )}
+                    <button
+                      type="button"
+                      disabled={deleteLogo.isPending}
+                      onClick={() => {
+                        if (confirm(`Supprimer « ${logo.file_name} » ?`)) {
+                          deleteLogo.mutate(logo.id);
+                        }
+                      }}
+                      className="min-h-[34px] rounded-md border border-gray-200 px-2.5 text-[11px] font-medium text-gray-500 transition-colors hover:border-red-300 hover:text-brand"
+                    >
+                      Supprimer
+                    </button>
                   </div>
-                </div>
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => downloadLogoFile(logo.file_url, logo.file_name)}
-                    className="flex min-h-[34px] flex-1 items-center justify-center rounded bg-purple-700 px-3 text-[11px] font-bold text-white hover:bg-purple-800"
-                  >
-                    ⬇ Télécharger logo
-                  </button>
-                  <button
-                    type="button"
-                    disabled={deleteLogo.isPending}
-                    onClick={() => {
-                      if (confirm(`Supprimer la conception « ${logo.file_name} » ?`)) {
-                        deleteLogo.mutate(logo.id);
-                      }
-                    }}
-                    className="min-h-[34px] rounded border border-red-200 px-2.5 text-[11px] font-semibold text-brand hover:bg-red-50"
-                  >
-                    🗑
-                  </button>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {zoom && (
         <ImageLightbox
