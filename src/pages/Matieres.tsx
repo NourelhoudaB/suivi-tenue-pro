@@ -237,7 +237,7 @@ function MouvementsPanel() {
 export default function Matieres() {
   const { profile } = useAuth();
   const [tab, setTab] = useState<'stock' | 'conso' | 'mouvements'>('stock');
-  const manager = !!profile && ['admin', 'responsable'].includes(profile.role);
+  const manager = !!profile && ['admin', 'responsable', 'ordo', 'magasin'].includes(profile.role);
   return (
     <div className="flex flex-col gap-4">
       <PageTitle>Matières & stock</PageTitle>
@@ -251,7 +251,7 @@ export default function Matieres() {
         ]}
       />
       {tab === 'stock' ? (
-        <Stock canEdit={!!profile && ['admin', 'responsable', 'responsable_stock'].includes(profile.role)} />
+        <Stock canEdit={!!profile && ['admin', 'responsable', 'ordo', 'magasin'].includes(profile.role)} />
       ) : tab === 'conso' ? (
         <Consommations canEdit={manager} />
       ) : (

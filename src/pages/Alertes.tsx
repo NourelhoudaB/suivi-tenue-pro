@@ -26,6 +26,7 @@ const MSG_TARGETS: { v: 'all' | AppRole; label: string }[] = [
   { v: 'commercial', label: 'Commercial' },
   { v: 'graphiste', label: 'Graphiste' },
   { v: 'rd', label: 'R&D (Nouvelle Collection)' },
+  { v: 'magasin', label: 'Magasin' },
   { v: 'responsable_stock', label: 'Responsable Stock' },
   { v: 'modeliste', label: 'Modéliste' },
   { v: 'traceur', label: 'Traceur' },

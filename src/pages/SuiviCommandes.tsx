@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { computeCommandeDetailedProgress, computeCommandeProgress, useCommandeImages, type BranchStatus } from '../lib/planJour';
-import { DESTINATION_LABELS, isRdOrExpress, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
+import { DESTINATION_LABELS, isRdOrExpress, ROLE_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
 import { generateBonCommandePdf } from '../lib/bonCommandePdf';
 import { formatDate, formatDateTime } from '../lib/format';
 import type { StatutLigne, TacheJour, TypeLigne } from '../lib/types';
@@ -48,6 +48,80 @@ interface CommandeSuiviRow {
     rd_express_qte_finition?: number;
     modeles?: { nom: string } | null;
   }[];
+}
+
+const STAGE_ORDER: Record<string, number> = {
+  modeliste: 1,
+  traceur: 2,
+  matelassage: 3,
+  coupe: 4,
+  etiquetage: 5,
+  responsable_picage: 6,
+  responsable_broderie: 7,
+  responsable_impression: 8,
+  chef_chaine_1: 9,
+  chef_chaine_2: 10,
+  responsable_rd_express: 11,
+  responsable_stock: 12,
+};
+
+const STAGE_SHORT_LABELS: Record<string, string> = {
+  modeliste: 'Modéliste',
+  traceur: 'Traceur',
+  matelassage: 'Matelassage',
+  coupe: 'Coupe',
+  etiquetage: 'Étiquetage',
+  responsable_picage: 'Picage',
+  responsable_broderie: 'Broderie',
+  responsable_impression: 'Impression DTF',
+  chef_chaine_1: 'Chaîne 1',
+  chef_chaine_2: 'Chaîne 2',
+  responsable_rd_express: 'R&D / Express',
+  responsable_stock: 'Stock',
+};
+
+interface AggregatedStage {
+  role: string;
+  label: string;
+  total: number;
+  done: number;
+  inProgress: number;
+  blocked: number;
+  status: 'termine' | 'en_cours' | 'bloque' | 'a_faire';
+}
+
+function aggregateStages(tasks: Pick<TacheJour, 'role_cible' | 'statut'>[]): AggregatedStage[] {
+  const byRole = new Map<string, Pick<TacheJour, 'role_cible' | 'statut'>[]>();
+  for (const t of tasks) {
+    const list = byRole.get(t.role_cible) ?? [];
+    list.push(t);
+    byRole.set(t.role_cible, list);
+  }
+  return [...byRole.entries()]
+    .sort(([a], [b]) => (STAGE_ORDER[a] ?? 99) - (STAGE_ORDER[b] ?? 99))
+    .map(([role, list]) => {
+      const total = list.length;
+      const done = list.filter((t) => t.statut === 'termine').length;
+      const inProgress = list.filter((t) => t.statut === 'en_cours').length;
+      const blocked = list.filter((t) => t.statut === 'bloque').length;
+      const status: AggregatedStage['status'] =
+        blocked > 0
+          ? 'bloque'
+          : done === total
+            ? 'termine'
+            : inProgress > 0 || done > 0
+              ? 'en_cours'
+              : 'a_faire';
+      return {
+        role,
+        label: STAGE_SHORT_LABELS[role] ?? ROLE_LABELS[role as keyof typeof ROLE_LABELS] ?? role,
+        total,
+        done,
+        inProgress,
+        blocked,
+        status,
+      };
+    });
 }
 
 const BRANCH_LABELS: Record<BranchStatus, string> = {
@@ -353,67 +427,135 @@ export function CommandesStatusTable({
             const rdFin = rawLines.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
             const rdAllFin = rdTotal > 0 ? rdFin >= rdTotal : Boolean(cmd.rd_express_finition);
             const rdPartFin = !rdAllFin && rdFin > 0;
+            const aggStages = aggregateStages(cmdTasksList);
+            const doneTaskCount = cmdTasksList.filter((t) => t.statut === 'termine').length;
+            const inProgTaskCount = cmdTasksList.filter((t) => t.statut === 'en_cours').length;
+            const progressPct = progress.livree
+              ? 100
+              : cmdTasksList.length > 0
+                ? Math.min(99, Math.round(((doneTaskCount + inProgTaskCount * 0.5) / cmdTasksList.length) * 100))
+                : rawLines.length > 0
+                  ? Math.round((detailed.pretesCount / rawLines.length) * 100)
+                  : 0;
+            const activeStageNames = aggStages.filter((s) => s.status === 'en_cours').map((s) => s.label);
+            const blockedStageNames = aggStages.filter((s) => s.status === 'bloque').map((s) => s.label);
+            const todoStageNames = aggStages.filter((s) => s.status === 'a_faire').map((s) => s.label);
+            const statusTone = progress.livree
+              ? {
+                  border: 'border-emerald-200 border-l-4 border-l-emerald-600',
+                  badge: 'bg-emerald-600 text-white',
+                  bar: 'bg-emerald-600',
+                  surface: 'bg-emerald-50/60 border-emerald-100',
+                  headline: 'Livrée',
+                }
+              : detailed.bloqueesCount > 0 || blockedStageNames.length > 0
+                ? {
+                    border: 'border-red-200 border-l-4 border-l-brand',
+                    badge: 'bg-brand text-white',
+                    bar: 'bg-brand',
+                    surface: 'bg-red-50/60 border-red-100',
+                    headline: blockedStageNames.length ? `Bloquée · ${blockedStageNames.join(', ')}` : 'Bloquée',
+                  }
+                : isTrulyPendingOrdo
+                  ? {
+                      border: 'border-gray-200 border-l-4 border-l-amber-500',
+                      badge: 'bg-amber-500 text-white',
+                      bar: 'bg-amber-400',
+                      surface: 'bg-amber-50/50 border-amber-100',
+                      headline: 'En attente Ordo',
+                    }
+                  : activeStageNames.length > 0
+                    ? {
+                        border: 'border-gray-200 border-l-4 border-l-blue-600',
+                        badge: 'bg-blue-600 text-white',
+                        bar: 'bg-blue-600',
+                        surface: 'bg-blue-50/50 border-blue-100',
+                        headline: `En cours · ${activeStageNames.join(', ')}`,
+                      }
+                    : {
+                        border: 'border-gray-200 border-l-4 border-l-ink',
+                        badge: 'bg-ink text-white',
+                        bar: 'bg-ink',
+                        surface: 'bg-slate-50/80 border-slate-200/70',
+                        headline: todoStageNames.length ? `Planifiée · ${todoStageNames.join(', ')}` : detailed.resume,
+                      };
+            const isOverdue =
+              Boolean(cmd.date_livraison) &&
+              !progress.livree &&
+              new Date(cmd.date_livraison!) < new Date(new Date().toISOString().slice(0, 10));
+            const parsedUrgence = parseOrderNotesSuivi(cmd.notes).urgence;
 
             return (
               <div
                 key={cmd.id}
-                className={`overflow-hidden rounded-lg border bg-white shadow-sm ${
-                  detailed.bloqueesCount > 0
-                    ? 'border-brand/50 border-l-4 border-l-brand'
-                    : progress.livree
-                      ? 'border-gray-200 border-l-4 border-l-green-600'
-                      : 'border-gray-200 border-l-4 border-l-ink'
-                }`}
+                className={`overflow-hidden rounded-xl border bg-white shadow-sm transition-shadow hover:shadow-md ${statusTone.border}`}
               >
-                {/* En-tête sombre lisible (identique à la vue Commercial) */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-ink px-4 py-3 text-white">
+                {/* 1. En-tête épuré : Identité commande + Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-white px-4 py-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-serif text-lg font-bold capitalize leading-tight">
+                      <h3 className="font-serif text-lg font-bold capitalize leading-tight text-ink">
                         {cmd.clients?.nom || 'Client'}
+                      </h3>
+                      <span className="rounded bg-ink px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                        {cmd.reference}
                       </span>
-                      <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${typeBadge.cls}`}>
+                      <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${typeBadge.cls}`}>
                         {typeBadge.label}
                       </span>
                       {cmd.chaine_production && (
-                        <span className="rounded bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white ring-1 ring-white/25">
+                        <span className="rounded border border-gray-200 bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">
                           {DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production}
                         </span>
                       )}
+                      {parsedUrgence && (
+                        <span className="rounded bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-ink">
+                          ⚡ {parsedUrgence}
+                        </span>
+                      )}
                     </div>
-                    <div className="mt-0.5 text-xs text-gray-300">
-                      Référence : <span className="font-semibold text-white">{cmd.reference}</span>
-                      {expPcs > 0 ? <span className="ml-2 text-green-300">({expPcs}/{totalPcs} liv.)</span> : null}
-                    </div>
+
+                    {!compact && (
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-gray-500">
+                        <span>
+                          Commercial : <strong className="font-semibold capitalize text-gray-800">{cmd.commercial_nom?.trim() || '—'}</strong>
+                        </span>
+                        {cmd.clients?.telephone && (
+                          <span>
+                            Tél : <strong className="font-semibold text-gray-800">{cmd.clients.telephone}</strong>
+                          </span>
+                        )}
+                        <span>
+                          Créée le <strong className="font-semibold text-gray-800">{formatDate(cmd.date_commande)}</strong>
+                        </span>
+                        <span>
+                          Livraison :{' '}
+                          <strong
+                            className={`font-bold ${
+                              isOverdue
+                                ? 'text-brand'
+                                : cmd.date_livraison
+                                  ? 'text-amber-800'
+                                  : 'text-gray-400'
+                            }`}
+                          >
+                            {cmd.date_livraison ? formatDate(cmd.date_livraison) : 'Non définie'}
+                            {isOverdue ? ' (En retard)' : ''}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="flex flex-wrap shrink-0 items-center gap-2">
-                    {parseOrderNotesSuivi(cmd.notes).urgence && (
-                      <span className="rounded bg-amber-400 px-2.5 py-1 text-xs font-bold text-ink">
-                        ⚡ {parseOrderNotesSuivi(cmd.notes).urgence}
-                      </span>
-                    )}
-                    <span className="rounded-full bg-brand px-3 py-1 text-xs font-bold text-white">
-                      {totalPcs} pcs
-                    </span>
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                        progress.livree
-                          ? 'border-green-400 bg-green-100 text-green-900'
-                          : detailed.bloqueesCount > 0
-                            ? 'border-red-300 bg-red-50 text-brand'
-                            : isTrulyPendingOrdo
-                              ? 'border-gray-300 bg-gray-100 text-gray-700'
-                              : 'border-blue-300 bg-blue-50 text-blue-900'
-                      }`}
-                    >
-                      {isTrulyPendingOrdo ? '⏳ En attente Ordo' : detailed.resume}
+                  <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+                    <span className="rounded-full bg-surface px-3 py-1 text-xs font-bold text-ink ring-1 ring-gray-200">
+                      {totalPcs} pcs{expPcs > 0 ? ` · ${expPcs} liv.` : ''}
                     </span>
                     {commercialCanEdit && (
                       <button
                         type="button"
                         onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCmd(cmd))}
-                        className="rounded border border-white/40 bg-white px-2.5 py-1 text-xs font-bold text-ink hover:bg-amber-100"
+                        className="min-h-[32px] rounded-md border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
                       >
                         {isEditingThis ? '✕ Fermer' : '✎ Modifier'}
                       </button>
@@ -440,20 +582,131 @@ export function CommandesStatusTable({
                               })),
                             }).then(() => toast(`Bon de commande BC-${cmd.reference}.pdf téléchargé ✔`, 'ok'))
                           }
-                          className="rounded border border-white/30 bg-white px-2.5 py-1 text-xs font-semibold text-ink hover:bg-gray-100"
+                          className="min-h-[32px] rounded-md bg-ink px-2.5 text-xs font-semibold text-white transition-colors hover:bg-gray-800"
                         >
                           Bon de commande
                         </button>
                         <button
                           type="button"
                           onClick={() => setOpenHistoryCmdId(isHistoryOpen ? null : cmd.id)}
-                          className="rounded border border-white/25 bg-white/10 px-2 py-1 text-xs font-semibold text-white hover:bg-white/20"
+                          className="min-h-[32px] rounded-md border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 transition-colors hover:border-gray-400 hover:text-ink"
                         >
-                          📜 Historique
+                          Historique
                         </button>
                       </>
                     )}
                   </div>
+                </div>
+
+                {/* 2. Bandeau ÉTAT ACTUEL & AVANCEMENT (visibilité immédiate) */}
+                <div className={`border-b px-4 py-2.5 ${statusTone.surface}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`rounded-md px-2.5 py-0.5 text-xs font-bold ${statusTone.badge}`}>
+                        {statusTone.headline}
+                      </span>
+                      <span className="text-xs font-medium text-gray-700">
+                        {isTrulyPendingOrdo ? 'En attente de dispatch par le service Ordo' : detailed.resume}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-gray-200/90">
+                        <div
+                          className={`h-full rounded-full transition-all ${statusTone.bar}`}
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                      <span className="font-mono text-[11px] font-bold text-ink">{progressPct}%</span>
+                    </div>
+                  </div>
+
+                  {/* Pipeline d'étapes dédupliqué et ordonné + branches Perso / R&D */}
+                  {(aggStages.length > 0 || rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent' || cmdImgs.length > 0) && (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {aggStages.map((st, idx) => (
+                          <div key={st.role} className="inline-flex items-center gap-1.5">
+                            {idx > 0 && <span className="text-[10px] text-gray-300">›</span>}
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                                st.status === 'termine'
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                  : st.status === 'bloque'
+                                    ? 'border-red-300 bg-red-50 text-brand'
+                                    : st.status === 'en_cours'
+                                      ? 'border-blue-300 bg-blue-50 text-blue-900'
+                                      : 'border-gray-200 bg-white text-gray-600'
+                              }`}
+                            >
+                              <span>
+                                {st.status === 'termine'
+                                  ? '✓'
+                                  : st.status === 'bloque'
+                                    ? '⚠'
+                                    : st.status === 'en_cours'
+                                      ? '●'
+                                      : '○'}
+                              </span>
+                              <span>{st.label}</span>
+                              {st.total > 1 && (
+                                <span className="rounded bg-black/5 px-1 text-[10px] font-bold">
+                                  {st.status === 'en_cours' || st.status === 'termine'
+                                    ? `${st.done}/${st.total}`
+                                    : `×${st.total}`}
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                        ))}
+
+                        {rdExpress && (
+                          <div className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-white px-2 py-0.5 text-[11px]">
+                            <span className="font-semibold text-emerald-950">
+                              Fait : <strong>{rdFait}/{rdTotal}</strong>
+                            </span>
+                            <span className="text-gray-300">·</span>
+                            <span
+                              className={`font-semibold ${
+                                rdAllFin ? 'text-green-700' : rdPartFin ? 'text-blue-800' : 'text-gray-700'
+                              }`}
+                            >
+                              Finition : <strong>{rdFin}/{rdTotal}</strong>
+                            </span>
+                            {canManageRdExpress && (
+                              <Link
+                                to="/etape/rd-express"
+                                className="ml-1 rounded bg-surface px-1.5 py-0.5 text-[10px] font-bold text-brand hover:bg-brand hover:text-white"
+                              >
+                                Gérer →
+                              </Link>
+                            )}
+                          </div>
+                        )}
+
+                        {progress.broderieStatut !== 'absent' && !aggStages.some((s) => s.role === 'responsable_broderie') && (
+                          <span className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${BRANCH_CLASSES[progress.broderieStatut]}`}>
+                            Broderie : {BRANCH_LABELS[progress.broderieStatut]}
+                          </span>
+                        )}
+                        {progress.dtfStatut !== 'absent' && !aggStages.some((s) => s.role === 'responsable_impression') && (
+                          <span className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${BRANCH_CLASSES[progress.dtfStatut]}`}>
+                            DTF : {BRANCH_LABELS[progress.dtfStatut]}
+                          </span>
+                        )}
+                      </div>
+
+                      {cmdImgs.length > 0 && (
+                        <ImageThumbs
+                          images={cmdImgs.map((im) => ({
+                            source: im.source,
+                            url: im.url,
+                            titre: im.titre,
+                            produit_url: im.produit_url,
+                          }))}
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {isCommercial && !commercialCanEdit && (
@@ -570,106 +823,9 @@ export function CommandesStatusTable({
                   </div>
                 )}
 
-                {/* Grille d'informations clés (Commercial, Téléphone, Date commande, Livraison prévue) */}
-                {!compact && (
-                  <div className="grid grid-cols-2 gap-3 border-b border-gray-200 bg-surface px-4 py-2.5 sm:grid-cols-4">
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Commercial</div>
-                      <div className="mt-0.5 text-xs font-bold capitalize text-ink">{cmd.commercial_nom?.trim() || 'Non précisé'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Téléphone</div>
-                      <div className="mt-0.5 text-xs font-semibold text-ink">{cmd.clients?.telephone || '—'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Date commande</div>
-                      <div className="mt-0.5 text-xs font-semibold text-ink">{formatDate(cmd.date_commande)}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Livraison prévue</div>
-                      <div className={`mt-0.5 text-xs font-bold ${cmd.date_livraison ? 'text-amber-800' : 'text-gray-400'}`}>
-                        {cmd.date_livraison ? formatDate(cmd.date_livraison) : 'Non définie'}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Corps : Notes, Mis à jour, Infos Chaîne / Perso / Photos + Liste des articles */}
+                {/* 3. Corps : Articles d'abord (lisibilité immédiate), puis Notes repliables, puis Stock */}
                 <div className="flex flex-col gap-3 px-4 py-3">
-                  <LastUpdateBadge
-                    at={effectiveUpdAt}
-                    by={effectiveUpdBy}
-                    role={effectiveUpdRole}
-                    summary={effectiveUpdSummary}
-                  />
-                  {cmdTasksList.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 rounded border border-blue-100 bg-blue-50/40 px-2.5 py-1.5 text-[11px]">
-                      <span className="font-bold text-blue-950">Étapes :</span>
-                      {cmdTasksList.map((t) => (
-                        <span
-                          key={t.id}
-                          className={`rounded border px-2 py-0.5 font-semibold ${STATUT_JOUR_CLASSES[t.statut]}`}
-                        >
-                          {ROLE_LABELS[t.role_cible]} · {STATUT_JOUR_LABELS[t.statut]}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <HighlightedNotesBlock commandeId={cmd.id} legacyNote={cmd.notes} allowAdd={!compact} />
-                  {/* Bandeau métadonnées compact (Chaîne R&D/Express + Personnalisation + Photos) */}
-                  {(rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent' || cmdImgs.length > 0) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {rdExpress && (
-                          <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/60 px-2.5 py-1 text-[11px]">
-                            <span className="font-semibold text-emerald-950">
-                              Fait : <strong>{rdFait}/{rdTotal}</strong>
-                            </span>
-                            <span className="text-gray-300">·</span>
-                            <span
-                              className={`font-semibold ${
-                                rdAllFin ? 'text-green-700' : rdPartFin ? 'text-blue-800' : 'text-gray-700'
-                              }`}
-                            >
-                              Finition : <strong>{rdFin}/{rdTotal}</strong>
-                            </span>
-                            {canManageRdExpress && (
-                              <Link
-                                to="/etape/rd-express"
-                                className="ml-1 rounded bg-white px-2 py-0.5 text-[11px] font-bold text-brand shadow-sm ring-1 ring-gray-200 hover:bg-brand hover:text-white"
-                              >
-                                Gérer →
-                              </Link>
-                            )}
-                          </div>
-                        )}
-
-                        {progress.broderieStatut !== 'absent' && (
-                          <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${BRANCH_CLASSES[progress.broderieStatut]}`}>
-                            Broderie : {BRANCH_LABELS[progress.broderieStatut]}
-                          </span>
-                        )}
-                        {progress.dtfStatut !== 'absent' && (
-                          <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${BRANCH_CLASSES[progress.dtfStatut]}`}>
-                            DTF : {BRANCH_LABELS[progress.dtfStatut]}
-                          </span>
-                        )}
-                      </div>
-
-                      {cmdImgs.length > 0 && (
-                        <ImageThumbs
-                          images={cmdImgs.map((im) => ({
-                            source: im.source,
-                            url: im.url,
-                            titre: im.titre,
-                            produit_url: im.produit_url,
-                          }))}
-                        />
-                      )}
-                    </div>
-                  )}
-
-                  {/* Liste des articles regroupés par Article -> Couleur -> Tailles (comme chez le Commercial) */}
+                  {/* Liste des articles regroupés par Article -> Couleur -> Tailles */}
                   {rawLines.length > 0 && (() => {
                     const parsedSuivi = parseOrderNotesSuivi(cmd.notes);
                     const matchedIdx = new Set<number>();
@@ -796,11 +952,28 @@ export function CommandesStatusTable({
                       </div>
                     );
                   })()}
+                  {/* Notes & consignes (instructions longues repliées par défaut, notes équipe toujours visibles) */}
+                  <HighlightedNotesBlock
+                    commandeId={cmd.id}
+                    legacyNote={cmd.notes}
+                    allowAdd={!compact}
+                    collapseLegacy={rawLines.length > 0}
+                  />
+
                   {/* Suivi Responsable Stock : Reçu vs Production (barre compacte dépliable) */}
                   {!compact && rawLines.length > 0 && (
                     <StockReceptionsPanel commandeId={cmd.id} lignes={rawLines} />
                   )}
                 </div>
+
+                {/* 4. Pied de carte discret : Dernière activité */}
+                <LastUpdateBadge
+                  at={effectiveUpdAt}
+                  by={effectiveUpdBy}
+                  role={effectiveUpdRole}
+                  summary={effectiveUpdSummary}
+                  minimal
+                />
               </div>
             );
           })}

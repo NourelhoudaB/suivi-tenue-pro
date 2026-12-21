@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ToggleExpedie, type EtatExpedition } from '../components/ToggleExpedie';
-import { generateBonCommandePdf, generateBonLivraisonPdf, resolveTypeMarquageLabel } from '../lib/bonCommandePdf';
+import { generateBonLivraisonPdf, printBonCommandePdf, resolveTypeMarquageLabel } from '../lib/bonCommandePdf';
 import { formatDate } from '../lib/format';
 import { useToast } from '../components/Toast';
 
@@ -63,12 +63,13 @@ export default function AExpedier() {
           taille: r.taille,
           couleur: r.couleur,
           quantite: r.quantite,
+          qte_livree: r.qte_livree,
           type_ligne: r.type_ligne,
         })),
       };
       if (kind === 'commande') {
-        await generateBonCommandePdf(payload);
-        toast(`Bon de commande BC-${ls[0].reference}.pdf téléchargé ✔`, 'ok');
+        await printBonCommandePdf(payload);
+        toast(`Impression du Bon de commande ${ls[0].reference} ouverte ✔`, 'ok');
       } else {
         await generateBonLivraisonPdf(payload);
         toast(`Bon de livraison BL-${ls[0].reference}.pdf téléchargé ✔`, 'ok');

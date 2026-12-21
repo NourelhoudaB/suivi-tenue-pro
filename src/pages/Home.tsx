@@ -359,10 +359,30 @@ export default function Home() {
         </>
       )}
 
+      {r === 'magasin' && (
+        <>
+          <Link
+            to="/matieres"
+            className="flex min-h-[64px] items-center justify-between rounded-xl bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Matières &amp; stock</div>
+              <div className="text-xs text-white/85">Stock matières, consommations par modèle et mouvements</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+
+          <Section title="Gestion Magasin">
+            <RowLink to="/besoin" icon={<IconCalc />} title="Calcul de besoin" sub="Calculer les besoins matière par commande et anticiper les pénuries" />
+            <RowLink to="/alertes" icon={<IconBell />} title="Alertes & Messagerie interne" sub="Ruptures matière et messages avec l'équipe" badge={unreadNotifs} />
+          </Section>
+        </>
+      )}
+
       {r === 'responsable_stock' && (
         <>
-          {/* KPIs en direct pour piloter stock & livraisons */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {/* KPIs en direct pour piloter stock produits finis & livraisons */}
+          <div className="grid grid-cols-3 gap-2">
             <Link to="/suivi-commandes" className="flex flex-col items-center justify-center rounded border border-gray-200 bg-white p-3 text-center transition-colors hover:border-brand">
               <span className="text-2xl font-bold text-ink">{stockKpis.data?.commandesEnCours ?? '—'}</span>
               <span className="mt-0.5 text-xs font-medium text-gray-600">Commandes en cours</span>
@@ -375,10 +395,6 @@ export default function Home() {
               <span className="text-2xl font-bold text-blue-800">{stockKpis.data?.reservationsActives ?? '—'}</span>
               <span className="mt-0.5 text-xs font-medium text-gray-600">Réservations actives</span>
             </Link>
-            <Link to="/matieres" className={`flex flex-col items-center justify-center rounded border p-3 text-center transition-colors hover:border-brand ${(stockKpis.data?.alertesStock ?? 0) > 0 ? 'border-brand bg-red-50' : 'border-gray-200 bg-white'}`}>
-              <span className={`text-2xl font-bold ${(stockKpis.data?.alertesStock ?? 0) > 0 ? 'text-brand' : 'text-green-700'}`}>{stockKpis.data?.alertesStock ?? 0}</span>
-              <span className="mt-0.5 text-xs font-medium text-gray-600">Alertes matières</span>
-            </Link>
           </div>
 
           <Section title="1 · Suivi & Livraison">
@@ -386,15 +402,13 @@ export default function Home() {
             <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier / Livraison" sub="Valider les lignes prêtes et suivre les livraisons en retard" badge={toShip.data} />
           </Section>
 
-          <Section title="2 · Stock, Réservations & Besoins">
+          <Section title="2 · Stock & Réservations">
             <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Réserver et préparer les produits finis existants en stock" badge={stockKpis.data?.reservationsActives} />
-            <RowLink to="/besoin" icon={<IconCalc />} title="Calcul de besoin" sub="Calculer les besoins matière par commande et anticiper les pénuries" />
-            <RowLink to="/matieres" icon={<IconStock />} title="Stock matières" sub="Consulter et mettre à jour les quantités disponibles et seuils d'alerte" badge={stockKpis.data?.alertesStock} />
           </Section>
 
           <Section title="3 · Quotidien & Alertes">
             <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Tâches du jour et réceptions atelier" />
-            <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Ruptures tissu, livraisons à risque et lots prêts" badge={unreadNotifs} />
+            <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Livraisons à risque, ruptures et lots prêts" badge={unreadNotifs} />
           </Section>
         </>
       )}

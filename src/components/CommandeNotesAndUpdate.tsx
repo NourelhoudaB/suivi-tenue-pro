@@ -32,15 +32,38 @@ export function LastUpdateBadge({
   role,
   summary,
   fallbackAt,
+  minimal = false,
 }: {
   at?: string | null;
   by?: string | null;
   role?: string | null;
   summary?: string | null;
   fallbackAt?: string | null;
+  minimal?: boolean;
 }) {
   const ts = at || fallbackAt;
   if (!ts && !summary) return null;
+  if (minimal) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-gray-100 bg-gray-50/70 px-4 py-2 text-[11px] text-gray-500">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span className="font-semibold text-gray-600">Dernière activité :</span>
+          {ts && <span>{formatDateTime(ts)}</span>}
+          {(by || role) && (
+            <span>
+              · <strong className="font-semibold text-gray-700">{by || role}</strong>
+              {by && role ? ` (${role})` : ''}
+            </span>
+          )}
+        </div>
+        {summary && (
+          <span className="max-w-full truncate font-medium text-gray-600" title={summary}>
+            {summary}
+          </span>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-gray-200/80 bg-gray-50/80 px-3 py-1.5 text-[11px] text-gray-600">
       <span className="font-semibold text-ink">Mis à jour :</span>
@@ -66,17 +89,20 @@ export function HighlightedNotesBlock({
   tacheId,
   legacyNote,
   allowAdd = true,
+  collapseLegacy = false,
 }: {
   commandeId?: string | null;
   tacheId?: string | null;
   legacyNote?: string | null;
   allowAdd?: boolean;
+  collapseLegacy?: boolean;
 }) {
   const { profile } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
+  const [legacyOpen, setLegacyOpen] = useState(!collapseLegacy);
 
   const enabled = Boolean(commandeId || tacheId);
   const { data: notes = [] } = useQuery({
@@ -126,27 +152,46 @@ export function HighlightedNotesBlock({
   });
 
   const hasLegacy = Boolean(legacyNote && legacyNote.trim());
+  const legacySegments = hasLegacy
+    ? legacyNote!
+        .split(' | ')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const isLongLegacy = hasLegacy && (legacyNote!.length > 160 || legacySegments.length > 1);
   const hasAny = notes.length > 0 || hasLegacy;
 
   if (!hasAny && !allowAdd) return null;
 
   return (
     <div
-      className={`flex flex-col gap-2 rounded-lg border p-3 ${
+      className={`flex flex-col gap-2 rounded-lg border px-3 py-2.5 ${
         hasAny
-          ? 'border-amber-200 border-l-4 border-l-amber-500 bg-amber-50/55'
-          : 'border-dashed border-gray-300 bg-gray-50/60'
+          ? 'border-amber-200/90 bg-amber-50/40'
+          : 'border-dashed border-gray-200 bg-gray-50/50'
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-950">
-          <span>Notes &amp; Consignes ({notes.length + (hasLegacy ? 1 : 0)})</span>
+        <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-amber-950">
+          <span>Notes &amp; consignes</span>
+          <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+            {notes.length + (hasLegacy ? 1 : 0)}
+          </span>
+          {hasLegacy && (collapseLegacy || isLongLegacy) && (
+            <button
+              type="button"
+              onClick={() => setLegacyOpen((v) => !v)}
+              className="normal-case font-semibold text-amber-800 underline decoration-amber-400 underline-offset-2 hover:text-amber-950"
+            >
+              {legacyOpen ? 'Masquer instructions' : `Voir instructions (${legacySegments.length})`}
+            </button>
+          )}
         </div>
         {allowAdd && (
           <button
             type="button"
             onClick={() => setAdding((v) => !v)}
-            className="min-h-[30px] rounded-md border border-amber-300 bg-white px-2.5 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100"
+            className="min-h-[28px] rounded-md border border-amber-300 bg-white px-2.5 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100"
           >
             {adding ? 'Annuler' : '+ Ajouter une note'}
           </button>
@@ -167,7 +212,7 @@ export function HighlightedNotesBlock({
               type="button"
               disabled={addNote.isPending || !draft.trim()}
               onClick={() => addNote.mutate()}
-              className="min-h-[34px] rounded bg-amber-600 px-3 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-40"
+              className="min-h-[32px] rounded bg-amber-600 px-3 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-40"
             >
               {addNote.isPending ? 'Envoi…' : '✔ Enregistrer la note'}
             </button>
@@ -175,27 +220,52 @@ export function HighlightedNotesBlock({
         </div>
       )}
 
-      {hasLegacy && (
-        <div className="rounded-md border border-amber-300 bg-white/90 px-3 py-2">
-          <div className="text-[11px] font-bold text-amber-900">Note commande / instructions</div>
-          <p className="mt-0.5 text-sm font-medium text-ink">{legacyNote}</p>
+      {hasLegacy && legacyOpen && (
+        <div className="rounded-md border border-amber-200/80 bg-white/95 px-3 py-2 text-xs text-ink">
+          <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+            Instructions de commande
+          </div>
+          {legacySegments.length > 1 ? (
+            <ul className="flex flex-col gap-1.5">
+              {legacySegments.map((seg, idx) => {
+                const m = seg.match(/^([^(]+?)\s*\((.+)\)$/);
+                return (
+                  <li key={idx} className="flex items-start gap-1.5 leading-relaxed">
+                    <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-amber-500" />
+                    <span>
+                      {m ? (
+                        <>
+                          <strong className="font-semibold text-ink">{m[1].trim()}</strong>
+                          <span className="text-gray-600"> — {m[2].trim()}</span>
+                        </>
+                      ) : (
+                        seg
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="leading-relaxed text-gray-800">{legacyNote}</p>
+          )}
         </div>
       )}
 
       {notes.map((n) => (
-        <div key={n.id} className="rounded-md border border-amber-300 bg-white px-3 py-2">
+        <div key={n.id} className="rounded-md border border-amber-200 bg-white px-3 py-2">
           <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
             <span className="font-bold text-amber-950">
-              👤 {n.auteur_nom || 'Utilisateur'}
+              {n.auteur_nom || 'Utilisateur'}
               {n.auteur_role && (
                 <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
                   {n.auteur_role}
                 </span>
               )}
             </span>
-            <span className="font-medium text-gray-500">{formatDateTime(n.created_at)}</span>
+            <span className="font-medium text-gray-400">{formatDateTime(n.created_at)}</span>
           </div>
-          <p className="mt-1 whitespace-pre-wrap text-sm font-semibold text-ink">{n.contenu}</p>
+          <p className="mt-1 whitespace-pre-wrap text-xs font-medium leading-relaxed text-ink">{n.contenu}</p>
         </div>
       ))}
     </div>

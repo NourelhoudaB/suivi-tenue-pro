@@ -6,6 +6,7 @@ export interface BonCommandePdfRow {
   taille: string;
   couleur: string;
   quantite: number;
+  qte_livree?: number | null;
   type_ligne?: string | null;
   marquage?: string | null;
 }
@@ -57,7 +58,7 @@ export function resolveTypeMarquageLabel(
   return typeLabel;
 }
 
-async function renderBonPdf(data: BonCommandePdfData, kind: 'commande' | 'livraison') {
+async function buildBonCommandeDoc(data: BonCommandePdfData) {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageW = 210;
@@ -66,23 +67,21 @@ async function renderBonPdf(data: BonCommandePdfData, kind: 'commande' | 'livrai
   const contentW = pageW - margin * 2;
   const todayFr = new Date().toLocaleDateString('fr-FR');
   const totalPcs = data.rows.reduce((s, r) => s + r.quantite, 0);
-  const titleDoc = kind === 'commande' ? 'BON DE COMMANDE' : 'BON DE LIVRAISON';
-  const filePrefix = kind === 'commande' ? 'BC' : 'BL';
 
-  // En-tête Tenue Pro
+  // En-tête Tenue Pro (Bon de commande)
   doc.setFillColor(224, 32, 39);
   doc.rect(0, 0, pageW, 4, 'F');
   doc.setFillColor(24, 24, 27);
-  doc.rect(4 - 4, 4, pageW, 24, 'F');
+  doc.rect(0, 4, pageW, 24, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
   doc.text('TENUE PRO', margin, 15);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(212, 212, 216);
-  doc.text(titleDoc, margin, 22);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(248, 113, 113);
+  doc.text('BON DE COMMANDE', margin, 22.5);
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
@@ -195,12 +194,7 @@ async function renderBonPdf(data: BonCommandePdfData, kind: 'commande' | 'livrai
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(75, 85, 99);
-  doc.text(
-    kind === 'commande' ? 'Visa Responsable / Commercial' : 'Signature Responsable Stock',
-    margin + boxW / 2,
-    sigY + 6,
-    { align: 'center' },
-  );
+  doc.text('Visa Responsable / Commercial', margin + boxW / 2, sigY + 6, { align: 'center' });
   doc.text('Signature & Cachet Client', margin + boxW + 10 + boxW / 2, sigY + 6, { align: 'center' });
 
   // Pied de page
@@ -209,15 +203,221 @@ async function renderBonPdf(data: BonCommandePdfData, kind: 'commande' | 'livrai
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(148, 163, 184);
-  doc.text(`Tenue Pro - ${titleDoc} généré automatiquement`, margin, pageH - 7.5);
+  doc.text('Tenue Pro - BON DE COMMANDE généré automatiquement', margin, pageH - 7.5);
 
-  doc.save(`${filePrefix}-${cleanPdfText(data.reference)}.pdf`);
+  return doc;
+}
+
+async function buildBonLivraisonDoc(data: BonCommandePdfData) {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = 210;
+  const pageH = 297;
+  const margin = 14;
+  const contentW = pageW - margin * 2;
+  const todayFr = new Date().toLocaleDateString('fr-FR');
+  const totalCmd = data.rows.reduce((s, r) => s + r.quantite, 0);
+  const totalLivre = data.rows.reduce(
+    (s, r) => s + (r.qte_livree != null && r.qte_livree > 0 ? r.qte_livree : r.quantite),
+    0,
+  );
+  const refClean = cleanPdfText(data.reference);
+
+  // En-tête distinct BON DE LIVRAISON (accent vert émeraude)
+  doc.setFillColor(15, 118, 110);
+  doc.rect(0, 0, pageW, 5, 'F');
+  doc.setFillColor(17, 24, 39);
+  doc.rect(0, 5, pageW, 25, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text('BON DE LIVRAISON', margin, 16.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(153, 246, 228);
+  doc.text('TENUE PRO · Expédition & Remise Client', margin, 23.5);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text(`BL-${refClean}`, pageW - margin, 16, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(209, 213, 219);
+  doc.text(`Date de livraison : ${todayFr}`, pageW - margin, 23, { align: 'right' });
+
+  // Bloc infos livraison & destinataire
+  let y = 37;
+  doc.setFillColor(240, 253, 250);
+  doc.setDrawColor(153, 246, 228);
+  doc.roundedRect(margin, y, contentW, 22, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(15, 118, 110);
+  doc.text('DESTINATAIRE / CLIENT', margin + 4, y + 6);
+  doc.text('RÉF. COMMANDE', margin + 80, y + 6);
+  doc.text('DATE DE LIVRAISON', margin + 132, y + 6);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(17, 24, 39);
+  doc.text(cleanPdfText(data.client || '-'), margin + 4, y + 13.5);
+  doc.setFontSize(9.5);
+  doc.text(refClean, margin + 80, y + 13.5);
+  doc.text(todayFr, margin + 132, y + 13.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+  if (data.telephone) doc.text(`Tél : ${cleanPdfText(data.telephone)}`, margin + 4, y + 19);
+  if (data.commercial) doc.text(`Commercial : ${cleanPdfText(data.commercial)}`, margin + 80, y + 19);
+  if (data.dateLivraison) doc.text(`Prévue : ${cleanPdfText(formatDate(data.dateLivraison))}`, margin + 132, y + 19);
+
+  y += 28;
+
+  // Tableau 6 colonnes : Modèle / Article | Type / Marquage | Taille | Couleur | Qté cmd | Qté livrée
+  const drawHeader = () => {
+    doc.setFillColor(15, 118, 110);
+    doc.rect(margin, y, contentW, 8, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(255, 255, 255);
+    doc.text('Modèle / Article', margin + 3, y + 5.3);
+    doc.text('Type / Marquage', margin + 62, y + 5.3);
+    doc.text('Taille', margin + 114, y + 5.3, { align: 'center' });
+    doc.text('Couleur', margin + 135, y + 5.3, { align: 'center' });
+    doc.text('Qté cmd', margin + 158, y + 5.3, { align: 'right' });
+    doc.text('Qté livrée', margin + contentW - 3, y + 5.3, { align: 'right' });
+    y += 8;
+  };
+
+  drawHeader();
+  data.rows.forEach((r, idx) => {
+    if (y > pageH - 64) {
+      doc.addPage();
+      y = 18;
+      drawHeader();
+    }
+    if (idx % 2 === 1) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(margin, y, contentW, 8.5, 'F');
+    }
+    doc.setDrawColor(226, 232, 240);
+    doc.line(margin, y + 8.5, margin + contentW, y + 8.5);
+
+    const artTxt = cleanPdfText(r.article).slice(0, 30);
+    const typeTxt = cleanPdfText(resolveTypeMarquageLabel(r, data.notes)).slice(0, 25);
+    const qteLiv = r.qte_livree != null && r.qte_livree > 0 ? r.qte_livree : r.quantite;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(17, 24, 39);
+    doc.text(artTxt, margin + 3, y + 5.6);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(55, 65, 81);
+    doc.text(typeTxt, margin + 62, y + 5.6);
+
+    doc.setTextColor(17, 24, 39);
+    doc.text(cleanPdfText(r.taille || '-'), margin + 114, y + 5.6, { align: 'center' });
+    doc.text(cleanPdfText(r.couleur || '-').slice(0, 12), margin + 135, y + 5.6, { align: 'center' });
+    doc.text(`${r.quantite}`, margin + 158, y + 5.6, { align: 'right' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 118, 110);
+    doc.text(`${qteLiv} pcs`, margin + contentW - 3, y + 5.6, { align: 'right' });
+    y += 8.5;
+  });
+
+  // Ligne Total livré
+  y += 4;
+  doc.setFillColor(240, 253, 250);
+  doc.setDrawColor(15, 118, 110);
+  doc.roundedRect(margin + contentW - 78, y, 78, 10, 1.5, 1.5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 118, 110);
+  doc.text(
+    `TOTAL LIVRÉ : ${totalLivre} / ${totalCmd} pièce(s)`,
+    margin + contentW - 39,
+    y + 6.6,
+    { align: 'center' },
+  );
+
+  // Encadré de réception + Signatures
+  const recY = Math.max(y + 18, pageH - 64);
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(margin, recY, contentW, 12, 1.5, 1.5, 'FD');
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(51, 65, 85);
+  doc.text(
+    'Marchandise livrée et reçue conforme en quantité et qualité. Date de réception : ____ / ____ / ________',
+    margin + 4,
+    recY + 7.5,
+  );
+
+  const sigY = recY + 16;
+  const boxW = (contentW - 10) / 2;
+  doc.setDrawColor(200, 200, 205);
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(margin, sigY, boxW, 26, 2, 2, 'FD');
+  doc.roundedRect(margin + boxW + 10, sigY, boxW, 26, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(75, 85, 99);
+  doc.text('Signature Responsable Stock / Expéditeur', margin + boxW / 2, sigY + 6, { align: 'center' });
+  doc.text('Signature & Cachet Client (Bon pour réception)', margin + boxW + 10 + boxW / 2, sigY + 6, { align: 'center' });
+
+  // Pied de page
+  doc.setDrawColor(228, 228, 231);
+  doc.line(margin, pageH - 12, pageW - margin, pageH - 12);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(148, 163, 184);
+  doc.text(`Tenue Pro - BON DE LIVRAISON BL-${refClean}`, margin, pageH - 7.5);
+
+  return doc;
 }
 
 export async function generateBonCommandePdf(data: BonCommandePdfData) {
-  return renderBonPdf(data, 'commande');
+  const doc = await buildBonCommandeDoc(data);
+  doc.save(`BC-${cleanPdfText(data.reference)}.pdf`);
+}
+
+export async function printBonCommandePdf(data: BonCommandePdfData) {
+  const doc = await buildBonCommandeDoc(data);
+  doc.autoPrint();
+  const blobUrl = URL.createObjectURL(doc.output('blob'));
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.src = blobUrl;
+  document.body.appendChild(iframe);
+  iframe.onload = () => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } catch {
+      window.open(blobUrl, '_blank');
+    }
+    setTimeout(() => {
+      iframe.remove();
+      URL.revokeObjectURL(blobUrl);
+    }, 60_000);
+  };
 }
 
 export async function generateBonLivraisonPdf(data: BonCommandePdfData) {
-  return renderBonPdf(data, 'livraison');
+  const doc = await buildBonLivraisonDoc(data);
+  doc.save(`BL-${cleanPdfText(data.reference)}.pdf`);
 }

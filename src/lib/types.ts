@@ -1,6 +1,6 @@
 export type AppRole =
   | 'admin' | 'responsable' | 'ordo' | 'commercial' | 'graphiste' | 'rd' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
-  | 'etiquetage' | 'semi_fini'
+  | 'etiquetage' | 'semi_fini' | 'magasin'
   | 'responsable_stock' | 'responsable_impression' | 'responsable_picage' | 'responsable_broderie'
   | 'responsable_rd_express' | 'chef_chaine_1' | 'chef_chaine_2';
 export type Etape = 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini';

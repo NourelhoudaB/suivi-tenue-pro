@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
@@ -15,6 +15,25 @@ const ACCEPTED_LOGO_FORMATS =
   '.ai,.AI,.pdf,.PDF,.svg,.SVG,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.webp,.WEBP,.eps,.EPS,.psd,.PSD,image/*,application/pdf';
 
 const EMPLACEMENTS_RAPIDES = ['Cœur', 'Dos', 'Manche G', 'Manche D', 'Casquette'];
+
+interface PendingLogoFile {
+  id: string;
+  file: File;
+  previewUrl: string | null;
+  ext: string;
+}
+
+function isLocalPreviewable(file: File): boolean {
+  if (file.type.startsWith('image/')) return true;
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext);
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} o`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
+}
 
 function detectDefaultDestination(notes?: string | null): DestinationLogo {
   const n = notes ?? '';
@@ -52,9 +71,20 @@ export default function Graphiste() {
   const [notes, setNotes] = useState('');
   const [showOptions, setShowOptions] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<PendingLogoFile[]>([]);
+  const pendingRef = useRef<PendingLogoFile[]>([]);
+  pendingRef.current = pendingFiles;
   const [destFilter, setDestFilter] = useState<'all' | DestinationLogo>('all');
   const [uploadingState, setUploadingState] = useState<{ done: number; total: number } | null>(null);
   const [zoom, setZoom] = useState<ConceptionLogo | null>(null);
+
+  useEffect(() => {
+    return () => {
+      for (const item of pendingRef.current) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      }
+    };
+  }, []);
 
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'graphiste_list'],
@@ -116,13 +146,45 @@ export default function Graphiste() {
     if (cmd) setDestination(detectDefaultDestination(cmd.notes));
   }
 
-  async function processFiles(files: File[]) {
+  function addPendingFiles(files: File[]) {
     if (!files.length) return;
+    const added: PendingLogoFile[] = files.map((file) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      file,
+      previewUrl: isLocalPreviewable(file) ? URL.createObjectURL(file) : null,
+      ext: (file.name.includes('.') ? file.name.split('.').pop() ?? '' : '').toUpperCase() || 'FILE',
+    }));
+    setPendingFiles((prev) => [...prev, ...added]);
+  }
+
+  function removePendingFile(id: string) {
+    setPendingFiles((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== id);
+    });
+  }
+
+  function clearPendingFiles() {
+    setPendingFiles((prev) => {
+      for (const item of prev) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      }
+      return [];
+    });
+  }
+
+  async function handleSendPending() {
+    if (!pendingFiles.length) {
+      toast('Insérez d\'abord au moins une image de conception.', 'err');
+      return;
+    }
     if (!selectedCmdId) {
-      toast('Sélectionnez d\'abord une commande.', 'err');
+      toast('Sélectionnez d\'abord une commande à l\'étape 1.', 'err');
       return;
     }
 
+    const files = pendingFiles.map((p) => p.file);
     setUploadingState({ done: 0, total: files.length });
     const uploadedRows: Array<{
       commande_id: string;
@@ -161,18 +223,20 @@ export default function Graphiste() {
       const { error: insErr } = await supabase.from('conceptions_logo').insert(uploadedRows);
       if (insErr) throw insErr;
 
-      await supabase.rpc('notifier_conceptions_logo', {
+      const { error: notifErr } = await supabase.rpc('notifier_conceptions_logo', {
         p_commande_id: selectedCmdId,
         p_destination: destination,
         p_count: uploadedRows.length,
       });
+      if (notifErr) console.warn('notifier_conceptions_logo:', notifErr.message);
 
       qc.invalidateQueries({ queryKey: ['conceptions_logo'] });
       qc.invalidateQueries({ queryKey: ['notifications'] });
       toast(
-        `${uploadedRows.length} fichier(s) envoyé(s) vers ${DESTINATION_LOGO_LABELS[destination]}`,
+        `${uploadedRows.length} conception(s) envoyée(s) vers ${DESTINATION_LOGO_LABELS[destination]}`,
         'ok',
       );
+      clearPendingFiles();
       setEmplacement('');
       setNotes('');
     } catch (err) {
@@ -350,23 +414,24 @@ export default function Graphiste() {
           </div>
         </div>
 
-        {/* Étape 3 : Fichiers logo */}
+        {/* Étape 3 : Fichiers logo & envoi */}
         <div className="p-4 sm:p-5">
-          <StepHeader num={3} title="Fichiers" hint="Multi-fichiers · illimité" />
+          <StepHeader num={3} title="Images de conception & Envoi" hint="Multi-fichiers · illimité" />
           <label
             onDragOver={(e) => {
               e.preventDefault();
-              if (selectedCmdId) setDragOver(true);
+              if (uploadingState === null) setDragOver(true);
             }}
             onDragLeave={() => setDragOver(false)}
             onDrop={(e) => {
               e.preventDefault();
               setDragOver(false);
+              if (uploadingState !== null) return;
               const dropped = Array.from(e.dataTransfer.files ?? []);
-              if (dropped.length) processFiles(dropped);
+              if (dropped.length) addPendingFiles(dropped);
             }}
             className={`flex min-h-[84px] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-4 py-4 text-center transition-colors ${
-              !selectedCmdId
+              uploadingState !== null
                 ? 'cursor-not-allowed border-gray-200 bg-gray-50 text-gray-400'
                 : dragOver
                   ? 'border-brand bg-red-50/40 text-ink'
@@ -385,9 +450,9 @@ export default function Graphiste() {
             ) : (
               <>
                 <span className="text-sm font-semibold">
-                  {selectedCmdId
-                    ? 'Déposer vos fichiers logo ici ou cliquer pour parcourir'
-                    : 'Sélectionnez d\'abord une commande à l\'étape 1'}
+                  {pendingFiles.length > 0
+                    ? 'Ajouter d\'autres images de conception (glisser-déposer ou cliquer)'
+                    : 'Insérer vos images de conception ici ou cliquer pour parcourir'}
                 </span>
                 <span className="text-[11px] text-gray-500">
                   AI, PDF, SVG, PNG, JPG, EPS, PSD · jusqu&apos;à 50 Mo / fichier
@@ -398,15 +463,97 @@ export default function Graphiste() {
               type="file"
               multiple
               accept={ACCEPTED_LOGO_FORMATS}
-              disabled={!selectedCmdId || uploadingState !== null}
+              disabled={uploadingState !== null}
               onChange={(e) => {
                 const picked = Array.from(e.target.files ?? []);
                 e.target.value = '';
-                if (picked.length) processFiles(picked);
+                if (picked.length) addPendingFiles(picked);
               }}
               className="hidden"
             />
           </label>
+
+          {/* Aperçu des images insérées prêtes à être envoyées */}
+          {pendingFiles.length > 0 && (
+            <div className="mt-3 flex flex-col gap-2.5 rounded-lg border border-gray-200 bg-surface/60 p-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-ink">
+                  {pendingFiles.length} fichier{pendingFiles.length > 1 ? 's' : ''} prêt{pendingFiles.length > 1 ? 's' : ''} à envoyer
+                </span>
+                <button
+                  type="button"
+                  disabled={uploadingState !== null}
+                  onClick={clearPendingFiles}
+                  className="text-[11px] font-medium text-gray-500 hover:text-brand disabled:opacity-50"
+                >
+                  Tout retirer
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {pendingFiles.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-2.5 rounded-md border border-gray-200 bg-white p-2 text-xs"
+                  >
+                    {item.previewUrl ? (
+                      <img
+                        src={item.previewUrl}
+                        alt={item.file.name}
+                        className="h-11 w-11 shrink-0 rounded border border-gray-200 bg-surface object-contain"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded border border-gray-200 bg-surface font-mono text-[10px] font-bold text-ink">
+                        .{item.ext}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-semibold text-ink" title={item.file.name}>
+                        {item.file.name}
+                      </div>
+                      <div className="text-[10px] text-gray-400">
+                        {item.ext} · {formatFileSize(item.file.size)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={uploadingState !== null}
+                      onClick={() => removePendingFile(item.id)}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gray-200 text-xs font-bold text-gray-500 transition-colors hover:border-red-300 hover:text-brand disabled:opacity-50"
+                      title="Retirer ce fichier"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-col gap-1.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
+                <div className="text-[11px] text-gray-600">
+                  {!selectedCmdId ? (
+                    <span className="font-semibold text-brand">
+                      Sélectionnez une commande à l&apos;étape 1 pour activer l&apos;envoi.
+                    </span>
+                  ) : (
+                    <span>
+                      Destinataire : <strong className="text-ink">{DESTINATION_LOGO_LABELS[destination]}</strong>
+                      {selectedCmd ? ` · ${selectedCmd.reference}` : ''}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={!selectedCmdId || uploadingState !== null}
+                  onClick={handleSendPending}
+                  className="flex min-h-[40px] items-center justify-center gap-2 rounded-md bg-brand px-5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {uploadingState
+                    ? `Envoi en cours (${uploadingState.done}/${uploadingState.total})…`
+                    : `Envoyer (${pendingFiles.length}) vers ${DESTINATION_LOGO_LABELS[destination]}`}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </Card>
 

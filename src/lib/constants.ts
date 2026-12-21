@@ -16,6 +16,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   coupe: 'Coupe',
   etiquetage: 'Étiquetage',
   semi_fini: 'Semi-fini',
+  magasin: 'Magasin',
   responsable_stock: 'Responsable Stock',
   responsable_impression: 'Responsable Impression',
   responsable_picage: 'Responsable Picage',

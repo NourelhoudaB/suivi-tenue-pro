@@ -205,8 +205,8 @@ export default function Besoin() {
   const { profile, hasAnyRole } = useAuth();
   const isStockOnly = profile?.role === 'responsable_stock';
   const [tab, setTab] = useState<'calcul' | 'sorties'>('calcul');
-  const manager = !!profile && hasAnyRole(['admin', 'responsable', 'responsable_stock', 'traceur']);
-  const canSeeSortiesTissu = !isStockOnly && !!profile && hasAnyRole(['admin', 'responsable', 'ordo', 'traceur']);
+  const manager = !!profile && hasAnyRole(['admin', 'responsable', 'ordo', 'magasin', 'traceur']);
+  const canSeeSortiesTissu = !isStockOnly && !!profile && hasAnyRole(['admin', 'responsable', 'ordo', 'magasin', 'traceur']);
   const canValidateSortie = !isStockOnly && !!profile && hasAnyRole(['admin', 'responsable', 'ordo']);
 
   const commandes = useQuery({
