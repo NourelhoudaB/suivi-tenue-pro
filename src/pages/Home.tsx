@@ -27,11 +27,11 @@ function RowLink({ to, icon, title, sub, badge }: {
   return (
     <Link
       to={to}
-      className="flex min-h-[60px] items-center gap-3 rounded border border-gray-200 bg-white px-4 py-3 transition-colors hover:border-brand active:bg-surface"
+      className="flex min-h-[62px] items-center gap-3.5 rounded-xl border border-gray-200/90 bg-white px-4 py-3 shadow-[0_1px_2px_rgba(17,17,17,0.03)] transition-all hover:border-gray-300 hover:shadow-sm active:bg-surface"
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-surface text-ink">{icon}</span>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface text-ink">{icon}</span>
       <div className="min-w-0 flex-1">
-        <div className="font-semibold text-ink">{title}</div>
+        <div className="text-sm font-semibold text-ink">{title}</div>
         <div className="truncate text-xs text-gray-500">{sub}</div>
       </div>
       {!!badge && (
@@ -202,12 +202,6 @@ export default function Home() {
           </Link>
 
           <Section title="Vision & Pilotage (lecture seule)">
-            <RowLink
-              to="/sortie-chaine"
-              icon={<IconTruck />}
-              title="Sortie vers chaîne"
-              sub="Envoyer semi-fini vers Chaîne 1/2/Sous-traitant (stock auto)"
-            />
             <RowLink
               to="/bilan"
               icon={<IconReport />}

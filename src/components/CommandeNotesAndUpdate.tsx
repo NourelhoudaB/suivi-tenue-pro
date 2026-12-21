@@ -42,17 +42,17 @@ export function LastUpdateBadge({
   const ts = at || fallbackAt;
   if (!ts && !summary) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-700">
-      <span className="font-bold text-slate-900">🕒 Mis à jour :</span>
-      {ts && <span className="font-semibold text-slate-800">{formatDateTime(ts)}</span>}
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-gray-200/80 bg-gray-50/80 px-3 py-1.5 text-[11px] text-gray-600">
+      <span className="font-semibold text-ink">Mis à jour :</span>
+      {ts && <span className="font-medium text-gray-800">{formatDateTime(ts)}</span>}
       {(by || role) && (
-        <span className="text-slate-600">
-          par <strong className="text-slate-900">{by || role}</strong>
+        <span>
+          par <strong className="text-ink">{by || role}</strong>
           {by && role ? ` (${role})` : ''}
         </span>
       )}
       {summary && (
-        <span className="rounded bg-white px-1.5 py-0.5 font-medium text-ink ring-1 ring-slate-200">
+        <span className="rounded-md bg-white px-2 py-0.5 font-medium text-ink ring-1 ring-gray-200/90">
           {summary}
         </span>
       )}
@@ -132,22 +132,21 @@ export function HighlightedNotesBlock({
 
   return (
     <div
-      className={`flex flex-col gap-2 rounded-lg border-2 p-3 ${
+      className={`flex flex-col gap-2 rounded-lg border p-3 ${
         hasAny
-          ? 'border-amber-400 bg-amber-50/95 shadow-sm'
-          : 'border-dashed border-amber-300/70 bg-amber-50/40'
+          ? 'border-amber-200 border-l-4 border-l-amber-500 bg-amber-50/55'
+          : 'border-dashed border-gray-300 bg-gray-50/60'
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-sm font-bold text-amber-950">
-          <span className="text-base" aria-hidden="true">📌</span>
+        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-950">
           <span>Notes &amp; Consignes ({notes.length + (hasLegacy ? 1 : 0)})</span>
         </div>
         {allowAdd && (
           <button
             type="button"
             onClick={() => setAdding((v) => !v)}
-            className="min-h-[30px] rounded border border-amber-500 bg-white px-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+            className="min-h-[30px] rounded-md border border-amber-300 bg-white px-2.5 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100"
           >
             {adding ? 'Annuler' : '+ Ajouter une note'}
           </button>

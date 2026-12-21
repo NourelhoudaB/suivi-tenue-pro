@@ -44,18 +44,18 @@ export function DateOrPeriodPicker({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <div className="flex overflow-hidden rounded border border-gray-300 bg-white text-[11px] font-semibold">
+      <div className="inline-flex rounded-lg border border-gray-200 bg-gray-100/80 p-0.5 text-[11px] font-semibold">
         <button
           type="button"
           onClick={() => onModeChange('jour')}
-          className={`min-h-[36px] px-2.5 transition-colors ${mode === 'jour' ? 'bg-brand text-white' : 'text-ink hover:bg-surface'}`}
+          className={`min-h-[32px] rounded-md px-2.5 transition-all ${mode === 'jour' ? 'bg-white text-ink shadow-sm' : 'text-gray-500 hover:text-ink'}`}
         >
           Jour
         </button>
         <button
           type="button"
           onClick={() => onModeChange('periode')}
-          className={`min-h-[36px] px-2.5 transition-colors ${mode === 'periode' ? 'bg-brand text-white' : 'text-ink hover:bg-surface'}`}
+          className={`min-h-[32px] rounded-md px-2.5 transition-all ${mode === 'periode' ? 'bg-white text-ink shadow-sm' : 'text-gray-500 hover:text-ink'}`}
         >
           Période
         </button>
@@ -69,8 +69,8 @@ export function DateOrPeriodPicker({
           aria-label="Date"
         />
       ) : (
-        <div className="flex flex-wrap items-center gap-1 text-xs">
-          <span className="font-semibold text-gray-500">Du</span>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="font-medium text-gray-500">Du</span>
           <Input
             type="date"
             value={dateFrom}
@@ -78,7 +78,7 @@ export function DateOrPeriodPicker({
             className="!min-h-[36px] text-xs font-semibold"
             aria-label="Date début"
           />
-          <span className="font-semibold text-gray-500">au</span>
+          <span className="font-medium text-gray-500">au</span>
           <Input
             type="date"
             value={dateTo}
