@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { hasBroderie, hasDTF, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
-import { todayDateStr, useCommandeImages } from '../lib/planJour';
+import { DESTINATION_LABELS, hasBroderie, hasDTF, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
+import { computeCommandeDetailedProgress, computeCommandeProgress, todayDateStr, useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime } from '../lib/format';
-import type { ProduitFiniStock, ReservationStock, StatutLigne, TypeLigne } from '../lib/types';
+import type { ProduitFiniStock, ReservationStock, StatutLigne, TacheJour, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
 import { LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
@@ -268,13 +268,18 @@ export default function NouvelleCommande() {
     queryKey: ['commandes', 'tasks_lock_check', orderIds.join(',')],
     enabled: orderIds.length > 0 && tab === 'liste',
     queryFn: async () => {
+      type MiniTask = Pick<
+        TacheJour,
+        'id' | 'commande_id' | 'role_cible' | 'assigne_a' | 'statut' | 'started_at' | 'modele' | 'tache_details' | 'last_update_at' | 'last_update_by' | 'last_update_role' | 'last_update_summary' | 'updated_at'
+      >;
       const { data, error } = await supabase
         .from('taches_jour')
-        .select('id, commande_id, assigne_a, statut, started_at')
-        .in('commande_id', orderIds);
-      if (error) return {} as Record<string, { assigne_a: string | null; statut: string; started_at: string | null }[]>;
-      const map: Record<string, { assigne_a: string | null; statut: string; started_at: string | null }[]> = {};
-      for (const t of (data ?? []) as { commande_id: string | null; assigne_a: string | null; statut: string; started_at: string | null }[]) {
+        .select('id, commande_id, role_cible, assigne_a, statut, started_at, modele, last_update_at, last_update_by, last_update_role, last_update_summary, updated_at, tache_details(extras)')
+        .in('commande_id', orderIds)
+        .order('created_at', { ascending: true });
+      if (error) return {} as Record<string, MiniTask[]>;
+      const map: Record<string, MiniTask[]> = {};
+      for (const t of (data ?? []) as unknown as MiniTask[]) {
         if (!t.commande_id) continue;
         (map[t.commande_id] ??= []).push(t);
       }
@@ -1144,10 +1149,23 @@ export default function NouvelleCommande() {
                 const parsedNotes = parseOrderNotes(c.notes);
                 const editStatus = getCommercialEditStatus(c);
                 const cmdTasks = tasksByCmd[c.id] ?? [];
+                const progress = computeCommandeProgress(cmdTasks, linesList);
+                const detailed = computeCommandeDetailedProgress(cmdTasks, linesList, c.chaine_production);
                 const isPendingDispatch =
                   !c.chaine_production &&
                   c.statut === 'a_faire' &&
-                  !cmdTasks.some((t) => t.assigne_a != null || t.statut !== 'a_faire' || t.started_at != null);
+                  cmdTasks.length === 0;
+                const latestTaskUpdate = [...cmdTasks]
+                  .filter((t) => t.last_update_at || t.updated_at)
+                  .sort((a, b) => (b.last_update_at || b.updated_at).localeCompare(a.last_update_at || a.updated_at))[0];
+                const useTaskUpd = Boolean(
+                  latestTaskUpdate &&
+                  (!c.last_update_at || (latestTaskUpdate.last_update_at || latestTaskUpdate.updated_at) > c.last_update_at),
+                );
+                const effectiveUpdAt = useTaskUpd ? (latestTaskUpdate!.last_update_at || latestTaskUpdate!.updated_at) : c.last_update_at;
+                const effectiveUpdBy = useTaskUpd ? latestTaskUpdate!.last_update_by : c.last_update_by;
+                const effectiveUpdRole = useTaskUpd ? latestTaskUpdate!.last_update_role : c.last_update_role;
+                const effectiveUpdSummary = useTaskUpd ? latestTaskUpdate!.last_update_summary : c.last_update_summary;
                 const isEditingThis = editingCmdId === c.id;
                 const isHistoryOpen = openHistoryCmdId === c.id;
                 const cmdRes = reservationsByCmd[c.id] ?? [];
@@ -1185,6 +1203,11 @@ export default function NouvelleCommande() {
                           <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${cmdTypeCls}`}>
                             {cmdTypeLabel}
                           </span>
+                          {c.chaine_production && (
+                            <span className="rounded bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white ring-1 ring-white/25">
+                              {DESTINATION_LABELS[c.chaine_production] ?? c.chaine_production}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-0.5 text-xs text-gray-300">
                           Référence : <span className="font-semibold text-white">{c.reference}</span>
@@ -1198,6 +1221,19 @@ export default function NouvelleCommande() {
                         )}
                         <span className="rounded-full bg-brand px-3.5 py-1 text-sm font-bold text-white">
                           {total} pcs
+                        </span>
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                            progress.livree
+                              ? 'border-green-400 bg-green-100 text-green-900'
+                              : detailed.bloqueesCount > 0
+                                ? 'border-red-300 bg-red-50 text-brand'
+                                : isPendingDispatch
+                                  ? 'border-gray-300 bg-gray-100 text-gray-700'
+                                  : 'border-blue-300 bg-blue-50 text-blue-900'
+                          }`}
+                        >
+                          {isPendingDispatch ? '⏳ En attente Ordo' : `📍 ${detailed.resume}`}
                         </span>
                         {isCommercial && editStatus.editable && (
                           <button
@@ -1386,11 +1422,38 @@ export default function NouvelleCommande() {
 
                     <div className="flex flex-col gap-3 p-4">
                       <LastUpdateBadge
-                        at={c.last_update_at}
-                        by={c.last_update_by}
-                        role={c.last_update_role}
-                        summary={c.last_update_summary}
+                        at={effectiveUpdAt}
+                        by={effectiveUpdBy}
+                        role={effectiveUpdRole}
+                        summary={effectiveUpdSummary}
+                        fallbackAt={c.created_at}
                       />
+
+                      {/* État actuel de la commande & étapes atelier en direct */}
+                      <div className="flex flex-col gap-1.5 rounded-md border border-blue-200 bg-blue-50/40 px-3 py-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="font-bold text-blue-950">
+                            📍 État actuel : {isPendingDispatch ? 'En attente Ordo' : detailed.resume}
+                          </span>
+                          {c.chaine_production && (
+                            <span className="rounded bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-900">
+                              🏭 {DESTINATION_LABELS[c.chaine_production] ?? c.chaine_production}
+                            </span>
+                          )}
+                        </div>
+                        {cmdTasks.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {cmdTasks.map((t) => (
+                              <span
+                                key={t.id}
+                                className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${STATUT_JOUR_CLASSES[t.statut]}`}
+                              >
+                                {ROLE_LABELS[t.role_cible]} : {STATUT_JOUR_LABELS[t.statut]}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                       {/* Synthèse Réservation / Rupture visible par le Commercial */}
                       <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-gray-200 bg-surface/60 px-3 py-2 text-xs">
                         <span className="font-bold text-gray-600">📦 État Stock / Réservation :</span>

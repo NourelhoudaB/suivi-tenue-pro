@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -11,7 +12,8 @@ import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner, StatusBadge }
 import { BundlePicker } from '../components/BundlePicker';
 import { useToast } from '../components/Toast';
 
-const ETATS_SF = ['coupé', 'pret a couture', 'en cours', 'sorti', ''] as const;
+const ETATS_SF = ['coupé', 'en cours', 'pret a couture', ''] as const;
+const TAILLES_RAPIDES_SF = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'];
 
 function etatLabel(e: string) {
   if (!e) return 'Non précisé';
@@ -28,8 +30,6 @@ function etatClass(e: string) {
       return 'bg-blue-50 text-blue-800 border-blue-300';
     case 'en cours':
       return 'bg-orange-100 text-orange-800 border-orange-400';
-    case 'sorti':
-      return 'bg-gray-200 text-gray-700 border-gray-300';
     default:
       return 'bg-amber-50 text-amber-800 border-amber-300';
   }
@@ -403,13 +403,12 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
-  // Formulaire ajout article stock semi-fini
+  // Formulaire ajout article stock semi-fini (supporte plusieurs tailles + quantités différentes pour le même article)
   const [dateEntree, setDateEntree] = useState(() => todayDateStr());
   const [article, setArticle] = useState('');
   const [couleur, setCouleur] = useState('');
-  const [taille, setTaille] = useState('');
+  const [tailleRows, setTailleRows] = useState<{ taille: string; quantite: string }[]>([{ taille: '', quantite: '' }]);
   const [emplacement, setEmplacement] = useState('');
-  const [qteInit, setQteInit] = useState('');
   const [etat, setEtat] = useState('coupé');
   const [remarque, setRemarque] = useState('');
 
@@ -481,42 +480,52 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
   const addArticle = useMutation({
     mutationFn: async () => {
       if (!article.trim()) throw new Error('Indiquez le nom de l\'article');
-      const qte = qteInit !== '' ? Math.max(0, parseInt(qteInit, 10) || 0) : null;
       const dt = dateEntree || todayDateStr();
-      const { data: ins, error } = await supabase.from('semi_fini_stock').insert({
-        date_entree: dt,
-        article: article.trim(),
-        couleur: couleur.trim(),
-        taille: taille.trim(),
-        emplacement: emplacement.trim(),
-        qte_coupe_initial: qte,
-        etat,
-        remarque: remarque.trim(),
-        sorties: [],
-      }).select('id').single();
-      if (error) throw new Error(error.message);
-      if (qte && qte > 0) {
-        await supabase.from('semi_fini_mouvements').insert({
-          date_mouvement: dt,
-          semi_fini_id: ins?.id ?? null,
-          type_mouvement: 'ajout',
+      const validRows = tailleRows.filter((r) => r.taille.trim() !== '' || r.quantite.trim() !== '');
+      const rowsToInsert = validRows.length > 0 ? validRows : [{ taille: '', quantite: '' }];
+
+      for (const r of rowsToInsert) {
+        const qte = r.quantite.trim() !== '' ? Math.max(0, parseInt(r.quantite, 10) || 0) : null;
+        const { data: ins, error } = await supabase.from('semi_fini_stock').insert({
+          date_entree: dt,
           article: article.trim(),
           couleur: couleur.trim(),
-          taille: taille.trim(),
-          quantite: qte,
-          note: remarque.trim() || 'Ajout manuel stock semi-fini',
-        });
+          taille: r.taille.trim(),
+          emplacement: emplacement.trim(),
+          qte_coupe_initial: qte,
+          etat,
+          remarque: remarque.trim(),
+          sorties: [],
+        }).select('id').single();
+        if (error) throw new Error(error.message);
+        if (qte && qte > 0) {
+          await supabase.from('semi_fini_mouvements').insert({
+            date_mouvement: dt,
+            semi_fini_id: ins?.id ?? null,
+            type_mouvement: 'ajout',
+            article: article.trim(),
+            couleur: couleur.trim(),
+            taille: r.taille.trim(),
+            quantite: qte,
+            note: remarque.trim() || 'Ajout manuel stock semi-fini',
+          });
+        }
       }
+      return rowsToInsert.length;
     },
-    onSuccess: () => {
+    onSuccess: (count) => {
       qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
       qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
-      toast('Article ajouté au stock Semi-fini ✔', 'ok');
+      toast(
+        count > 1
+          ? `${count} tailles ajoutées au stock Semi-fini ✔`
+          : 'Article ajouté au stock Semi-fini ✔',
+        'ok',
+      );
       setArticle('');
       setCouleur('');
-      setTaille('');
+      setTailleRows([{ taille: '', quantite: '' }]);
       setEmplacement('');
-      setQteInit('');
       setRemarque('');
       setShowAdd(false);
     },
@@ -557,9 +566,17 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
         <PageTitle
           right={
             tab === 'stock' ? (
-              <Btn onClick={() => setShowAdd((v) => !v)} className="!min-h-[42px] text-xs">
-                {showAdd ? 'Fermer' : '+ Article'}
-              </Btn>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Link
+                  to="/sortie-chaine"
+                  className="flex min-h-[42px] items-center rounded bg-green-600 px-3 text-xs font-bold text-white hover:bg-green-700"
+                >
+                  🚚 Sortie vers chaîne
+                </Link>
+                <Btn onClick={() => setShowAdd((v) => !v)} className="!min-h-[42px] text-xs">
+                  {showAdd ? 'Fermer' : '+ Article'}
+                </Btn>
+              </div>
             ) : undefined
           }
         >
@@ -567,7 +584,13 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
         </PageTitle>
       ) : (
         tab === 'stock' && (
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-1.5">
+            <Link
+              to="/sortie-chaine"
+              className="flex min-h-[40px] items-center rounded bg-green-600 px-3 text-xs font-bold text-white hover:bg-green-700"
+            >
+              🚚 Sortie vers chaîne
+            </Link>
             <Btn onClick={() => setShowAdd((v) => !v)} className="!min-h-[40px] text-xs">
               {showAdd ? 'Fermer' : '+ Article stock semi-fini'}
             </Btn>
@@ -623,19 +646,90 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
                     className="sm:col-span-2"
                   />
                   <Input placeholder="Couleur (ex: ABS Noir)" value={couleur} onChange={(e) => setCouleur(e.target.value)} />
-                  <Input placeholder="Taille (ex: M, XL, 2XL)" value={taille} onChange={(e) => setTaille(e.target.value)} />
                   <Input placeholder="Emplacement (ex: Rayon A, Étagère 2)" value={emplacement} onChange={(e) => setEmplacement(e.target.value)} />
-                  <Input type="number" min={0} placeholder="Qté coupée initiale" value={qteInit} onChange={(e) => setQteInit(e.target.value)} />
                   <Select value={etat} onChange={(e) => setEtat(e.target.value)}>
                     {ETATS_SF.map((et) => (
                       <option key={et || 'empty'} value={et}>{etatLabel(et)}</option>
                     ))}
                   </Select>
                   <Input type="date" value={dateEntree} onChange={(e) => setDateEntree(e.target.value)} />
-                  <Input placeholder="Remarque (optionnel)" value={remarque} onChange={(e) => setRemarque(e.target.value)} />
+                  <Input placeholder="Remarque (optionnel)" value={remarque} onChange={(e) => setRemarque(e.target.value)} className="sm:col-span-2" />
                 </div>
+
+                {/* Multi-tailles & quantités pour le même article */}
+                <div className="flex flex-col gap-2 rounded border border-gray-200 bg-surface/60 p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-xs font-bold text-ink">
+                      📏 Tailles &amp; quantités ({tailleRows.length} ligne{tailleRows.length > 1 ? 's' : ''} · {tailleRows.reduce((s, r) => s + (parseInt(r.quantite, 10) || 0), 0)} pcs)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTailleRows((prev) => [...prev, { taille: '', quantite: '' }])}
+                      className="rounded border border-brand bg-white px-2.5 py-1 text-[11px] font-bold text-brand hover:bg-brand hover:text-white"
+                    >
+                      + Ajouter une taille
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {TAILLES_RAPIDES_SF.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() =>
+                          setTailleRows((prev) => {
+                            if (prev.length === 1 && !prev[0].taille && !prev[0].quantite) {
+                              return [{ taille: t, quantite: '' }];
+                            }
+                            if (prev.some((r) => r.taille.toUpperCase() === t)) return prev;
+                            return [...prev, { taille: t, quantite: '' }];
+                          })
+                        }
+                        className="rounded-full border border-gray-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-brand hover:text-brand"
+                      >
+                        + {t}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    {tailleRows.map((r, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <Input
+                          placeholder="Taille (ex: M, XL, 2XL)"
+                          value={r.taille}
+                          onChange={(e) =>
+                            setTailleRows((prev) => prev.map((x, i) => (i === idx ? { ...x, taille: e.target.value } : x)))
+                          }
+                          className="!min-h-[38px] flex-1 text-xs"
+                        />
+                        <Input
+                          type="number"
+                          min={0}
+                          placeholder="Quantité"
+                          value={r.quantite}
+                          onChange={(e) =>
+                            setTailleRows((prev) => prev.map((x, i) => (i === idx ? { ...x, quantite: e.target.value } : x)))
+                          }
+                          className="!min-h-[38px] w-28 text-xs font-bold"
+                        />
+                        {tailleRows.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setTailleRows((prev) => prev.filter((_, i) => i !== idx))}
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-red-200 bg-white text-xs font-bold text-brand hover:bg-red-50"
+                            aria-label="Supprimer cette taille"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
                 <Btn type="submit" disabled={addArticle.isPending} block>
-                  {addArticle.isPending ? 'Ajout…' : '✔ Ajouter au stock'}
+                  {addArticle.isPending
+                    ? 'Ajout…'
+                    : `✔ Ajouter au stock (${tailleRows.reduce((s, r) => s + (parseInt(r.quantite, 10) || 0), 0)} pcs)`}
                 </Btn>
               </form>
             </Card>
@@ -656,7 +750,6 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
               { k: 'coupé', l: `Coupé (${stock.filter((r) => r.etat.toLowerCase() === 'coupé').length})` },
               { k: 'en cours', l: `En cours d'étiquetage (${stock.filter((r) => r.etat.toLowerCase() === 'en cours').length})` },
               { k: 'pret a couture', l: `Prêt à couture (${stock.filter((r) => r.etat.toLowerCase() === 'pret a couture').length})` },
-              { k: 'sorti', l: `Sorti (${stock.filter((r) => r.etat.toLowerCase() === 'sorti').length})` },
               { k: 'non_precise', l: `Non précisé (${stock.filter((r) => r.etat === '').length})` },
             ].map((f) => (
               <button

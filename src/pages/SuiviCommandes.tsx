@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { computeCommandeDetailedProgress, computeCommandeProgress, useCommandeImages, type BranchStatus } from '../lib/planJour';
-import { DESTINATION_LABELS, isRdOrExpress, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
+import { DESTINATION_LABELS, isRdOrExpress, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
 import { formatDate, formatDateTime } from '../lib/format';
 import type { StatutLigne, TacheJour, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
@@ -231,12 +231,12 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('taches_jour')
-        .select('id, commande_id, role_cible, assigne_a, statut, started_at, modele, tache_details(extras)')
+        .select('id, commande_id, role_cible, assigne_a, statut, started_at, modele, last_update_at, last_update_by, last_update_role, last_update_summary, updated_at, tache_details(extras)')
         .not('commande_id', 'is', null)
         .order('created_at', { ascending: false })
         .limit(1000);
       if (error) throw error;
-      return (data ?? []) as unknown as Pick<TacheJour, 'id' | 'commande_id' | 'role_cible' | 'assigne_a' | 'statut' | 'started_at' | 'modele' | 'tache_details'>[];
+      return (data ?? []) as unknown as Pick<TacheJour, 'id' | 'commande_id' | 'role_cible' | 'assigne_a' | 'statut' | 'started_at' | 'modele' | 'last_update_at' | 'last_update_by' | 'last_update_role' | 'last_update_summary' | 'updated_at' | 'tache_details'>[];
     },
   });
 
@@ -322,6 +322,21 @@ export function CommandesStatusTable({
               !cmd.chaine_production &&
               cmd.statut === 'a_faire' &&
               !cmdTasksList.some((t) => t.assigne_a != null || t.statut !== 'a_faire' || t.started_at != null);
+            const isTrulyPendingOrdo =
+              !cmd.chaine_production &&
+              cmd.statut === 'a_faire' &&
+              cmdTasksList.length === 0;
+            const latestTaskUpd = [...cmdTasksList]
+              .filter((t) => t.last_update_at || t.updated_at)
+              .sort((a, b) => (b.last_update_at || b.updated_at).localeCompare(a.last_update_at || a.updated_at))[0];
+            const useTaskUpd = Boolean(
+              latestTaskUpd &&
+              (!cmd.last_update_at || (latestTaskUpd.last_update_at || latestTaskUpd.updated_at) > cmd.last_update_at),
+            );
+            const effectiveUpdAt = useTaskUpd ? (latestTaskUpd!.last_update_at || latestTaskUpd!.updated_at) : cmd.last_update_at;
+            const effectiveUpdBy = useTaskUpd ? latestTaskUpd!.last_update_by : cmd.last_update_by;
+            const effectiveUpdRole = useTaskUpd ? latestTaskUpd!.last_update_role : cmd.last_update_role;
+            const effectiveUpdSummary = useTaskUpd ? latestTaskUpd!.last_update_summary : cmd.last_update_summary;
             const rawLines = cmd.commande_lignes ?? [];
             const anyLineStarted = rawLines.some(
               (l) => l.expedie || (l.statut_ligne != null && ['reserve', 'disponible', 'livre'].includes(l.statut_ligne)),
@@ -386,12 +401,12 @@ export function CommandesStatusTable({
                           ? 'border-green-400 bg-green-100 text-green-900'
                           : detailed.bloqueesCount > 0
                             ? 'border-red-300 bg-red-50 text-brand'
-                            : isPendingDispatch
+                            : isTrulyPendingOrdo
                               ? 'border-gray-300 bg-gray-100 text-gray-700'
                               : 'border-blue-300 bg-blue-50 text-blue-900'
                       }`}
                     >
-                      {isPendingDispatch ? '⏳ En attente Ordo' : detailed.resume}
+                      {isTrulyPendingOrdo ? '⏳ En attente Ordo' : detailed.resume}
                     </span>
                     {commercialCanEdit && (
                       <button
@@ -555,11 +570,24 @@ export function CommandesStatusTable({
                 {/* Corps : Notes, Mis à jour, Infos Chaîne / Perso / Photos + Liste des articles */}
                 <div className="flex flex-col gap-3 px-4 py-3">
                   <LastUpdateBadge
-                    at={cmd.last_update_at}
-                    by={cmd.last_update_by}
-                    role={cmd.last_update_role}
-                    summary={cmd.last_update_summary}
+                    at={effectiveUpdAt}
+                    by={effectiveUpdBy}
+                    role={effectiveUpdRole}
+                    summary={effectiveUpdSummary}
                   />
+                  {cmdTasksList.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded border border-blue-100 bg-blue-50/40 px-2.5 py-1.5 text-[11px]">
+                      <span className="font-bold text-blue-950">Étapes :</span>
+                      {cmdTasksList.map((t) => (
+                        <span
+                          key={t.id}
+                          className={`rounded border px-2 py-0.5 font-semibold ${STATUT_JOUR_CLASSES[t.statut]}`}
+                        >
+                          {ROLE_LABELS[t.role_cible]} · {STATUT_JOUR_LABELS[t.statut]}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <HighlightedNotesBlock commandeId={cmd.id} legacyNote={cmd.notes} allowAdd={!compact} />
                   {/* Bandeau métadonnées compact (Chaîne R&D/Express + Personnalisation + Photos) */}
                   {(rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent' || cmdImgs.length > 0) && (
@@ -661,12 +689,12 @@ export function CommandesStatusTable({
                                   {singleEtape && (
                                     <span
                                       className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${
-                                        isPendingDispatch
+                                        isTrulyPendingOrdo
                                           ? 'border-gray-300 bg-gray-100 text-gray-700'
                                           : 'border-blue-200 bg-blue-50 text-blue-900'
                                       }`}
                                     >
-                                      {isPendingDispatch ? 'En attente Ordo' : singleEtape}
+                                      {isTrulyPendingOrdo ? 'En attente Ordo' : singleEtape}
                                     </span>
                                   )}
                                   <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold text-white">

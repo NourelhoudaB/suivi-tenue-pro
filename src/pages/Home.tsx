@@ -176,7 +176,8 @@ export default function Home() {
             <RowLink to="/taches" icon={<IconCheck />} title="Liste de mes tâches" sub="Historique et ordres en cours" />
             {r === 'etiquetage' && (
               <>
-                <RowLink to="/etape/semi_fini" icon={<IconStock />} title="Stock Semi-fini & Sorties chaîne" sub="Consulter et gérer le stock coupé / prêt à couture" />
+                <RowLink to="/sortie-chaine" icon={<IconTruck />} title="Sortie vers chaîne" sub="Choisir semi-fini, chaîne & quantités (mise à jour auto stock)" />
+                <RowLink to="/etape/semi_fini" icon={<IconStock />} title="Stock Semi-fini" sub="Consulter et gérer le stock coupé / prêt à couture" />
                 <RowLink to="/reclamations" icon={<IconReport />} title="Réclamations sous-traitant" sub="Signaler les pièces manquantes et suivre les retours" />
               </>
             )}
@@ -201,6 +202,12 @@ export default function Home() {
           </Link>
 
           <Section title="Vision & Pilotage (lecture seule)">
+            <RowLink
+              to="/sortie-chaine"
+              icon={<IconTruck />}
+              title="Sortie vers chaîne"
+              sub="Envoyer semi-fini vers Chaîne 1/2/Sous-traitant (stock auto)"
+            />
             <RowLink
               to="/bilan"
               icon={<IconReport />}
@@ -251,6 +258,12 @@ export default function Home() {
               icon={<IconChart />}
               title="Suivi des commandes"
               sub="État par commande, branches Broderie/DTF & chaîne"
+            />
+            <RowLink
+              to="/sortie-chaine"
+              icon={<IconTruck />}
+              title="Sortie vers chaîne"
+              sub="Envoyer semi-fini vers Chaîne 1/2/Sous-traitant (stock auto)"
             />
             <RowLink
               to="/bilan"
