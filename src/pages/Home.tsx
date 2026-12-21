@@ -105,6 +105,22 @@ export default function Home() {
         <p className="text-xs text-gray-500">Suivi de commande et de production · Tenue Pro</p>
       </div>
 
+      {r === 'rd' && (
+        <>
+          <Link
+            to="/rd-collections"
+            className="flex min-h-[64px] items-center justify-between rounded-xl bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">R&amp;D — Nouvelle Collection</div>
+              <div className="text-xs text-white/85">Tentatives V1/V2…, tracé, chaîne R&amp;D et validation Manager tête de série</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <RowLink to="/alertes" icon={<IconBell />} title="Alertes & Messagerie interne" sub="Demandes de nouvelles collections et validations Manager" badge={unreadNotifs} />
+        </>
+      )}
+
       {r === 'graphiste' && (
         <>
           <Link
@@ -203,6 +219,12 @@ export default function Home() {
 
           <Section title="Vision & Pilotage (lecture seule)">
             <RowLink
+              to="/rd-collections"
+              icon={<IconLayers />}
+              title="R&D — Nouvelle Collection"
+              sub="Créer une collection avec image et valider les échantillons (Tête de série)"
+            />
+            <RowLink
               to="/bilan"
               icon={<IconReport />}
               title="Bilan & Comptes rendus"
@@ -252,6 +274,12 @@ export default function Home() {
               icon={<IconChart />}
               title="Suivi des commandes"
               sub="État par commande, branches Broderie/DTF & chaîne"
+            />
+            <RowLink
+              to="/rd-collections"
+              icon={<IconLayers />}
+              title="R&D — Nouvelle Collection"
+              sub="Lancer une nouvelle collection (image) et valider les échantillons"
             />
             <RowLink
               to="/sortie-chaine"

@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { computeCommandeDetailedProgress, computeCommandeProgress, useCommandeImages, type BranchStatus } from '../lib/planJour';
 import { DESTINATION_LABELS, isRdOrExpress, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
+import { generateBonCommandePdf } from '../lib/bonCommandePdf';
 import { formatDate, formatDateTime } from '../lib/format';
 import type { StatutLigne, TacheJour, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
@@ -418,13 +419,39 @@ export function CommandesStatusTable({
                       </button>
                     )}
                     {!compact && (
-                      <button
-                        type="button"
-                        onClick={() => setOpenHistoryCmdId(isHistoryOpen ? null : cmd.id)}
-                        className="rounded border border-white/25 bg-white/10 px-2 py-1 text-xs font-semibold text-white hover:bg-white/20"
-                      >
-                        📜 Historique
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void generateBonCommandePdf({
+                              reference: cmd.reference,
+                              client: cmd.clients?.nom || 'Client',
+                              telephone: cmd.clients?.telephone,
+                              commercial: cmd.commercial_nom,
+                              dateCommande: cmd.date_commande,
+                              dateLivraison: cmd.date_livraison,
+                              notes: cmd.notes,
+                              rows: rawLines.map((l) => ({
+                                article: l.modeles?.nom ?? 'Article',
+                                taille: l.taille,
+                                couleur: l.couleur,
+                                quantite: l.quantite,
+                                type_ligne: l.type_ligne,
+                              })),
+                            }).then(() => toast(`Bon de commande BC-${cmd.reference}.pdf téléchargé ✔`, 'ok'))
+                          }
+                          className="rounded border border-white/30 bg-white px-2.5 py-1 text-xs font-semibold text-ink hover:bg-gray-100"
+                        >
+                          Bon de commande
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOpenHistoryCmdId(isHistoryOpen ? null : cmd.id)}
+                          className="rounded border border-white/25 bg-white/10 px-2 py-1 text-xs font-semibold text-white hover:bg-white/20"
+                        >
+                          📜 Historique
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>

@@ -203,9 +203,11 @@ export default function Besoin() {
   const [params, setParams] = useSearchParams();
   const commandeId = params.get('commande') ?? '';
   const { profile, hasAnyRole } = useAuth();
+  const isStockOnly = profile?.role === 'responsable_stock';
   const [tab, setTab] = useState<'calcul' | 'sorties'>('calcul');
   const manager = !!profile && hasAnyRole(['admin', 'responsable', 'responsable_stock', 'traceur']);
-  const canValidateSortie = !!profile && hasAnyRole(['admin', 'responsable', 'responsable_stock']);
+  const canSeeSortiesTissu = !isStockOnly && !!profile && hasAnyRole(['admin', 'responsable', 'ordo', 'traceur']);
+  const canValidateSortie = !isStockOnly && !!profile && hasAnyRole(['admin', 'responsable', 'ordo']);
 
   const commandes = useQuery({
     queryKey: ['commandes', 'select'],
@@ -247,16 +249,18 @@ export default function Besoin() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle>Calcul du besoin & Sorties tissu</PageTitle>
-      <Seg
-        value={tab}
-        onChange={setTab}
-        options={[
-          { v: 'calcul', label: 'Calcul par commande' },
-          { v: 'sorties', label: 'Tissus à sortir (Tracés)' },
-        ]}
-      />
-      {tab === 'sorties' ? (
+      <PageTitle>{canSeeSortiesTissu ? 'Calcul du besoin & Sorties tissu' : 'Calcul du besoin'}</PageTitle>
+      {canSeeSortiesTissu && (
+        <Seg
+          value={tab}
+          onChange={setTab}
+          options={[
+            { v: 'calcul', label: 'Calcul par commande' },
+            { v: 'sorties', label: 'Tissus à sortir (Tracés)' },
+          ]}
+        />
+      )}
+      {canSeeSortiesTissu && tab === 'sorties' ? (
         <TissusASortirPanel canValidate={canValidateSortie} />
       ) : (
         <>

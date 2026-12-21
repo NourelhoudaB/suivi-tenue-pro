@@ -42,6 +42,7 @@ const RdExpress = lazy(() => import('./pages/RdExpress'));
 const ChefChaine = lazy(() => import('./pages/ChefChaine'));
 const Graphiste = lazy(() => import('./pages/Graphiste'));
 const SortieChaine = lazy(() => import('./pages/SortieChaine'));
+const RdCollections = lazy(() => import('./pages/RdCollections'));
 
 function ForcePasswordChange({ onDone, onSignOut }: { onDone: () => void; onSignOut: () => void }) {
   const [pwd, setPwd] = useState('');
@@ -166,6 +167,7 @@ export default function App() {
           <Route path="etape/picage" element={<Guard roles={R.picage}><Picage /></Guard>} />
           <Route path="etape/broderie" element={<Guard roles={R.broderie}><Broderie /></Guard>} />
           <Route path="etape/rd-express" element={<Guard roles={R.rdExpress}><RdExpress /></Guard>} />
+          <Route path="rd-collections" element={<Guard roles={R.rdCollections}><RdCollections /></Guard>} />
           <Route path="etape/graphiste" element={<Guard roles={R.graphiste}><Graphiste /></Guard>} />
           <Route path="chef-chaine" element={<Guard roles={R.chefChaine}><ChefChaine /></Guard>} />
           <Route path="suivi-commandes" element={<Guard roles={R.suiviCommandes}><SuiviCommandes /></Guard>} />

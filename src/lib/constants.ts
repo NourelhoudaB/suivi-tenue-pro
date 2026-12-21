@@ -9,6 +9,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   ordo: 'Ordo',
   commercial: 'Commercial',
   graphiste: 'Graphiste',
+  rd: 'R&D (Nouvelle Collection)',
   modeliste: 'Modéliste',
   traceur: 'Traceur',
   matelassage: 'Matelassage',

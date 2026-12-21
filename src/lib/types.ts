@@ -1,5 +1,5 @@
 export type AppRole =
-  | 'admin' | 'responsable' | 'ordo' | 'commercial' | 'graphiste' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
+  | 'admin' | 'responsable' | 'ordo' | 'commercial' | 'graphiste' | 'rd' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
   | 'etiquetage' | 'semi_fini'
   | 'responsable_stock' | 'responsable_impression' | 'responsable_picage' | 'responsable_broderie'
   | 'responsable_rd_express' | 'chef_chaine_1' | 'chef_chaine_2';
@@ -53,6 +53,44 @@ export interface ConceptionLogo {
   created_by_name: string;
   created_at: string;
   commandes?: { reference: string; clients?: { nom: string } | null } | null;
+}
+
+export type EtapeRdVersion =
+  | 'tentative'
+  | 'trace'
+  | 'chaine_rd'
+  | 'en_attente_validation'
+  | 'valide_tete_serie'
+  | 'refuse';
+
+export interface RdCollectionVersion {
+  id: string;
+  collection_id: string;
+  version_num: number;
+  etape: EtapeRdVersion;
+  notes_rd: string;
+  photo_echantillon_url: string;
+  remarque_manager: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RdCollection {
+  id: string;
+  titre: string;
+  description: string;
+  image_url: string;
+  statut: 'a_faire' | 'en_cours' | 'tete_de_serie';
+  current_version: number;
+  validated_at: string | null;
+  validated_by: string | null;
+  validated_by_name: string;
+  created_by: string | null;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+  rd_collection_versions?: RdCollectionVersion[];
 }
 
 export interface Profile {
