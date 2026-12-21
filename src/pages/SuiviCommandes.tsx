@@ -189,9 +189,9 @@ export function CommandesStatusTable({
   compact?: boolean;
   showCommercialFilter?: boolean;
 }) {
-  const { hasAnyRole, hasRole } = useAuth();
+  const { profile, hasAnyRole } = useAuth();
   const canManageRdExpress = hasAnyRole(['ordo', 'responsable', 'responsable_rd_express']);
-  const isCommercial = hasRole('commercial');
+  const isCommercial = hasAnyRole(['commercial', 'graphiste']);
   const qc = useQueryClient();
   const toast = useToast();
   const [search, setSearch] = useState('');
@@ -346,7 +346,8 @@ export function CommandesStatusTable({
           }
         }
       }
-      await recordLastUpdate(cmd.id, null, `Commercial : commande ${cmd.reference} modifiée`);
+      const actorLabel = profile?.role === 'graphiste' ? 'Graphiste' : 'Commercial';
+      await recordLastUpdate(cmd.id, null, `${actorLabel} : commande ${cmd.reference} modifiée`);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['commandes'] });
