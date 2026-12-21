@@ -373,8 +373,9 @@ export default function Home() {
           </Link>
 
           <Section title="Gestion Magasin">
+            <RowLink to="/besoin?tab=sorties" icon={<IconTruck />} title="Sorties & Retours tissu" sub="Alertes du Traceur (tissu, couleur, laize, m), envois Matelassage & réceptions retours par date" />
             <RowLink to="/besoin" icon={<IconCalc />} title="Calcul de besoin" sub="Calculer les besoins matière par commande et anticiper les pénuries" />
-            <RowLink to="/alertes" icon={<IconBell />} title="Alertes & Messagerie interne" sub="Ruptures matière et messages avec l'équipe" badge={unreadNotifs} />
+            <RowLink to="/alertes" icon={<IconBell />} title="Alertes & Messagerie interne" sub="Alertes tissu du Traceur, ruptures matière et messages avec l'équipe" badge={unreadNotifs} />
           </Section>
         </>
       )}

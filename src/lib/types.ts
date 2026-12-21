@@ -117,6 +117,24 @@ export interface Ligne {
   rd_express_qte_faite?: number;
   rd_express_qte_finition?: number;
 }
+export interface SortieTissu {
+  id: string;
+  tissu_ref: string;
+  tissu_couleur: string;
+  laize_cm: number | null;
+  besoin_m: number | null;
+  qte_sortie_m: number;
+  date_sortie: string;
+  qte_retour_m: number | null;
+  date_retour: string | null;
+  note: string;
+  tache_ids: string[];
+  created_by: string | null;
+  retour_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Commande {
   id: string; reference: string; client_id: string; date_commande: string;
   date_livraison: string | null; statut: Statut; notes: string | null;
