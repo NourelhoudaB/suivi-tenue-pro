@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { NAV, type NavIcon } from '../lib/nav';
 import { ROLE_LABELS, T } from '../lib/constants';
 import { useLateAlerts, useNotifications, useOfflineSync, useOnline, useRealtimeSync } from '../lib/hooks';
 import { usePendingOps } from '../lib/offline';
+import { forceAppRefresh } from '../lib/pwa';
 import {
   IconBell, IconBox, IconCalc, IconCalendar, IconChart, IconCheck, IconHome,
   IconLayers, IconLogOut, IconQr, IconReport, IconStock, IconTruck,
@@ -17,6 +19,7 @@ const ICONS: Record<NavIcon, typeof IconHome> = {
 
 export default function Layout() {
   const { profile, signOut } = useAuth();
+  const [refreshing, setRefreshing] = useState(false);
   const online = useOnline();
   const pending = usePendingOps().length;
   const { data: notifs } = useNotifications();
@@ -36,6 +39,20 @@ export default function Layout() {
               <img src="/logo.png" alt="TP Tenue Pro" className="-my-2 h-12 w-12 object-contain sm:h-14 sm:w-14" />
             </Link>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={() => {
+                  setRefreshing(true);
+                  void forceAppRefresh();
+                }}
+                className="flex min-h-[38px] items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-semibold text-ink transition-colors hover:border-brand hover:text-brand disabled:opacity-50"
+                aria-label="Actualiser la mise à jour"
+                title="Charger la dernière version et actualiser les données"
+              >
+                <span className={refreshing ? 'inline-block animate-spin' : ''}>↻</span>
+                <span className="hidden sm:inline">{refreshing ? 'MAJ…' : 'Actualiser'}</span>
+              </button>
               {profile && (
                 <Link
                   to="/alertes"

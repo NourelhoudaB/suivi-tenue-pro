@@ -11,10 +11,10 @@ services:
     headers:
       - path: /sw.js
         name: Cache-Control
-        value: no-cache
+        value: no-cache, no-store, must-revalidate
       - path: /index.html
         name: Cache-Control
-        value: no-cache
+        value: no-cache, no-store, must-revalidate
     envVars:
       - key: VITE_SUPABASE_URL
         sync: false

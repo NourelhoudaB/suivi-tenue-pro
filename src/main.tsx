@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister';
-import { registerSW } from 'virtual:pwa-register';
+import { initPwaAutoUpdate } from './lib/pwa';
 import App from './App';
 import { AuthProvider } from './lib/auth';
 import { ToastProvider } from './components/Toast';
@@ -19,7 +19,7 @@ const queryClient = new QueryClient({
 });
 const persister = createSyncStoragePersister({ storage: window.localStorage, key: 'stp_query_cache' });
 
-registerSW({ immediate: true });
+initPwaAutoUpdate();
 
 // Si un nouveau déploiement remplace les chunks lazy-loadés, recharger automatiquement au lieu d'afficher un écran blanc
 window.addEventListener('vite:preloadError', () => {
