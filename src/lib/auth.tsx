@@ -58,11 +58,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const hasAnyRole = (rs: AppRole[]) => rs.some((r) => roles.includes(r));
 
   const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    return error ? 'E-mail ou mot de passe incorrect' : null;
+    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+    if (error) return 'E-mail ou mot de passe incorrect';
+    const expMs = (data.session?.expires_at ?? 0) * 1000;
+    if (expMs > 0 && expMs - Date.now() < 5 * 60 * 1000) {
+      return "L'horloge ou le fuseau horaire de ce PC est décalé(e). Activez « Définir l'heure automatiquement » (UTC+01:00 Tunis) dans Windows puis réessayez.";
+    }
+    return null;
   };
   const signOut = async () => {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     qc.clear();
     localStorage.removeItem('stp_query_cache');
   };

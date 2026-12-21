@@ -38,8 +38,9 @@ const MAP: Record<string, string[]> = {
 export function useRealtimeSync() {
   const qc = useQueryClient();
   const { session } = useAuth();
+  const uid = session?.user.id ?? null;
   useEffect(() => {
-    if (!session) return;
+    if (!uid) return;
     let ch = supabase.channel('rt-suivi');
     for (const [table, keys] of Object.entries(MAP)) {
       ch = ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
@@ -48,7 +49,7 @@ export function useRealtimeSync() {
     }
     ch.subscribe();
     return () => { supabase.removeChannel(ch); };
-  }, [qc, session]);
+  }, [qc, uid]);
 }
 
 /** Resynchronise la file hors-ligne dès le retour du réseau. */
