@@ -1,4 +1,5 @@
 ﻿import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -7,7 +8,6 @@ import { todayDateStr } from '../lib/planJour';
 import type { ProduitFiniStock, TypeLigne } from '../lib/types';
 import { Btn, Card, Input, PageTitle } from '../components/ui';
 import ImagePicker, { type PickedImage } from '../components/ImagePicker';
-import { CommandesStatusTable } from './SuiviCommandes';
 import { useToast } from '../components/Toast';
 
 type TypeMarquage = 'DTF' | 'Broderie' | 'Broderie + DTF' | 'Sans marquage';
@@ -111,7 +111,6 @@ export default function NouvelleCommande() {
   const canMarkStock = hasAnyRole(['admin', 'responsable', 'responsable_stock']);
   const qc = useQueryClient();
   const toast = useToast();
-  const [tab, setTab] = useState<'form' | 'liste'>('form');
 
   // 1. Client, Commercial & délai
   const [clientNom, setClientNom] = useState('');
@@ -416,31 +415,20 @@ export default function NouvelleCommande() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle>Commandes personnalisées</PageTitle>
+      <PageTitle
+        right={
+          <Link
+            to="/suivi-commandes"
+            className="flex min-h-[38px] items-center rounded-md border border-gray-200 bg-white px-3 text-xs font-semibold text-ink transition-colors hover:border-brand hover:text-brand"
+          >
+            Suivi commandes ({ordersCount}) →
+          </Link>
+        }
+      >
+        Nouvelle commande
+      </PageTitle>
 
-      <div className="grid grid-cols-2 gap-1.5 rounded bg-surface p-1">
-        <button
-          type="button"
-          onClick={() => setTab('form')}
-          className={`min-h-[44px] rounded px-2 text-xs font-semibold transition-colors sm:text-sm ${
-            tab === 'form' ? 'bg-brand text-white shadow-sm' : 'text-ink hover:bg-white'
-          }`}
-        >
-          + Nouvelle commande
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('liste')}
-          className={`min-h-[44px] rounded px-2 text-xs font-semibold transition-colors sm:text-sm ${
-            tab === 'liste' ? 'bg-brand text-white shadow-sm' : 'text-ink hover:bg-white'
-          }`}
-        >
-          Liste ({ordersCount})
-        </button>
-      </div>
-
-      {tab === 'form' ? (
-        <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-5">
           {/* Étape 1 : Client, Commercial & Délais */}
           <Card className="flex flex-col gap-4 p-5">
             <div className="flex items-center justify-between gap-2 border-b border-gray-200 pb-3">
@@ -815,10 +803,7 @@ export default function NouvelleCommande() {
               {submit.isPending ? 'Enregistrement…' : '✔ Enregistrer la commande personnalisée'}
             </Btn>
           </Card>
-        </div>
-      ) : (
-        <CommandesStatusTable showCommercialFilter />
-      )}
+      </div>
     </div>
   );
 }

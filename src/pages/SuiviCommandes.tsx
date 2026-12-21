@@ -878,9 +878,8 @@ export function CommandesStatusTable({
                   </div>
 
                   {/* Pipeline d'étapes dédupliqué et ordonné + branches Perso / R&D */}
-                  {(aggStages.length > 0 || rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent' || cmdImgs.length > 0) && (
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                  {(aggStages.length > 0 || rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent') && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         {aggStages.map((st, idx) => (
                           <div key={st.role} className="inline-flex items-center gap-1.5">
                             {idx > 0 && <span className="text-[10px] text-gray-300">›</span>}
@@ -950,18 +949,6 @@ export function CommandesStatusTable({
                             DTF : {BRANCH_LABELS[progress.dtfStatut]}
                           </span>
                         )}
-                      </div>
-
-                      {cmdImgs.length > 0 && (
-                        <ImageThumbs
-                          images={cmdImgs.map((im) => ({
-                            source: im.source,
-                            url: im.url,
-                            titre: im.titre,
-                            produit_url: im.produit_url,
-                          }))}
-                        />
-                      )}
                     </div>
                   )}
                 </div>
@@ -1115,6 +1102,19 @@ export function CommandesStatusTable({
                 {isExpanded && (
                   <>
                     <div className="flex flex-col gap-3 px-4 py-3">
+                      {cmdImgs.length > 0 && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Photos :</span>
+                          <ImageThumbs
+                            images={cmdImgs.map((im) => ({
+                              source: im.source,
+                              url: im.url,
+                              titre: im.titre,
+                              produit_url: im.produit_url,
+                            }))}
+                          />
+                        </div>
+                      )}
                       {/* Liste des articles regroupés par Article -> Couleur -> Tailles */}
                   {rawLines.length > 0 && (() => {
                     const parsedSuivi = parseOrderNotesSuivi(cmd.notes);
