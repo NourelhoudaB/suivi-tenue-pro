@@ -16,6 +16,7 @@ import type { StatutTacheJour, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageLightbox, ImageThumbs, uploadToTaskImages } from '../components/ImagePicker';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
+import { MatelassageMaJournee } from '../components/MatelassageMaJournee';
 import { useToast } from '../components/Toast';
 
 function TaskCard({ rawTask, userId, onOpenCr }: {
@@ -259,6 +260,7 @@ export default function MaJournee() {
   const qc = useQueryClient();
   const toast = useToast();
   const dp = useDateOrPeriodState();
+  const isMatelassageAccount = profile?.role === 'matelassage';
   const { data: allTasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
 
   const [crModal, setCrModal] = useState<{ task: TacheJour; targetStatut: StatutTacheJour } | null>(null);
@@ -368,49 +370,61 @@ export default function MaJournee() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle
-        right={
-          <div className="flex flex-wrap items-center gap-2">
-            <DateOrPeriodPicker
-              mode={dp.mode}
-              onModeChange={dp.setMode}
-              date={dp.date}
-              onDateChange={dp.setDate}
-              dateFrom={dp.dateFrom}
-              onDateFromChange={dp.setDateFrom}
-              dateTo={dp.dateTo}
-              onDateToChange={dp.setDateTo}
-            />
-            <span className="text-sm font-bold text-brand">{doneCount}/{myTasks.length}</span>
-          </div>
-        }
-      >
-        Ma journée
-      </PageTitle>
-
-      {/* Barre de progression épurée */}
-      <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-200">
-        <div className="h-full rounded-full bg-green-600 transition-all" style={{ width: `${pct}%` }} />
-      </div>
-
-      <Input
-        type="search"
-        placeholder="Rechercher par N° commande (ex: CMD-…), client, article…"
-        value={searchCmd}
-        onChange={(e) => setSearchCmd(e.target.value)}
-        className="!min-h-[40px] w-full text-xs"
-      />
-
-      {isLoading ? (
-        <Spinner />
-      ) : !myTasks.length ? (
-        <Empty text="Aucune tâche prévue aujourd'hui." />
+      {isMatelassageAccount ? (
+        <MatelassageMaJournee
+          userId={uid}
+          dp={dp}
+          searchCmd={searchCmd}
+          onSearchChange={setSearchCmd}
+          onOpenCr={openCr}
+        />
       ) : (
-        <div className="flex flex-col gap-3">
-          {myTasks.map((t) => (
-            <TaskCard key={t.id} rawTask={t} userId={uid} onOpenCr={openCr} />
-          ))}
-        </div>
+        <>
+          <PageTitle
+            right={
+              <div className="flex flex-wrap items-center gap-2">
+                <DateOrPeriodPicker
+                  mode={dp.mode}
+                  onModeChange={dp.setMode}
+                  date={dp.date}
+                  onDateChange={dp.setDate}
+                  dateFrom={dp.dateFrom}
+                  onDateFromChange={dp.setDateFrom}
+                  dateTo={dp.dateTo}
+                  onDateToChange={dp.setDateTo}
+                />
+                <span className="text-sm font-bold text-brand">{doneCount}/{myTasks.length}</span>
+              </div>
+            }
+          >
+            Ma journée
+          </PageTitle>
+
+          {/* Barre de progression épurée */}
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-200">
+            <div className="h-full rounded-full bg-green-600 transition-all" style={{ width: `${pct}%` }} />
+          </div>
+
+          <Input
+            type="search"
+            placeholder="Rechercher par N° commande (ex: CMD-…), client, article…"
+            value={searchCmd}
+            onChange={(e) => setSearchCmd(e.target.value)}
+            className="!min-h-[40px] w-full text-xs"
+          />
+
+          {isLoading ? (
+            <Spinner />
+          ) : !myTasks.length ? (
+            <Empty text="Aucune tâche prévue aujourd'hui." />
+          ) : (
+            <div className="flex flex-col gap-3">
+              {myTasks.map((t) => (
+                <TaskCard key={t.id} rawTask={t} userId={uid} onOpenCr={openCr} />
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       {/* Modal Compte rendu */}

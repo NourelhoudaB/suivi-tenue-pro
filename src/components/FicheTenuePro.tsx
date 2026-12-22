@@ -299,34 +299,51 @@ export function FichePapierTable({
   );
 }
 
-/** Imprime une seule fiche (par id DOM) ou la page entière si aucun id n'est fourni. */
-export function printFiche(cardId?: string) {
-  if (!cardId) {
-    window.print();
-    return;
+/** Imprime une seule fiche (par id DOM) ou la page entière si aucun id n'est fourni. Supporte le format A5. */
+export function printFiche(cardId?: string, format: 'default' | 'a5' = 'default') {
+  const isA5 = format === 'a5';
+  let a5StyleEl: HTMLStyleElement | null = null;
+  if (isA5) {
+    document.getElementById('print-page-a5-style')?.remove();
+    a5StyleEl = document.createElement('style');
+    a5StyleEl.id = 'print-page-a5-style';
+    a5StyleEl.textContent = '@page { size: A5 portrait; margin: 6mm; }';
+    document.head.appendChild(a5StyleEl);
+    document.body.classList.add('printing-a5');
   }
-  const el = document.getElementById(cardId);
-  if (!el) {
-    window.print();
-    return;
+
+  const el = cardId ? document.getElementById(cardId) : null;
+  if (el) {
+    document.body.classList.add('printing-single-fiche');
+    el.classList.add('print-target');
   }
-  document.body.classList.add('printing-single-fiche');
-  el.classList.add('print-target');
+
   const cleanup = () => {
     document.body.classList.remove('printing-single-fiche');
-    el.classList.remove('print-target');
+    document.body.classList.remove('printing-a5');
+    if (el) el.classList.remove('print-target');
+    if (a5StyleEl) a5StyleEl.remove();
     window.removeEventListener('afterprint', cleanup);
   };
+
   window.addEventListener('afterprint', cleanup);
   window.print();
   setTimeout(cleanup, 1500);
 }
 
-export function PrintFicheBtn({ cardId, label = '🖨 Imprimer' }: { cardId?: string; label?: string }) {
+export function PrintFicheBtn({
+  cardId,
+  label = '🖨 Imprimer',
+  format = 'default',
+}: {
+  cardId?: string;
+  label?: string;
+  format?: 'default' | 'a5';
+}) {
   return (
     <button
       type="button"
-      onClick={() => printFiche(cardId)}
+      onClick={() => printFiche(cardId, format)}
       className="no-print inline-flex min-h-[34px] items-center gap-1 rounded border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-ink hover:border-brand hover:text-brand"
     >
       {label}

@@ -16,4 +16,41 @@
   body.printing-single-fiche .fiche-card:not(.print-target) { display: none !important; }
   body.printing-single-fiche .print-hide-on-single { display: none !important; }
   input, select, textarea { border-color: #d1d5db !important; box-shadow: none !important; }
+
+  /* Format A5 (148mm × 210mm) pour impression compacte des fiches Matelassage */
+  body.printing-a5 {
+    background: #ffffff !important;
+    font-size: 10px !important;
+    line-height: 1.25 !important;
+  }
+  body.printing-a5 .fiche-card.print-target {
+    width: 100% !important;
+    max-width: 136mm !important;
+    margin: 0 auto !important;
+    padding: 6px !important;
+    border: 1px solid #9ca3af !important;
+    box-shadow: none !important;
+    gap: 6px !important;
+  }
+  body.printing-a5 .fiche-card.print-target h2,
+  body.printing-a5 .fiche-card.print-target h3 {
+    font-size: 12px !important;
+    line-height: 1.2 !important;
+  }
+  body.printing-a5 .fiche-card.print-target table {
+    font-size: 9px !important;
+  }
+  body.printing-a5 .fiche-card.print-target th,
+  body.printing-a5 .fiche-card.print-target td {
+    padding: 2px 3px !important;
+  }
+  body.printing-a5 .fiche-card.print-target input {
+    min-width: 0 !important;
+    padding: 1px 2px !important;
+    font-size: 9px !important;
+  }
+  body.printing-a5 .fiche-card.print-target img {
+    max-height: 44px !important;
+    max-width: 44px !important;
+  }
 }

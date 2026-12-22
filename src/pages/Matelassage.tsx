@@ -153,6 +153,7 @@ function FicheMatelassageCard({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          <PrintFicheBtn cardId={`fiche-${task.id}`} format="a5" label="🖨 Imprimer A5" />
           <PrintFicheBtn cardId={`fiche-${task.id}`} />
           <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
             {STATUT_JOUR_LABELS[task.statut]}
