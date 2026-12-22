@@ -260,12 +260,14 @@ export default function MaJournee() {
   const qc = useQueryClient();
   const toast = useToast();
   const dp = useDateOrPeriodState();
-  const compactWorkshopRole: 'matelassage' | 'traceur' | null =
+  const compactWorkshopRole: 'matelassage' | 'traceur' | 'responsable_impression' | null =
     profile?.role === 'matelassage'
       ? 'matelassage'
       : profile?.role === 'traceur'
         ? 'traceur'
-        : null;
+        : profile?.role === 'responsable_impression'
+          ? 'responsable_impression'
+          : null;
   const { data: allTasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
 
   const [crModal, setCrModal] = useState<{ task: TacheJour; targetStatut: StatutTacheJour } | null>(null);

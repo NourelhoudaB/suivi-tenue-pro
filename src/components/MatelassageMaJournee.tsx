@@ -548,7 +548,7 @@ export function MatelassageMaJournee({
   onOpenCr,
 }: {
   userId: string;
-  role?: 'matelassage' | 'traceur';
+  role?: 'matelassage' | 'traceur' | 'responsable_impression';
   dp: {
     mode: DateFilterMode;
     setMode: (m: DateFilterMode) => void;

@@ -177,7 +177,7 @@ export function useMatelassageMaJourneeTasks(
   date: string,
   dateFrom: string,
   dateTo: string,
-  role: 'matelassage' | 'traceur' = 'matelassage',
+  role: 'matelassage' | 'traceur' | 'responsable_impression' = 'matelassage',
 ) {
   const from = mode === 'jour' ? date : (dateFrom <= dateTo ? dateFrom : dateTo);
   const to = mode === 'jour' ? date : (dateFrom <= dateTo ? dateTo : dateFrom);

@@ -3,12 +3,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { useTachesJourOuPeriode, useTachesRoleJourOuPeriode } from '../lib/planJour';
+import { formatTailles, todayDateStr, useTachesJourOuPeriode, useTachesRoleJourOuPeriode } from '../lib/planJour';
+import { getTaskPlannedDate, groupMatelassageTasks } from '../lib/matelassageJournee';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { hasDTF, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
-import { formatTaskDuration } from '../lib/format';
+import { formatDate, formatDateTime, formatTaskDuration, matchesOrderSearch } from '../lib/format';
 import type { ConceptionLogo, TacheJour } from '../lib/types';
-import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
+import { Btn, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
@@ -61,16 +62,19 @@ const IMPRESSION_FILTER_OPTIONS: { v: ImpressionStepFilter; label: string }[] = 
   { v: 'termine', label: 'Terminées' },
 ];
 
+/** Fiche Impression DTF focalisée : étapes DTF + infos clés directement visibles, notes/photos/historique repliés par défaut. */
 function FicheImpressionCard({
   task,
   userId,
   coupeDoneByCmd,
   conceptions,
+  highlightActive = false,
 }: {
   task: TacheJour;
   userId: string;
   coupeDoneByCmd: Set<string>;
   conceptions: ConceptionLogo[];
+  highlightActive?: boolean;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -81,6 +85,7 @@ function FicheImpressionCard({
   const telephone = ex.client_tel || '';
   const modele = task.modele || task.titre;
   const commandeRef = ex.commande_ref || task.commandes?.reference || '';
+  const sizes = formatTailles(d?.tailles);
   const [support, setSupport] = useState<DtfSupport>(() =>
     ex.dtf_support === 'produit_fini' || (!ex.dtf_support && ex.produit_fini === '1') ? 'produit_fini' : 'semi_fini',
   );
@@ -100,10 +105,13 @@ function FicheImpressionCard({
   });
   const [remarque, setRemarque] = useState(ex.dtf_remarque ?? '');
   const [saving, setSaving] = useState(false);
+  const [showExtras, setShowExtras] = useState(false);
 
   const isDone = task.statut === 'termine';
   const completedCount = activeSteps.filter((s) => stepsState[s.key]).length;
   const currentStepIdx = activeSteps.findIndex((s) => !stepsState[s.key]);
+  const hasInstructions = Boolean(task.instructions?.trim());
+  const imgCount = task.task_images?.length ?? 0;
 
   async function persist(
     nextSteps: Record<DtfStepDef['key'], boolean>,
@@ -168,70 +176,80 @@ function FicheImpressionCard({
   }
 
   return (
-    <Card id={`fiche-${task.id}`} className="fiche-card flex flex-col gap-3">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
-          <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
-            {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
+    <div
+      id={`fiche-${task.id}`}
+      className={`fiche-card flex flex-col gap-3 rounded-xl bg-white p-4 shadow-sm ${
+        highlightActive ? 'border-2 border-orange-400' : 'border border-gray-200'
+      }`}
+    >
+      {/* En-tête clair */}
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {commandeRef && (
+              <span className="rounded-md bg-ink px-2.5 py-1 font-mono text-xs font-bold text-white">
+                {commandeRef}
+              </span>
+            )}
+            {task.priorite === 'haute' && (
+              <span className="rounded-md bg-brand px-2 py-0.5 text-[11px] font-extrabold uppercase text-white">
+                URGENT
+              </span>
+            )}
+            <span className={`rounded-md border px-2 py-0.5 text-xs font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+              {STATUT_JOUR_LABELS[task.statut]}
+            </span>
             {isProduitFini ? (
-              <span className="rounded bg-emerald-50 px-2 py-0.5 text-emerald-800">📦 Produit fini (stock)</span>
+              <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800">
+                📦 Produit fini
+              </span>
             ) : coupeTerminee ? (
-              <span className="rounded bg-green-100 px-2 py-0.5 text-green-800">✂ Coupe terminée → Prêt pour Presse</span>
+              <span className="rounded-md bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
+                ✂ Coupe OK → Prêt Presse
+              </span>
             ) : (
-              <span className="rounded bg-amber-50 px-2 py-0.5 text-amber-800">⏳ En attente fin de Coupe pour Presse semi-fini</span>
+              <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800">
+                ⏳ Attente Coupe
+              </span>
             )}
             {task.started_at && (
-              <span className="rounded bg-surface px-2 py-0.5 text-gray-600">
+              <span className="rounded-md bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-900">
                 ⏱ {formatTaskDuration(task.started_at, task.finished_at)}
               </span>
             )}
           </div>
+          <h3 className="mt-2 font-serif text-lg font-bold leading-snug text-ink">{task.titre}</h3>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="no-print shrink-0">
           <PrintFicheBtn cardId={`fiche-${task.id}`} />
-          <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${STATUT_JOUR_CLASSES[task.statut]}`}>
-            {STATUT_JOUR_LABELS[task.statut]}
-          </span>
         </div>
       </div>
 
-      <LastUpdateBadge
-        at={task.last_update_at}
-        by={task.last_update_by}
-        role={task.last_update_role}
-        summary={task.last_update_summary}
-        fallbackAt={task.updated_at}
-      />
+      {/* Résumé 1 ligne : Client, Tailles, Emplacements, Livraison */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-surface px-3 py-2 text-xs text-gray-800 sm:text-sm">
+        {client && <span><span className="text-gray-500">Client :</span> <strong>{client}</strong></span>}
+        {sizes && <span><span className="text-gray-500">Tailles :</span> <strong>{sizes}</strong></span>}
+        {ex.emplacements && (
+          <span className="font-semibold text-brand">📍 {ex.emplacements}</span>
+        )}
+        {ex.date_max && (
+          <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">📅 {ex.date_max}</span>
+        )}
+      </div>
 
-      <HighlightedNotesBlock
-        commandeId={task.commande_id}
-        tacheId={task.id}
-        legacyNote={task.instructions}
-      />
-
-      {/* Conceptions logo reçues du Graphiste */}
+      {/* Conceptions logo du Graphiste (s'affiche uniquement si des logos existent pour cette commande) */}
       <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
 
-      <FicheCommandeCard
-        client={client}
-        telephone={telephone}
-        typeMarquage={ex.type_marquage || 'DTF'}
-        emplacements={ex.emplacements || ''}
-        dateMax={ex.date_max || ''}
-        modele={modele}
-        tailles={d?.tailles}
-        images={task.task_images}
-      />
-
-      {/* Choix du parcours DTF par commande : Sur semi-fini (1-2-3-4) ou Sur produit fini (1-2-3-5) */}
-      <div className="flex flex-col gap-2 rounded border border-gray-300 bg-surface/50 p-3 text-xs">
+      {/* Parcours Impression DTF : cœur du poste */}
+      <div className="flex flex-col gap-2.5 rounded-xl border border-gray-200 bg-surface/60 p-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="font-bold text-brand">🖨 Parcours Impression DTF</div>
-          <div className="inline-flex rounded border border-gray-300 bg-white p-0.5">
+          <div className="text-sm font-bold text-brand">
+            🖨 Étapes Impression DTF ({completedCount}/{activeSteps.length})
+          </div>
+          <div className="inline-flex rounded-lg border border-gray-300 bg-white p-0.5">
             {([
-              ['semi_fini', 'Sur semi-fini (1-2-3-4)'],
-              ['produit_fini', 'Sur produit fini (1-2-3-5)'],
+              ['semi_fini', 'Semi-fini (1-2-3-4)'],
+              ['produit_fini', 'Produit fini (1-2-3-5)'],
             ] as const).map(([v, lbl]) => (
               <button
                 key={v}
@@ -241,7 +259,7 @@ function FicheImpressionCard({
                   setSupport(v);
                   persist(stepsState, undefined, `Parcours DTF : ${v === 'semi_fini' ? 'Sur semi-fini' : 'Sur produit fini'}`, v);
                 }}
-                className={`min-h-[30px] rounded px-2.5 text-[11px] font-bold transition-colors ${
+                className={`min-h-[32px] rounded-md px-2.5 text-[11px] font-bold transition-colors ${
                   support === v ? 'bg-brand text-white' : 'text-ink hover:bg-surface'
                 } disabled:opacity-60`}
               >
@@ -251,13 +269,7 @@ function FicheImpressionCard({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold text-gray-600">
-            Étapes requises ({isProduitFini ? '1 → 2 → 3 → 5' : '1 → 2 → 3 → 4'})
-          </span>
-          <span className="font-bold text-ink">{completedCount} / {activeSteps.length}</span>
-        </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
+        <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
           <div
             className="h-full rounded-full bg-brand transition-all"
             style={{ width: `${Math.round((completedCount / activeSteps.length) * 100)}%` }}
@@ -272,11 +284,11 @@ function FicheImpressionCard({
             return (
               <div
                 key={step.key}
-                className={`flex items-center justify-between gap-2 rounded border px-3 py-2 ${
+                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${
                   done
                     ? 'border-green-300 bg-green-50/70 text-green-900'
                     : isCurrent
-                      ? 'border-brand bg-white font-semibold text-ink shadow-sm'
+                      ? 'border-brand bg-white font-bold text-ink shadow-sm'
                       : 'border-gray-200 bg-gray-50 text-gray-400'
                 }`}
               >
@@ -288,19 +300,19 @@ function FicheImpressionCard({
                   </span>
                 </div>
                 {done ? (
-                  <span className="text-[11px] font-bold text-green-700">Fait</span>
+                  <span className="text-xs font-bold text-green-700">Fait</span>
                 ) : isCurrent ? (
                   <Btn
                     type="button"
                     variant="green"
                     disabled={saving}
                     onClick={() => validateStep(idx)}
-                    className="!min-h-[34px] px-3 text-xs"
+                    className="!min-h-[40px] px-3.5 text-xs font-bold"
                   >
                     {saving ? '…' : '✔ Valider'}
                   </Btn>
                 ) : (
-                  <span className="text-[10px]">{locked ? 'Étape précédente requise' : ''}</span>
+                  <span className="text-[11px]">{locked ? 'Étape précédente requise' : ''}</span>
                 )}
               </div>
             );
@@ -312,26 +324,209 @@ function FicheImpressionCard({
           value={remarque}
           onChange={(e) => setRemarque(e.target.value)}
           placeholder="Remarque impression / presse (optionnel)"
-          className="!min-h-[40px] text-xs"
+          className="!min-h-[42px] bg-white text-xs"
         />
       </div>
 
       {!isDone && (
-        <div className="no-print flex flex-wrap gap-2 pt-1">
-          <Btn variant="ghost" disabled={saving} onClick={() => persist(stepsState, undefined, 'Remarque enregistrée')} className="text-xs">
+        <div className="no-print flex flex-col gap-2 pt-1 sm:flex-row">
+          <Btn variant="ghost" disabled={saving} onClick={() => persist(stepsState, undefined, 'Remarque enregistrée')} className="!min-h-[48px] text-xs font-bold">
             💾 Enregistrer
           </Btn>
           <Btn
             variant="green"
             disabled={saving || currentStepIdx !== -1}
             onClick={() => persist(stepsState, 'termine', 'Impression DTF terminée ✔')}
-            className="flex-1"
+            className="!min-h-[48px] flex-1 text-sm font-bold"
           >
             {currentStepIdx === -1 ? '✔ Terminer Impression DTF' : `Validez les étapes (${completedCount}/${activeSteps.length})`}
           </Btn>
         </div>
       )}
-    </Card>
+
+      {/* Détails secondaires repliés par défaut */}
+      <div className="no-print border-t border-gray-100 pt-2">
+        <button
+          type="button"
+          onClick={() => setShowExtras((v) => !v)}
+          className="inline-flex min-h-[40px] flex-wrap items-center gap-2 text-xs font-semibold text-gray-600 hover:text-ink"
+        >
+          <span>{showExtras ? '▾ Masquer photos, notes & détails' : '▸ Voir photos, notes & détails'}</span>
+          {hasInstructions && (
+            <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">📝 Consignes</span>
+          )}
+          {imgCount > 0 && (
+            <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700">🖼 {imgCount}</span>
+          )}
+        </button>
+
+        {showExtras && (
+          <div className="mt-3 flex flex-col gap-3">
+            <HighlightedNotesBlock
+              commandeId={task.commande_id}
+              tacheId={task.id}
+              legacyNote={task.instructions}
+            />
+            <FicheCommandeCard
+              client={client}
+              telephone={telephone}
+              typeMarquage={ex.type_marquage || 'DTF'}
+              emplacements={ex.emplacements || ''}
+              dateMax={ex.date_max || ''}
+              modele={modele}
+              tailles={d?.tailles}
+              images={task.task_images}
+            />
+            <LastUpdateBadge
+              at={task.last_update_at}
+              by={task.last_update_by}
+              role={task.last_update_role}
+              summary={task.last_update_summary}
+              fallbackAt={task.updated_at}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Carte compacte pour les commandes DTF non démarrées ou terminées. */
+function CompactImpressionRow({
+  task,
+  userId,
+  coupeDoneByCmd,
+  conceptions,
+  showPlannedDate = false,
+}: {
+  task: TacheJour;
+  userId: string;
+  coupeDoneByCmd: Set<string>;
+  conceptions: ConceptionLogo[];
+  showPlannedDate?: boolean;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  const d = task.tache_details;
+  const ex = d?.extras ?? {};
+  const commandeRef = ex.commande_ref || task.commandes?.reference || '';
+  const client = ex.client_nom || task.commandes?.clients?.nom || '';
+  const sizes = formatTailles(d?.tailles);
+  const isPf = ex.dtf_support === 'produit_fini' || (!ex.dtf_support && ex.produit_fini === '1');
+  const isDone = task.statut === 'termine';
+
+  async function quickStart() {
+    setStarting(true);
+    try {
+      const patch: Record<string, unknown> = { statut: 'en_cours' };
+      if (!task.assigne_a && userId) patch.assigne_a = userId;
+      await updateRow('taches_jour', task.id, patch);
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(task.commande_id, task.id, 'Impression DTF : démarrée');
+      toast('Impression démarrée ▶ Ouverte dans En cours', 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur', 'err');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  if (open) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <div className="no-print flex justify-end">
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 hover:text-ink"
+          >
+            ▾ Refermer la fiche
+          </button>
+        </div>
+        <FicheImpressionCard
+          task={task}
+          userId={userId}
+          coupeDoneByCmd={coupeDoneByCmd}
+          conceptions={conceptions}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`rounded-xl border bg-white p-4 shadow-sm ${
+        task.priorite === 'haute' && !isDone ? 'border-l-4 border-brand' : 'border-gray-200'
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {commandeRef && (
+            <span className="rounded-md bg-ink px-2.5 py-1 font-mono text-xs font-bold text-white">
+              {commandeRef}
+            </span>
+          )}
+          {task.priorite === 'haute' && (
+            <span className="rounded-md bg-brand px-2 py-0.5 text-[11px] font-extrabold uppercase text-white">
+              URGENT
+            </span>
+          )}
+          {showPlannedDate && (
+            <span className="rounded-md bg-red-50 px-2 py-0.5 text-xs font-bold text-brand">
+              {formatDate(getTaskPlannedDate(task))}
+            </span>
+          )}
+          <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${isPf ? 'bg-emerald-50 text-emerald-800' : 'bg-blue-50 text-blue-800'}`}>
+            {isPf ? '📦 Produit fini' : '✂ Semi-fini'}
+          </span>
+          {ex.date_max && (
+            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
+              📅 {ex.date_max}
+            </span>
+          )}
+        </div>
+        <span className={`rounded-md border px-2 py-0.5 text-xs font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+          {STATUT_JOUR_LABELS[task.statut]}
+        </span>
+      </div>
+
+      <h3 className="mt-2 font-serif text-base font-bold leading-snug text-ink sm:text-lg">
+        {task.titre}
+      </h3>
+
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-700 sm:text-sm">
+        {client && <span><span className="text-gray-500">Client :</span> <strong>{client}</strong></span>}
+        {sizes && <span><span className="text-gray-500">Tailles :</span> <strong>{sizes}</strong></span>}
+        {ex.emplacements && <span className="font-semibold text-brand">📍 {ex.emplacements}</span>}
+      </div>
+
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        {!isDone ? (
+          <Btn
+            variant="orange"
+            disabled={starting}
+            onClick={quickStart}
+            className="!min-h-[46px] w-full text-sm font-bold sm:w-auto sm:min-w-[180px]"
+          >
+            {starting ? '…' : '▶ Démarrer'}
+          </Btn>
+        ) : (
+          <span className="text-xs font-semibold text-green-700">
+            ✔ Terminée {task.finished_at ? `(${formatDateTime(task.finished_at)})` : ''}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 hover:text-ink"
+        >
+          📋 Ouvrir la fiche
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -339,18 +534,32 @@ export default function Impression() {
   const { session } = useAuth();
   const dp = useDateOrPeriodState();
   const [stepFilter, setStepFilter] = useState<ImpressionStepFilter>('all');
+  const [searchCmd, setSearchCmd] = useState('');
+  const [retardOpen, setRetardOpen] = useState(false);
+  const [doneOpen, setDoneOpen] = useState(false);
+
   const { data: roleTasks = [], isLoading } = useTachesRoleJourOuPeriode('responsable_impression', dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: dayTasks = [] } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: conceptions = [] } = useConceptionsLogoByDestination('impression');
 
-  // Ne montrer que les commandes dont la personnalisation inclut DTF
   const dtfTasks = useMemo(
     () =>
       roleTasks.filter((t) => {
         const marquage = t.tache_details?.extras?.type_marquage;
-        return !marquage || hasDTF(marquage);
+        if (marquage && !hasDTF(marquage)) return false;
+        if (!searchCmd.trim()) return true;
+        const ex = t.tache_details?.extras ?? {};
+        return matchesOrderSearch(searchCmd, [
+          t.titre,
+          t.modele,
+          ex.commande_ref,
+          t.commandes?.reference,
+          ex.client_nom,
+          t.commandes?.clients?.nom,
+          ex.emplacements,
+        ]);
       }),
-    [roleTasks],
+    [roleTasks, searchCmd],
   );
   const taskCmdIds = new Set(dtfTasks.map((t) => t.commande_id).filter(Boolean) as string[]);
 
@@ -382,14 +591,28 @@ export default function Impression() {
     [dtfTasks, stepFilter],
   );
 
-  const enCoursTasks = useMemo(
-    () => filteredTasks.filter((t) => t.statut === 'en_cours'),
-    [filteredTasks],
+  const today = todayDateStr();
+  const grouped = useMemo(
+    () =>
+      groupMatelassageTasks(filteredTasks, {
+        mode: dp.mode,
+        date: dp.date,
+        dateFrom: dp.dateFrom,
+        dateTo: dp.dateTo,
+        today,
+      }),
+    [filteredTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo, today],
   );
-  const otherTasks = useMemo(
-    () => filteredTasks.filter((t) => t.statut !== 'en_cours'),
-    [filteredTasks],
-  );
+
+  const isViewingToday =
+    (dp.mode === 'jour' && dp.date === today) ||
+    (dp.mode === 'periode' && today >= dp.dateFrom && today <= dp.dateTo);
+  const todoTitle = isViewingToday
+    ? "À faire aujourd'hui"
+    : dp.mode === 'jour'
+      ? `À faire le ${formatDate(dp.date)}`
+      : 'À faire sur la période';
+  const doneTitle = isViewingToday ? "Terminées aujourd'hui" : 'Terminées';
 
   return (
     <div className="flex flex-col gap-4 pb-8">
@@ -410,7 +633,15 @@ export default function Impression() {
         Commandes Impression (DTF)
       </PageTitle>
 
-      {/* Filtre par étape */}
+      {/* Recherche + Filtre par étape */}
+      <Input
+        type="search"
+        placeholder="Rechercher N° commande, client, article, emplacement…"
+        value={searchCmd}
+        onChange={(e) => setSearchCmd(e.target.value)}
+        className="!min-h-[44px] w-full text-sm"
+      />
+
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrer par étape">
         {IMPRESSION_FILTER_OPTIONS.map((opt) => {
           const active = stepFilter === opt.v;
@@ -419,7 +650,7 @@ export default function Impression() {
               key={opt.v}
               type="button"
               onClick={() => setStepFilter(opt.v)}
-              className={`min-h-[40px] rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`min-h-[38px] rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
                 active
                   ? 'border-brand bg-brand text-white shadow-sm'
                   : 'border-gray-200 bg-white text-ink hover:border-brand/50'
@@ -439,11 +670,9 @@ export default function Impression() {
 
       {isLoading ? (
         <Spinner />
-      ) : !filteredTasks.length ? (
-        <Empty text="Aucune commande DTF pour ce filtre / cette date." />
       ) : (
         <div className="flex flex-col gap-5">
-          {/* Espace En cours : suivi des étapes de chaque tâche commencée */}
+          {/* 1. EN COURS : suivi direct des étapes */}
           <section
             aria-label="En cours"
             className="rounded-2xl border-2 border-orange-300 bg-orange-50/70 p-3 sm:p-4"
@@ -453,17 +682,43 @@ export default function Impression() {
                 ▶ En cours — Suivi des étapes
               </h2>
               <span className="rounded-full bg-orange-600 px-3 py-0.5 text-sm font-extrabold text-white">
-                {enCoursTasks.length}
+                {grouped.enCours.length}
               </span>
             </div>
-            {enCoursTasks.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-orange-300 bg-white/80 px-3 py-2.5 text-sm text-orange-900">
-                Aucune tâche d'impression en cours dans ce filtre.
+            {grouped.enCours.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-orange-300 bg-white/80 px-4 py-3 text-sm text-orange-900">
+                Aucune tâche d&apos;impression en cours dans ce filtre. Appuyez sur <strong>▶ Démarrer</strong> ci-dessous.
               </p>
             ) : (
-              <div className="flex flex-col gap-3">
-                {enCoursTasks.map((t) => (
+              <div className="flex flex-col gap-4">
+                {grouped.enCours.map((t) => (
                   <FicheImpressionCard
+                    key={t.id}
+                    task={t}
+                    userId={session?.user.id ?? ''}
+                    coupeDoneByCmd={coupeDoneByCmd}
+                    conceptions={conceptions}
+                    highlightActive
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 2. À FAIRE AUJOURD'HUI : cartes compactes */}
+          <section aria-label={todoTitle} className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-serif text-lg font-extrabold text-ink">{todoTitle}</h2>
+              <span className="rounded-full bg-ink px-3 py-0.5 text-sm font-extrabold text-white">
+                {grouped.aFaireAujourdhui.length}
+              </span>
+            </div>
+            {grouped.aFaireAujourdhui.length === 0 ? (
+              <Empty text="Aucune commande DTF à démarrer pour cette date." />
+            ) : (
+              <div className="flex flex-col gap-3">
+                {grouped.aFaireAujourdhui.map((t) => (
+                  <CompactImpressionRow
                     key={t.id}
                     task={t}
                     userId={session?.user.id ?? ''}
@@ -475,28 +730,78 @@ export default function Impression() {
             )}
           </section>
 
-          {/* Autres tâches (À faire / Terminées) */}
-          {otherTasks.length > 0 && (
-            <section aria-label="Autres commandes DTF" className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-serif text-lg font-extrabold text-ink">
-                  À démarrer &amp; Terminées
-                </h2>
-                <span className="rounded-full bg-ink px-3 py-0.5 text-sm font-extrabold text-white">
-                  {otherTasks.length}
+          {/* 3. EN RETARD (replié par défaut) */}
+          <section aria-label="En retard" className="rounded-2xl border border-red-200 bg-red-50/40">
+            <button
+              type="button"
+              onClick={() => setRetardOpen((v) => !v)}
+              aria-expanded={retardOpen}
+              className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="text-lg font-bold text-brand">{retardOpen ? '▾' : '▸'}</span>
+                <span className="font-serif text-lg font-extrabold text-ink">En retard</span>
+                <span className={`rounded-full px-3 py-0.5 text-sm font-extrabold ${grouped.enRetard.length > 0 ? 'bg-brand text-white' : 'bg-gray-200 text-gray-600'}`}>
+                  {grouped.enRetard.length}
                 </span>
               </div>
-              {otherTasks.map((t) => (
-                <FicheImpressionCard
-                  key={t.id}
-                  task={t}
-                  userId={session?.user.id ?? ''}
-                  coupeDoneByCmd={coupeDoneByCmd}
-                  conceptions={conceptions}
-                />
-              ))}
-            </section>
-          )}
+              <span className="text-xs font-semibold text-gray-500">{retardOpen ? 'Masquer' : 'Afficher'}</span>
+            </button>
+            {retardOpen && (
+              <div className="flex flex-col gap-3 border-t border-red-200/70 p-3 sm:p-4">
+                {grouped.enRetard.length === 0 ? (
+                  <p className="text-sm text-gray-500">Aucune commande en retard.</p>
+                ) : (
+                  grouped.enRetard.map((t) => (
+                    <CompactImpressionRow
+                      key={t.id}
+                      task={t}
+                      userId={session?.user.id ?? ''}
+                      coupeDoneByCmd={coupeDoneByCmd}
+                      conceptions={conceptions}
+                      showPlannedDate
+                    />
+                  ))
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* 4. TERMINÉES AUJOURD'HUI (replié par défaut) */}
+          <section aria-label={doneTitle} className="rounded-2xl border border-green-200 bg-green-50/40">
+            <button
+              type="button"
+              onClick={() => setDoneOpen((v) => !v)}
+              aria-expanded={doneOpen}
+              className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="text-lg font-bold text-green-700">{doneOpen ? '▾' : '▸'}</span>
+                <span className="font-serif text-lg font-extrabold text-ink">{doneTitle}</span>
+                <span className={`rounded-full px-3 py-0.5 text-sm font-extrabold ${grouped.terminees.length > 0 ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-600'}`}>
+                  {grouped.terminees.length}
+                </span>
+              </div>
+              <span className="text-xs font-semibold text-gray-500">{doneOpen ? 'Masquer' : 'Afficher'}</span>
+            </button>
+            {doneOpen && (
+              <div className="flex flex-col gap-3 border-t border-green-200/70 p-3 sm:p-4">
+                {grouped.terminees.length === 0 ? (
+                  <p className="text-sm text-gray-500">Aucune commande terminée.</p>
+                ) : (
+                  grouped.terminees.map((t) => (
+                    <CompactImpressionRow
+                      key={t.id}
+                      task={t}
+                      userId={session?.user.id ?? ''}
+                      coupeDoneByCmd={coupeDoneByCmd}
+                      conceptions={conceptions}
+                    />
+                  ))
+                )}
+              </div>
+            )}
+          </section>
         </div>
       )}
     </div>
