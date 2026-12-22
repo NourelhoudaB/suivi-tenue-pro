@@ -6,7 +6,8 @@ import { useCommandeImages } from '../lib/planJour';
 import { formatDate } from '../lib/format';
 import type { TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
-import { ImageThumbs, type PickedImage } from '../components/ImagePicker';
+import { ClearArticleImages, type PickedImage } from '../components/ImagePicker';
+import { PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
@@ -257,7 +258,8 @@ function CommandeRdCard({
 
   return (
     <Card
-      className={`overflow-hidden !p-0 border-l-4 ${
+      id={`fiche-rd-${commande.id}`}
+      className={`fiche-card overflow-hidden !p-0 border-l-4 ${
         allFin
           ? 'border-l-green-600'
           : partialFin
@@ -308,12 +310,19 @@ function CommandeRdCard({
             </div>
           </div>
 
-          {images.length > 0 && (
-            <div className="shrink-0">
-              <ImageThumbs images={images} />
-            </div>
-          )}
+          <div className="no-print shrink-0">
+            <PrintFicheBtn cardId={`fiche-rd-${commande.id}`} label="🖨 Imprimer fiche" />
+          </div>
         </div>
+
+        {images.length > 0 && (
+          <ClearArticleImages
+            images={images}
+            title={`${commande.reference} — ${commande.clients?.nom || 'Client'} (${destLabel})`}
+            label="🖼 Photos de l’article (haute clarté · imprimables)"
+            printable
+          />
+        )}
 
         {/* Barre de progression double : Fait (émeraude clair) + Finition (vert foncé) */}
         {totalPcs > 0 && (
@@ -710,7 +719,8 @@ export default function RdExpress() {
             return (
               <Card
                 key={t.id}
-                className={`flex flex-col gap-3 border-l-4 ${done ? 'border-l-green-600 bg-green-50/20' : 'border-l-brand'}`}
+                id={`fiche-rd-task-${t.id}`}
+                className={`fiche-card flex flex-col gap-3 border-l-4 ${done ? 'border-l-green-600 bg-green-50/20' : 'border-l-brand'}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -731,16 +741,22 @@ export default function RdExpress() {
                       {ex.etiquetage_operateur ? ` · Étiqueté par ${ex.etiquetage_operateur}` : ''}
                     </div>
                   </div>
+                  <div className="no-print shrink-0">
+                    <PrintFicheBtn cardId={`fiche-rd-task-${t.id}`} label="🖨 Imprimer" />
+                  </div>
                 </div>
 
                 {imgs.length > 0 && (
-                  <ImageThumbs
+                  <ClearArticleImages
                     images={imgs.map((im) => ({
                       source: im.source,
                       url: im.url,
                       titre: im.titre,
                       produit_url: im.produit_url,
                     }))}
+                    title={`${t.titre} (${destLabel})`}
+                    label="🖼 Photos de l’article (haute clarté · imprimables)"
+                    printable
                   />
                 )}
 

@@ -181,6 +181,122 @@ export function ImageLightbox({ url, titre, produitUrl, onClose }: {
   );
 }
 
+/** Ouvre une fenêtre d'impression propre dédiée aux images d'articles en grand format haute clarté. */
+export function printClearImages(images: PickedImage[], title = 'Photos article') {
+  if (!images.length) return;
+  const w = window.open('', '_blank', 'width=900,height=700');
+  if (!w) {
+    window.print();
+    return;
+  }
+  const safe = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const cards = images
+    .map(
+      (im) => `
+      <div class="photo-card">
+        <img src="${safe(im.url)}" alt="${safe(im.titre || '')}" />
+        ${im.titre ? `<div class="caption">${safe(im.titre)}</div>` : ''}
+      </div>`,
+    )
+    .join('');
+  w.document.write(`<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>${safe(title)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #111; margin: 0; background: #fff; }
+    h1 { font-size: 16px; margin: 0 0 12px 0; padding-bottom: 6px; border-bottom: 2px solid #111; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .photo-card { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+    .photo-card img { width: 100%; max-height: 360px; object-fit: contain; display: block; margin: 0 auto; }
+    .caption { margin-top: 8px; font-size: 12px; font-weight: 700; color: #1f2937; }
+  </style>
+</head>
+<body>
+  <h1>${safe(title)}</h1>
+  <div class="grid">${cards}</div>
+  <script>
+    Promise.all(Array.from(document.images).map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; })))
+      .then(() => { window.focus(); window.print(); });
+  </script>
+</body>
+</html>`);
+  w.document.close();
+}
+
+/** Galerie d'images d'articles grand format, très claire (zoom plein écran + impression dédiée). */
+export function ClearArticleImages({
+  images,
+  title = 'Photos article',
+  label = '🖼 Photos de l’article',
+  printable = true,
+  compact = false,
+}: {
+  images: PickedImage[];
+  title?: string;
+  label?: string;
+  printable?: boolean;
+  compact?: boolean;
+}) {
+  const [zoom, setZoom] = useState<PickedImage | null>(null);
+  if (!images.length) return null;
+
+  return (
+    <div className="clear-print-gallery flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-wide text-ink">
+          {label} ({images.length})
+        </span>
+        {printable && (
+          <button
+            type="button"
+            onClick={() => printClearImages(images, title)}
+            className="no-print inline-flex min-h-[34px] items-center gap-1 rounded-md border border-gray-300 bg-surface px-2.5 py-1 text-xs font-bold text-ink hover:border-brand hover:text-brand"
+          >
+            🖨 Imprimer photo{images.length > 1 ? 's' : ''}
+          </button>
+        )}
+      </div>
+      <div className={`grid gap-2.5 ${compact ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'}`}>
+        {images.map((img, i) => (
+          <button
+            key={`${img.url}-${i}`}
+            type="button"
+            onClick={() => setZoom(img)}
+            className="group flex flex-col overflow-hidden rounded-lg border-2 border-gray-200 bg-white p-1.5 text-left shadow-sm transition-colors hover:border-brand"
+            title="Cliquer pour agrandir en plein écran"
+          >
+            <div className={`flex w-full items-center justify-center overflow-hidden rounded bg-[#FAFAFA] ${compact ? 'h-28' : 'h-44 sm:h-52'}`}>
+              <img
+                src={img.url}
+                alt={img.titre || 'Article'}
+                className="h-full w-full object-contain transition-transform group-hover:scale-[1.02]"
+                loading="lazy"
+              />
+            </div>
+            {img.titre && (
+              <div className="mt-1.5 truncate px-1 text-xs font-semibold text-ink">
+                {img.titre}
+              </div>
+            )}
+          </button>
+        ))}
+      </div>
+      {zoom && (
+        <ImageLightbox
+          url={zoom.url}
+          titre={zoom.titre}
+          produitUrl={zoom.produit_url}
+          onClose={() => setZoom(null)}
+        />
+      )}
+    </div>
+  );
+}
+
 /** Grille de miniatures cliquables (zoom plein écran). */
 export function ImageThumbs({ images, onRemove }: {
   images: PickedImage[];

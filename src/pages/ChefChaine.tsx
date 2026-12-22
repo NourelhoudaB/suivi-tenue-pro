@@ -6,7 +6,8 @@ import { useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
 import type { ChaineFinTache, ChaineReception, SemiFiniMouvement } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
-import { ImageThumbs } from '../components/ImagePicker';
+import { ClearArticleImages, ImageThumbs } from '../components/ImagePicker';
+import { PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
@@ -283,7 +284,7 @@ export default function ChefChaine() {
                       : { border: 'border-gray-200 border-l-4 border-l-ink', badge: 'bg-ink text-white', bar: 'bg-ink', surface: 'bg-slate-50/70 border-slate-200/70', label: 'En attente d\'Étiquetage' };
 
             return (
-              <div key={cmd.id} className={`overflow-hidden rounded-xl border bg-white shadow-sm transition-shadow hover:shadow-md ${tone.border}`}>
+              <div key={cmd.id} id={`fiche-chaine-${cmd.id}`} className={`fiche-card overflow-hidden rounded-xl border bg-white shadow-sm transition-shadow hover:shadow-md ${tone.border}`}>
                 <div
                   role="button"
                   tabIndex={0}
@@ -316,11 +317,12 @@ export default function ChefChaine() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                    {imgs.length > 0 && <ImageThumbs images={imgs} />}
+                    {imgs.length > 0 && !isExpanded && <ImageThumbs images={imgs} />}
+                    <PrintFicheBtn cardId={`fiche-chaine-${cmd.id}`} label="🖨 Imprimer" />
                     <button
                       type="button"
                       onClick={() => toggleExpand(cmd.id)}
-                      className="min-h-[32px] rounded-md border border-gray-200 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-gray-400"
+                      className="no-print min-h-[32px] rounded-md border border-gray-200 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-gray-400"
                     >
                       {isExpanded ? 'Masquer' : `Détails (${cmdMouv.length})`}
                     </button>
@@ -341,6 +343,14 @@ export default function ChefChaine() {
                 {isExpanded && (
                   <>
                     <div className="flex flex-col gap-3 px-4 py-3">
+                      {imgs.length > 0 && (
+                        <ClearArticleImages
+                          images={imgs}
+                          title={`${cmd.reference} — ${cmd.clients?.nom || 'Client'} (${chaineLabel})`}
+                          label="🖼 Photos de l’article (haute clarté · imprimables)"
+                          printable
+                        />
+                      )}
                       {/* Détails des articles + action Terminer (alerte Stock fini) */}
                       {(cmd.commande_lignes ?? []).length > 0 && (
                         <div className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-surface/60 p-2.5 text-xs">

@@ -11,6 +11,7 @@ import type { Priorite, Statut, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, PrioTag, Seg, Spinner, StatusBadge } from '../components/ui';
 import { StatusActions } from '../components/Ordre';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
+import ImagePicker, { ClearArticleImages, type PickedImage } from '../components/ImagePicker';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
@@ -53,7 +54,19 @@ function FicheCoupeCard({ task, userId, cmdImages }: { task: TacheJour; userId: 
     parseCoupeLignes(ex.coupe_lignes, modele, d?.tailles),
   );
   const [remarqueCoupe, setRemarqueCoupe] = useState(ex.remarque_coupe ?? '');
+  const [addedImages, setAddedImages] = useState<PickedImage[]>([]);
   const [saving, setSaving] = useState(false);
+
+  const existingImgs: PickedImage[] = mergeTaskAndCommandeImages(task.task_images, cmdImages).map((im) => ({
+    source: im.source,
+    url: im.url,
+    titre: im.titre,
+    produit_url: im.produit_url,
+  }));
+  const allImages: PickedImage[] = [
+    ...existingImgs,
+    ...addedImages.filter((a) => !existingImgs.some((e) => e.url === a.url)),
+  ];
 
   const isDone = task.statut === 'termine';
   const totalCoupees = lignes.reduce((s, l) => s + (parseInt(l.quantite, 10) || 0), 0);
@@ -156,6 +169,21 @@ function FicheCoupeCard({ task, userId, cmdImages }: { task: TacheJour; userId: 
           extras: nextExtras,
         }, { onConflict: 'tache_id' });
         if (error) throw error;
+
+        if (addedImages.length > 0) {
+          const rowsToInsert = addedImages.map((im) => ({
+            tache_id: task.id,
+            commande_id: task.commande_id,
+            source: im.source,
+            url: im.url,
+            titre: im.titre || modele,
+            produit_url: im.produit_url ?? null,
+          }));
+          const { error: imgErr } = await supabase.from('task_images').insert(rowsToInsert);
+          if (imgErr) throw imgErr;
+          setAddedImages([]);
+          qc.invalidateQueries({ queryKey: ['commande_images'] });
+        }
       }
 
       if (nextStatut) {
@@ -250,6 +278,24 @@ function FicheCoupeCard({ task, userId, cmdImages }: { task: TacheJour; userId: 
           {task.instructions && <span className="w-full text-ink">📝 {task.instructions}</span>}
         </div>
       )}
+
+      {/* Photo(s) de l'article envoyée(s) vers Étiquetage */}
+      <div className="flex flex-col gap-2">
+        <ClearArticleImages
+          images={allImages}
+          title={`${commandeRef ? `${commandeRef} — ` : ''}${modele}`}
+          label="🖼 Photo(s) envoyée(s) vers Étiquetage"
+          compact
+        />
+        {!isDone && (
+          <div className="no-print rounded-lg border border-dashed border-gray-300 bg-surface/50 p-2.5">
+            <div className="mb-1 text-[11px] font-bold text-ink">
+              📸 Joindre / ajouter une photo de l&apos;article pour l&apos;envoi vers Étiquetage
+            </div>
+            <ImagePicker images={addedImages} onChange={setAddedImages} />
+          </div>
+        )}
+      </div>
 
       {/* Tableau Pièces coupées par article & taille */}
       <div className="overflow-hidden rounded border border-gray-300 bg-white">

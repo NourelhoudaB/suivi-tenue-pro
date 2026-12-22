@@ -56,6 +56,20 @@
     overflow: visible !important;
   }
 
+  /* Images d'articles grand format et nettes à l'impression (Chaîne 1, Chaîne 2, R&D Express, Étiquetage, Coupe) */
+  .clear-print-gallery {
+    border: 1px solid #9ca3af !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    background: #ffffff !important;
+  }
+  .clear-print-gallery img {
+    max-height: 240px !important;
+    width: auto !important;
+    max-width: 100% !important;
+    object-fit: contain !important;
+  }
+
   /* Format A5 (148mm × 210mm) pour impression compacte des fiches Matelassage */
   body.printing-a5 {
     background: #ffffff !important;

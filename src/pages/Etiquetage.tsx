@@ -14,6 +14,7 @@ import { formatDate, formatDateTime, formatTaskDuration, matchesOrderSearch } fr
 import type { SemiFiniStock, SortieChaine, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
+import ImagePicker, { ClearArticleImages, type PickedImage } from '../components/ImagePicker';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { parseCoupeLignes } from './Coupe';
 import { SemiFiniPanel } from './SemiFini';
@@ -69,8 +70,20 @@ function FicheEtiquetageCard({
   const [enCoursEtiq, setEnCoursEtiq] = useState(ex.etiquetage_en_cours ?? '');
   const [cestBonQte, setCestBonQte] = useState(ex.etiquetage_cest_bon_qte ?? '');
   const [remarque, setRemarque] = useState(ex.etiquetage_remarque ?? '');
+  const [addedImages, setAddedImages] = useState<PickedImage[]>([]);
   const [saving, setSaving] = useState(false);
   const [showExtras, setShowExtras] = useState(false);
+
+  const existingImgs: PickedImage[] = mergedImgs.map((im) => ({
+    source: im.source,
+    url: im.url,
+    titre: im.titre,
+    produit_url: im.produit_url,
+  }));
+  const allImages: PickedImage[] = [
+    ...existingImgs,
+    ...addedImages.filter((a) => !existingImgs.some((e) => e.url === a.url)),
+  ];
 
   const destinationManager = ex.etiquetage_destination ?? '';
   const operateurManager = ex.etiquetage_operateur ?? '';
@@ -154,6 +167,21 @@ function FicheEtiquetageCard({
           extras: nextExtras,
         }, { onConflict: 'tache_id' });
         if (error) throw error;
+
+        if (addedImages.length > 0) {
+          const rowsToInsert = addedImages.map((im) => ({
+            tache_id: task.id,
+            commande_id: task.commande_id,
+            source: im.source,
+            url: im.url,
+            titre: im.titre || modele,
+            produit_url: im.produit_url ?? null,
+          }));
+          const { error: imgErr } = await supabase.from('task_images').insert(rowsToInsert);
+          if (imgErr) throw imgErr;
+          setAddedImages([]);
+          qc.invalidateQueries({ queryKey: ['commande_images'] });
+        }
 
         if (totalDelta > 0) {
           if (sfRow && remiseOrdo === 0) {
@@ -344,6 +372,24 @@ function FicheEtiquetageCard({
           </span>
         )}
         {ofNumero && <span className="text-xs font-bold text-brand">OF {ofNumero}</span>}
+      </div>
+
+      {/* Photo(s) de l'article reçue(s) de Coupe et envoyée(s) vers les Chaînes */}
+      <div className="flex flex-col gap-2">
+        <ClearArticleImages
+          images={allImages}
+          title={`${commandeRef ? `${commandeRef} — ` : ''}${modele}`}
+          label="🖼 Photo(s) article (Coupe → Étiquetage → Chaîne)"
+          compact
+        />
+        {!isDone && (
+          <div className="no-print rounded-lg border border-dashed border-gray-300 bg-surface/50 p-2.5">
+            <div className="mb-1 text-[11px] font-bold text-ink">
+              📸 Joindre / ajouter une photo pour l&apos;envoi vers {destinationManager ? (DESTINATION_LABELS[destinationManager] ?? destinationManager) : 'la chaîne'}
+            </div>
+            <ImagePicker images={addedImages} onChange={setAddedImages} />
+          </div>
+        )}
       </div>
 
       {/* Suivi Étiquetage : formulaire principal directement visible */}
