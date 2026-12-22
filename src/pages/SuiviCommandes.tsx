@@ -199,6 +199,7 @@ export function CommandesStatusTable({
   const [commercialFilter, setCommercialFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'personnalise' | 'standard' | 'mixte'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'livraison' | 'priorite'>('recent');
+  const [viewMode, setViewMode] = useState<'tableau' | 'cartes'>('tableau');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [expandAll, setExpandAll] = useState(false);
   const [editingCmdId, setEditingCmdId] = useState<string | null>(null);
@@ -598,6 +599,24 @@ export function CommandesStatusTable({
           <option value="livraison">Tri : Livraison la plus proche</option>
         </select>
         {!compact && (
+          <div className="inline-flex rounded-md border border-gray-200 bg-gray-100 p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setViewMode('tableau')}
+              className={`min-h-[34px] rounded px-2.5 transition-colors ${viewMode === 'tableau' ? 'bg-white text-ink shadow-sm' : 'text-gray-500 hover:text-ink'}`}
+            >
+              ☰ Tableau
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('cartes')}
+              className={`min-h-[34px] rounded px-2.5 transition-colors ${viewMode === 'cartes' ? 'bg-white text-ink shadow-sm' : 'text-gray-500 hover:text-ink'}`}
+            >
+              ▤ Cartes
+            </button>
+          </div>
+        )}
+        {!compact && (
           <button
             type="button"
             onClick={() => {
@@ -747,6 +766,81 @@ export function CommandesStatusTable({
                         };
             const parsedUrgence = parseOrderNotesSuivi(cmd.notes).urgence;
 
+            if (!compact && viewMode === 'tableau' && !isExpanded) {
+              return (
+                <div
+                  key={cmd.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => toggleExpand(cmd.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggleExpand(cmd.id);
+                    }
+                  }}
+                  className={`grid cursor-pointer grid-cols-1 items-center gap-2 rounded-xl border bg-white px-4 py-3 transition-colors hover:bg-gray-50/80 sm:grid-cols-12 ${statusTone.border}`}
+                >
+                  {/* Client & Référence */}
+                  <div className="min-w-0 sm:col-span-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-gray-400">▸</span>
+                      <span className="truncate font-serif text-sm font-bold capitalize text-ink">
+                        {cmd.clients?.nom || 'Client'}
+                      </span>
+                      <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
+                        {cmd.reference}
+                      </span>
+                      {parsedUrgence && (
+                        <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-ink">
+                          ⚡ Urgent
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 pl-4 text-[11px] text-gray-500">
+                      <span className={`rounded px-1.5 py-0.5 font-semibold ${typeBadge.cls}`}>{typeBadge.label}</span>
+                      {cmd.chaine_production && (
+                        <span>{DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production}</span>
+                      )}
+                      {cmd.commercial_nom?.trim() && <span>· {cmd.commercial_nom.trim()}</span>}
+                    </div>
+                  </div>
+
+                  {/* Livraison */}
+                  <div className="pl-4 text-xs sm:col-span-2 sm:pl-0">
+                    <span className="mr-1 text-[10px] uppercase text-gray-400 sm:hidden">Livraison :</span>
+                    <span className={`font-bold ${isOverdue ? 'text-brand' : cmd.date_livraison ? 'text-ink' : 'text-gray-400'}`}>
+                      {cmd.date_livraison ? formatDate(cmd.date_livraison) : '—'}
+                    </span>
+                    {isOverdue && <span className="ml-1 text-[10px] font-bold text-brand">(Retard)</span>}
+                  </div>
+
+                  {/* État actuel */}
+                  <div className="pl-4 sm:col-span-3 sm:pl-0">
+                    <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold ${statusTone.badge}`}>
+                      {statusTone.headline}
+                    </span>
+                    <div className="mt-0.5 truncate text-[11px] text-gray-600">
+                      {isTrulyPendingOrdo ? 'Attente dispatch Ordo' : detailed.resume}
+                    </div>
+                  </div>
+
+                  {/* Avancement & Pièces */}
+                  <div className="flex items-center justify-between gap-2 pl-4 sm:col-span-3 sm:justify-end sm:pl-0">
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-gray-200">
+                        <div className={`h-full rounded-full ${statusTone.bar}`} style={{ width: `${progressPct}%` }} />
+                      </div>
+                      <span className="font-mono text-xs font-bold text-ink">{progressPct}%</span>
+                    </div>
+                    <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-bold text-ink ring-1 ring-gray-200">
+                      {totalPcs} pcs
+                    </span>
+                  </div>
+                </div>
+              );
+            }
+
             return (
               <div
                 key={cmd.id}
@@ -828,7 +922,7 @@ export function CommandesStatusTable({
                     <span className="rounded-full bg-surface px-3 py-1 text-xs font-bold text-ink ring-1 ring-gray-200">
                       {totalPcs} pcs{expPcs > 0 ? ` · ${expPcs} liv.` : ''}
                     </span>
-                    {commercialCanEdit && (
+                    {isExpanded && commercialCanEdit && (
                       <>
                         <button
                           type="button"
@@ -858,7 +952,7 @@ export function CommandesStatusTable({
                         )}
                       </>
                     )}
-                    {!compact && (
+                    {isExpanded && !compact && (
                       <>
                         <button
                           type="button"
