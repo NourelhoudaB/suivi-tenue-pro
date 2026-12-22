@@ -218,6 +218,7 @@ export function ReservationsStockPanel({
         .from('commande_lignes')
         .select('id, commande_id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, produit_fini_id, reservation_id, qte_reservee, qte_manquante, modeles(nom), commandes(id, reference, date_livraison, clients(nom))')
         .eq('expedie', false)
+        .eq('type_ligne', 'standard')
         .order('created_at', { ascending: false })
         .limit(200);
       if (error) return [] as CommandeLigneStockRow[];
@@ -484,6 +485,7 @@ export function ReservationsStockPanel({
   const lignesByCommande = useMemo(() => {
     const map = new Map<string, CommandeLigneStockRow[]>();
     for (const ln of activeLignes) {
+      if (ln.type_ligne !== 'standard') continue;
       const arr = map.get(ln.commande_id) ?? [];
       arr.push(ln);
       map.set(ln.commande_id, arr);

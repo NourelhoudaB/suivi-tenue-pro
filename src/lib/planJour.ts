@@ -568,7 +568,47 @@ export interface LigneProgress {
   pret: boolean;
   livree: boolean;
   bloquee: boolean;
+  enRupture?: boolean;
+  qteReservee?: number;
+  qteManquante?: number;
   motifBlocage?: string;
+}
+
+/**
+ * Une commande est en attente chez Ordo tant qu'elle n'est ni livrée/terminée,
+ * ni affectée à une chaîne, et qu'aucune tâche atelier n'a encore été attribuée ou démarrée.
+ */
+export function isCommandeEnAttenteOrdo(
+  cmd: { statut: string; chaine_production?: string | null },
+  tasks: Array<{ statut: string; assigne_a?: string | null; started_at?: string | null }>,
+  livree = false,
+): boolean {
+  if (livree || cmd.statut === 'termine') return false;
+  if (cmd.chaine_production) return false;
+  if (cmd.statut !== 'a_faire') return false;
+  return !tasks.some((t) => t.assigne_a != null || t.statut !== 'a_faire' || t.started_at != null);
+}
+
+/** Extrait le motif de blocage réel d'une tâche bloquée (depuis comptes_rendus). */
+export function getTaskBlockingMotif(
+  t: { statut: string; comptes_rendus?: Array<{ probleme?: string | null; commentaire?: string | null }> | null },
+): string {
+  if (t.statut !== 'bloque' && t.statut !== 'non_fait') return '';
+  const crs = t.comptes_rendus ?? [];
+  for (let i = crs.length - 1; i >= 0; i--) {
+    const p = (crs[i]?.probleme ?? '').trim();
+    if (p) return p;
+    const c = (crs[i]?.commentaire ?? '').trim();
+    if (c) return c;
+  }
+  return '';
+}
+
+/** Une tâche n'est considérée bloquée que si un motif de blocage est renseigné. */
+export function isTaskBlockedWithMotif(
+  t: { statut: string; comptes_rendus?: Array<{ probleme?: string | null; commentaire?: string | null }> | null },
+): boolean {
+  return Boolean(getTaskBlockingMotif(t));
 }
 
 export interface CommandeDetailedProgress {
@@ -590,10 +630,10 @@ function inferLineType(l: LigneSuiviInput): TypeLigne {
   return 'personnalise';
 }
 
-function matchTasksForLine(
-  tasks: Pick<TacheJour, 'role_cible' | 'statut' | 'modele' | 'tache_details'>[],
+function matchTasksForLine<T extends Pick<TacheJour, 'role_cible' | 'statut' | 'modele' | 'tache_details'>>(
+  tasks: T[],
   l: LigneSuiviInput,
-): Pick<TacheJour, 'role_cible' | 'statut' | 'modele' | 'tache_details'>[] {
+): T[] {
   const byId = tasks.filter((t) => t.tache_details?.extras?.commande_ligne_id === l.id);
   if (byId.length > 0) return byId;
   const art = (l.modeles?.nom ?? '').trim().toLowerCase();
@@ -607,7 +647,7 @@ function matchTasksForLine(
 
 /** Calcule l'état détaillé par ligne (standard vs personnalisé) puis l'état global d'une commande. */
 export function computeCommandeDetailedProgress(
-  tasks: Pick<TacheJour, 'role_cible' | 'statut' | 'modele' | 'tache_details'>[],
+  tasks: Array<Pick<TacheJour, 'role_cible' | 'statut' | 'modele' | 'tache_details'> & { comptes_rendus?: Array<{ probleme?: string | null; commentaire?: string | null }> | null }>,
   lignes: LigneSuiviInput[] = [],
   chaineProduction?: string | null,
 ): CommandeDetailedProgress {
@@ -620,7 +660,7 @@ export function computeCommandeDetailedProgress(
     const typeLigne = inferLineType(l);
     const article = l.modeles?.nom ?? 'Article';
     const lineTasks = matchTasksForLine(tasks, l);
-    const blockedTask = lineTasks.find((t) => t.statut === 'bloque' || t.statut === 'non_fait');
+    const blockedTask = lineTasks.find((t) => isTaskBlockedWithMotif(t));
 
     if (l.expedie || l.statut_ligne === 'livre') {
       return {
@@ -634,6 +674,9 @@ export function computeCommandeDetailedProgress(
         pret: true,
         livree: true,
         bloquee: false,
+        enRupture: false,
+        qteReservee: l.quantite,
+        qteManquante: 0,
       };
     }
 
@@ -641,6 +684,7 @@ export function computeCommandeDetailedProgress(
       const st = l.statut_ligne ?? 'a_reserver';
       const reassortTasks = lineTasks.filter((t) => t.tache_details?.extras?.reassort_stock === '1' || t.role_cible === 'traceur');
       if (st === 'reserve' || st === 'disponible') {
+        const resQte = (l.qte_reservee ?? 0) > 0 ? l.qte_reservee! : l.quantite;
         return {
           id: l.id,
           article,
@@ -651,7 +695,11 @@ export function computeCommandeDetailedProgress(
           etape: STATUT_LIGNE_LABELS[st] ?? 'Réservé',
           pret: true,
           livree: false,
-          bloquee: false,
+          bloquee: Boolean(blockedTask),
+          enRupture: false,
+          qteReservee: resQte,
+          qteManquante: 0,
+          motifBlocage: blockedTask ? getTaskBlockingMotif(blockedTask) : undefined,
         };
       }
       if (st === 'en_rupture' || st === 'reassort_en_cours') {
@@ -668,12 +716,18 @@ export function computeCommandeDetailedProgress(
             etape: 'Disponible',
             pret: true,
             livree: false,
-            bloquee: false,
+            bloquee: Boolean(blockedTask),
+            enRupture: false,
+            qteReservee: l.quantite,
+            qteManquante: 0,
+            motifBlocage: blockedTask ? getTaskBlockingMotif(blockedTask) : undefined,
           };
         }
+        const qteRes = Math.max(0, l.qte_reservee ?? 0);
+        const qteManq = (l.qte_manquante ?? 0) > 0 ? l.qte_manquante! : Math.max(0, l.quantite - qteRes);
         const partialLabel =
-          (l.qte_reservee ?? 0) > 0 && (l.qte_manquante ?? 0) > 0
-            ? `Partiel (${l.qte_reservee} rés., manque ${l.qte_manquante})`
+          qteRes > 0 && qteManq > 0
+            ? `Partiel (${qteRes} rés., manque ${qteManq})`
             : null;
         const etape = activeReassort
           ? `Réassort (${ROLE_LABELS[activeReassort.role_cible]})${partialLabel ? ` · ${partialLabel}` : ''}`
@@ -682,6 +736,7 @@ export function computeCommandeDetailedProgress(
             : st === 'reassort_en_cours'
               ? 'Réassort en cours'
               : 'En rupture';
+        // Une rupture de stock ne bloque PAS la commande : le blocage dépend uniquement du motif de blocage.
         return {
           id: l.id,
           article,
@@ -692,8 +747,11 @@ export function computeCommandeDetailedProgress(
           etape,
           pret: false,
           livree: false,
-          bloquee: true,
-          motifBlocage: partialLabel ?? (st === 'en_rupture' ? 'Rupture de stock fini' : 'Réassort en cours'),
+          bloquee: Boolean(blockedTask),
+          enRupture: true,
+          qteReservee: qteRes,
+          qteManquante: qteManq,
+          motifBlocage: blockedTask ? getTaskBlockingMotif(blockedTask) : undefined,
         };
       }
       return {
@@ -706,7 +764,11 @@ export function computeCommandeDetailedProgress(
         etape: STATUT_LIGNE_LABELS[st] ?? 'À réserver',
         pret: false,
         livree: false,
-        bloquee: false,
+        bloquee: Boolean(blockedTask),
+        enRupture: false,
+        qteReservee: l.qte_reservee ?? 0,
+        qteManquante: l.qte_manquante ?? 0,
+        motifBlocage: blockedTask ? getTaskBlockingMotif(blockedTask) : undefined,
       };
     }
 
@@ -746,14 +808,15 @@ export function computeCommandeDetailedProgress(
       pret,
       livree: false,
       bloquee: Boolean(blockedTask),
-      motifBlocage: blockedTask ? `Bloqué à ${ROLE_LABELS[blockedTask.role_cible]}` : undefined,
+      enRupture: false,
+      motifBlocage: blockedTask ? getTaskBlockingMotif(blockedTask) : undefined,
     };
   });
 
   const totalLignes = detailed.length;
   const pretesCount = detailed.filter((l) => l.pret || l.livree).length;
   const livreesCount = detailed.filter((l) => l.livree).length;
-  const rupturesCount = detailed.filter((l) => l.typeLigne === 'standard' && l.bloquee).length;
+  const rupturesCount = detailed.filter((l) => l.enRupture).length;
   const enModelisationCount = detailed.filter((l) => l.typeLigne === 'personnalise' && l.etape.toLowerCase().includes('modéliste')).length;
   const bloqueesCount = detailed.filter((l) => l.bloquee).length;
 
@@ -765,8 +828,7 @@ export function computeCommandeDetailedProgress(
       parts.push(`${pretesCount}/${totalLignes} ligne(s) prête(s)`);
       if (rupturesCount > 0) parts.push(`${rupturesCount} en rupture`);
       if (enModelisationCount > 0) parts.push(`${enModelisationCount} en modélisation`);
-      const otherBlocked = bloqueesCount - rupturesCount;
-      if (otherBlocked > 0) parts.push(`${otherBlocked} bloquée(s)`);
+      if (bloqueesCount > 0) parts.push(`${bloqueesCount} bloquée(s)`);
     }
   } else {
     parts.push('Aucune ligne');

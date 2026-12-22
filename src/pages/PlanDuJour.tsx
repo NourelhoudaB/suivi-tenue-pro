@@ -152,7 +152,7 @@ interface FormState {
 }
 
 const emptyForm = (role: ProductionRole = 'modeliste'): FormState => ({
-  role_cible: role, assigne_a: '', commande_id: '', commande_ref: '', ordre_id: '', of_numero: '', modele: '',
+  role_cible: role === 'responsable_stock' ? 'modeliste' : role, assigne_a: '', commande_id: '', commande_ref: '', ordre_id: '', of_numero: '', modele: '',
   titre: '', instructions: '', priorite: 'normale', type_travail: 'fabrication', echeance: '',
   tissu_ref: '', tissu_couleur: '', tissu_dispo_m: '', laize_cm: '', nb_plis: '',
   fournisseur: '', longueur_matelas: '', lot: '', tailles_txt: '', quantite_prevue: '',
@@ -978,7 +978,7 @@ export default function PlanDuJour() {
                   <span className="text-xs font-bold uppercase tracking-wider text-ink">Poste cible</span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
-                  {PRODUCTION_ROLES.map((r) => (
+                  {PRODUCTION_ROLES.filter((r) => r !== 'responsable_stock').map((r) => (
                     <button
                       key={r} type="button"
                       onClick={() => {
@@ -1006,7 +1006,7 @@ export default function PlanDuJour() {
                   </label>
                   <Select value={form.assigne_a} onChange={(e) => setForm({ ...form, assigne_a: e.target.value })} className="!min-h-[42px] w-full bg-white text-xs">
                     <option value="">À prendre (équipe)</option>
-                    {(roleUsers.length ? roleUsers : activeUsers).map((u) => {
+                    {(roleUsers.length ? roleUsers : activeUsers.filter((u) => u.role !== 'responsable_stock')).map((u) => {
                       const cnt = taskCountByUser.get(u.id) ?? 0;
                       return (
                         <option key={u.id} value={u.id}>

@@ -313,7 +313,7 @@ function FicheTraceurCard({
   }
 
   return (
-    <Card id={`fiche-${task.id}`} className="fiche-card flex flex-col gap-3">
+    <Card id={`fiche-${task.id}`} className="fiche-card traceur-print-card flex flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
@@ -811,7 +811,7 @@ function CompactTraceurRow({
 
   return (
     <div
-      className={`rounded-xl border bg-white p-4 shadow-sm ${
+      className={`no-print rounded-xl border bg-white p-4 shadow-sm ${
         task.priorite === 'haute' && !isDone ? 'border-l-4 border-brand' : 'border-gray-200'
       }`}
     >
@@ -1123,6 +1123,7 @@ export default function Traceur() {
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="no-print">
       <PageTitle
         right={
           <div className="flex items-center gap-2">
@@ -1159,17 +1160,18 @@ export default function Traceur() {
       >
         Fiche Traceur
       </PageTitle>
+      </div>
 
       <Input
         type="search"
         placeholder="Rechercher par N° commande (ex: CMD-…), article, client…"
         value={searchCmd}
         onChange={(e) => setSearchCmd(e.target.value)}
-        className="!min-h-[40px] w-full text-xs"
+        className="no-print !min-h-[40px] w-full text-xs"
       />
 
       {isTraceur && showNewTrace && (
-        <Card className="flex flex-col gap-3 border-2 border-brand p-4 text-xs">
+        <Card className="no-print flex flex-col gap-3 border-2 border-brand p-4 text-xs">
           <div className="font-serif text-sm font-bold text-ink">+ Nouveau tracé (un ou plusieurs articles)</div>
           <div className="grid gap-2 sm:grid-cols-2">
             <div>
@@ -1346,9 +1348,9 @@ export default function Traceur() {
             {/* 1. EN COURS : Fiche complète prête à remplir */}
             <section
               aria-label="Tracé en cours"
-              className="rounded-2xl border-2 border-orange-300 bg-orange-50/70 p-3 sm:p-4"
+              className="rounded-2xl border-2 border-orange-300 bg-orange-50/70 p-3 sm:p-4 print:border-0 print:bg-transparent print:p-0"
             >
-              <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="no-print mb-3 flex items-center justify-between gap-2">
                 <h2 className="font-serif text-lg font-extrabold text-orange-950">
                   ▶ En cours
                 </h2>
@@ -1357,11 +1359,11 @@ export default function Traceur() {
                 </span>
               </div>
               {grouped.enCours.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-orange-300 bg-white/80 px-4 py-3 text-sm text-orange-900">
+                <p className="no-print rounded-xl border border-dashed border-orange-300 bg-white/80 px-4 py-3 text-sm text-orange-900">
                   Aucun tracé en cours. Appuyez sur <strong>▶ Démarrer</strong> ci-dessous pour ouvrir la fiche.
                 </p>
               ) : (
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-4 print:block">
                   {grouped.enCours.map((t) => (
                     <FicheTraceurCard
                       key={t.id}
@@ -1379,17 +1381,19 @@ export default function Traceur() {
             </section>
 
             {/* 2. À FAIRE AUJOURD'HUI : cartes compactes */}
-            <section aria-label={todoTitle} className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
+            <section aria-label={todoTitle} className="flex flex-col gap-3 print:block">
+              <div className="no-print flex items-center justify-between gap-2">
                 <h2 className="font-serif text-lg font-extrabold text-ink">{todoTitle}</h2>
                 <span className="rounded-full bg-ink px-3 py-0.5 text-sm font-extrabold text-white">
                   {grouped.aFaireAujourdhui.length}
                 </span>
               </div>
               {grouped.aFaireAujourdhui.length === 0 ? (
-                <Empty text="Aucun tracé à faire pour cette date." />
+                <div className="no-print">
+                  <Empty text="Aucun tracé à faire pour cette date." />
+                </div>
               ) : (
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-3 print:block">
                   {grouped.aFaireAujourdhui.map((t) => (
                     <CompactTraceurRow
                       key={t.id}
@@ -1407,12 +1411,12 @@ export default function Traceur() {
             </section>
 
             {/* 3. EN RETARD (replié par défaut) */}
-            <section aria-label="En retard" className="rounded-2xl border border-red-200 bg-red-50/40">
+            <section aria-label="En retard" className="rounded-2xl border border-red-200 bg-red-50/40 print:border-0 print:bg-transparent">
               <button
                 type="button"
                 onClick={() => setRetardOpen((v) => !v)}
                 aria-expanded={retardOpen}
-                className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                className="no-print flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
               >
                 <div className="flex items-center gap-2.5">
                   <span className="text-lg font-bold text-brand">{retardOpen ? '▾' : '▸'}</span>
@@ -1447,12 +1451,12 @@ export default function Traceur() {
             </section>
 
             {/* 4. TERMINÉES AUJOURD'HUI (replié par défaut) */}
-            <section aria-label={doneTitle} className="rounded-2xl border border-green-200 bg-green-50/40">
+            <section aria-label={doneTitle} className="rounded-2xl border border-green-200 bg-green-50/40 print:border-0 print:bg-transparent">
               <button
                 type="button"
                 onClick={() => setDoneOpen((v) => !v)}
                 aria-expanded={doneOpen}
-                className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                className="no-print flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
               >
                 <div className="flex items-center gap-2.5">
                   <span className="text-lg font-bold text-green-700">{doneOpen ? '▾' : '▸'}</span>

@@ -5,7 +5,14 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis
 import { supabase } from '../lib/supabase';
 import { Card, Empty, Input, PageTitle, Seg, Spinner, StageTag } from '../components/ui';
 import { PRODUCTION_ROLES, ROLE_LABELS, STAGES, STAGE_LABELS } from '../lib/constants';
-import { computeBilanStats, shiftDate, todayDateStr, useTachesPeriode } from '../lib/planJour';
+import {
+  computeBilanStats,
+  isCommandeEnAttenteOrdo,
+  isTaskBlockedWithMotif,
+  shiftDate,
+  todayDateStr,
+  useTachesPeriode,
+} from '../lib/planJour';
 import type { Etape, Statut } from '../lib/types';
 import { formatDate, todayTN } from '../lib/format';
 
@@ -42,17 +49,42 @@ export default function Tableau() {
   const cmdStats = useQuery({
     queryKey: ['dashboard', 'commandes_summary'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('commandes')
-        .select('id, statut, date_livraison')
-        .limit(500);
-      if (error) return { actives: 0, enRetard: 0, terminees: 0 };
-      const rows = data ?? [];
+      const [cmdsRes, tasksRes] = await Promise.all([
+        supabase
+          .from('commandes')
+          .select('id, statut, date_livraison, chaine_production')
+          .limit(500),
+        supabase
+          .from('taches_jour')
+          .select('commande_id, statut, assigne_a, started_at')
+          .not('commande_id', 'is', null)
+          .limit(2000),
+      ]);
+      if (cmdsRes.error) return { enProduction: 0, attenteOrdo: 0, enRetard: 0, terminees: 0 };
+      const rows = cmdsRes.data ?? [];
+      const tasksByCmd = new Map<string, Array<{ statut: string; assigne_a?: string | null; started_at?: string | null }>>();
+      for (const t of tasksRes.data ?? []) {
+        if (!t.commande_id) continue;
+        const arr = tasksByCmd.get(t.commande_id) ?? [];
+        arr.push(t);
+        tasksByCmd.set(t.commande_id, arr);
+      }
       const today = todayTN();
-      const actives = rows.filter((c) => c.statut !== 'termine').length;
-      const enRetard = rows.filter((c) => c.statut !== 'termine' && c.date_livraison && c.date_livraison < today).length;
-      const terminees = rows.filter((c) => c.statut === 'termine').length;
-      return { actives, enRetard, terminees };
+      let enProduction = 0;
+      let attenteOrdo = 0;
+      let enRetard = 0;
+      let terminees = 0;
+      for (const c of rows) {
+        if (c.statut === 'termine') {
+          terminees++;
+          continue;
+        }
+        const pendingOrdo = isCommandeEnAttenteOrdo(c, tasksByCmd.get(c.id) ?? [], false);
+        if (pendingOrdo) attenteOrdo++;
+        else enProduction++;
+        if (c.date_livraison && c.date_livraison < today) enRetard++;
+      }
+      return { enProduction, attenteOrdo, enRetard, terminees };
     },
   });
 
@@ -79,7 +111,7 @@ export default function Tableau() {
       const aFaire = list.filter((t) => t.statut === 'a_faire').length;
       const enCours = list.filter((t) => t.statut === 'en_cours').length;
       const termine = list.filter((t) => t.statut === 'termine').length;
-      const bloque = list.filter((t) => t.statut === 'bloque' || t.statut === 'non_fait').length;
+      const bloque = list.filter((t) => isTaskBlockedWithMotif(t)).length;
       const pct = total > 0 ? Math.round((termine / total) * 100) : 0;
       return { role, label: ROLE_LABELS[role], total, aFaire, enCours, termine, bloque, pct };
     }).filter((r) => r.total > 0);
@@ -90,7 +122,7 @@ export default function Tableau() {
   const today = todayTN();
   const actifs = (ordres.data ?? []).filter((o) => !(o.stage === 'semi_fini' && o.status === 'termine'));
   const late = actifs.filter((o) => o.due_date && o.due_date < today);
-  const blocked = periodStats.bloquees + periodStats.nonFaites;
+  const blocked = periodTasks.filter((t) => isTaskBlockedWithMotif(t)).length;
 
   const waiting = STAGES.map((s) => ({
     stage: s,
@@ -188,12 +220,14 @@ export default function Tableau() {
         </div>
 
         <Link to="/suivi-commandes" className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-colors hover:border-ink">
-          <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Commandes actives</div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">En production</div>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-3xl font-extrabold text-ink">{cmdStats.data?.actives ?? '—'}</span>
+            <span className="text-3xl font-extrabold text-ink">{cmdStats.data?.enProduction ?? '—'}</span>
             <span className="text-xs font-semibold text-green-700">{cmdStats.data?.terminees ?? 0} livrées</span>
           </div>
-          <div className="mt-2 text-[11px] font-medium text-gray-500">Voir le suivi des commandes →</div>
+          <div className="mt-2 text-[11px] font-medium text-gray-500">
+            {cmdStats.data?.attenteOrdo ?? 0} en attente Ordo (exclues)
+          </div>
         </Link>
 
         <div className={`rounded-xl border p-4 shadow-sm ${(cmdStats.data?.enRetard ?? 0) + late.length > 0 ? 'border-red-300 bg-red-50/50' : 'border-gray-200 bg-white'}`}>

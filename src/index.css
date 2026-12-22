@@ -15,8 +15,46 @@
   .ticket, .fiche-card { break-inside: avoid; page-break-inside: avoid; }
   body.printing-single-fiche .fiche-card:not(.print-target) { display: none !important; }
   body.printing-single-fiche .print-hide-on-single { display: none !important; }
+  body.printing-single-fiche main :not(.print-target):not(.print-target *):not(:has(.print-target)) {
+    display: none !important;
+  }
+  body.printing-single-fiche .print-target {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+  body.printing-single-fiche .no-print,
+  body.printing-single-fiche .print-target .no-print {
+    display: none !important;
+  }
   body.printing-single-fiche section { border: none !important; background: transparent !important; padding: 0 !important; }
   input, select, textarea { border-color: #d1d5db !important; box-shadow: none !important; }
+
+  /* Fiche Traceur : chaque fiche complète sur sa propre page, sans coupure ni mélange */
+  .traceur-print-card {
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+    break-after: page;
+    page-break-after: always;
+    border: 1px solid #9ca3af !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+  .traceur-print-card:last-of-type,
+  body.printing-single-fiche .traceur-print-card.print-target {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
+  .traceur-print-card > div,
+  .traceur-print-card tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .traceur-print-card .overflow-x-auto {
+    overflow: visible !important;
+  }
 
   /* Format A5 (148mm × 210mm) pour impression compacte des fiches Matelassage */
   body.printing-a5 {

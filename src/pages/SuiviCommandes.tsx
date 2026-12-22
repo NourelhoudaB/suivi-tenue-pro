@@ -3,11 +3,19 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { computeCommandeDetailedProgress, computeCommandeProgress, useCommandeImages, type BranchStatus } from '../lib/planJour';
+import {
+  computeCommandeDetailedProgress,
+  computeCommandeProgress,
+  getTaskBlockingMotif,
+  isCommandeEnAttenteOrdo,
+  isTaskBlockedWithMotif,
+  useCommandeImages,
+  type BranchStatus,
+} from '../lib/planJour';
 import { DESTINATION_LABELS, isRdOrExpress, ROLE_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
 import { generateBonCommandePdf } from '../lib/bonCommandePdf';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
-import type { StatutLigne, TacheJour, TypeLigne } from '../lib/types';
+import type { DemandeManqueOrdo, StatutLigne, TacheJour, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs } from '../components/ImagePicker';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
@@ -90,8 +98,10 @@ interface AggregatedStage {
   status: 'termine' | 'en_cours' | 'bloque' | 'a_faire';
 }
 
-function aggregateStages(tasks: Pick<TacheJour, 'role_cible' | 'statut'>[]): AggregatedStage[] {
-  const byRole = new Map<string, Pick<TacheJour, 'role_cible' | 'statut'>[]>();
+function aggregateStages(
+  tasks: Array<Pick<TacheJour, 'role_cible' | 'statut'> & { comptes_rendus?: Array<{ probleme?: string | null; commentaire?: string | null }> | null }>,
+): AggregatedStage[] {
+  const byRole = new Map<string, Array<Pick<TacheJour, 'role_cible' | 'statut'> & { comptes_rendus?: Array<{ probleme?: string | null; commentaire?: string | null }> | null }>>();
   for (const t of tasks) {
     const list = byRole.get(t.role_cible) ?? [];
     list.push(t);
@@ -103,7 +113,7 @@ function aggregateStages(tasks: Pick<TacheJour, 'role_cible' | 'statut'>[]): Agg
       const total = list.length;
       const done = list.filter((t) => t.statut === 'termine').length;
       const inProgress = list.filter((t) => t.statut === 'en_cours').length;
-      const blocked = list.filter((t) => t.statut === 'bloque').length;
+      const blocked = list.filter((t) => isTaskBlockedWithMotif(t)).length;
       const status: AggregatedStage['status'] =
         blocked > 0
           ? 'bloque'
@@ -413,14 +423,38 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('taches_jour')
-        .select('id, commande_id, role_cible, assigne_a, statut, started_at, modele, last_update_at, last_update_by, last_update_role, last_update_summary, updated_at, tache_details(extras)')
+        .select('id, commande_id, role_cible, assigne_a, statut, started_at, modele, last_update_at, last_update_by, last_update_role, last_update_summary, updated_at, tache_details(extras), comptes_rendus(probleme, commentaire, created_at)')
         .not('commande_id', 'is', null)
         .order('created_at', { ascending: false })
         .limit(1000);
       if (error) throw error;
-      return (data ?? []) as unknown as Pick<TacheJour, 'id' | 'commande_id' | 'role_cible' | 'assigne_a' | 'statut' | 'started_at' | 'modele' | 'last_update_at' | 'last_update_by' | 'last_update_role' | 'last_update_summary' | 'updated_at' | 'tache_details'>[];
+      return (data ?? []) as unknown as Pick<TacheJour, 'id' | 'commande_id' | 'role_cible' | 'assigne_a' | 'statut' | 'started_at' | 'modele' | 'last_update_at' | 'last_update_by' | 'last_update_role' | 'last_update_summary' | 'updated_at' | 'tache_details' | 'comptes_rendus'>[];
     },
   });
+
+  const { data: allManquesOrdo = [] } = useQuery({
+    queryKey: ['demandes_manque_ordo', 'suivi_commandes'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('demandes_manque_ordo')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (error) return [] as DemandeManqueOrdo[];
+      return (data ?? []) as DemandeManqueOrdo[];
+    },
+  });
+
+  const manquesByCommande = useMemo(() => {
+    const map = new Map<string, DemandeManqueOrdo[]>();
+    for (const m of allManquesOrdo) {
+      if (!m.commande_id) continue;
+      const arr = map.get(m.commande_id) ?? [];
+      arr.push(m);
+      map.set(m.commande_id, arr);
+    }
+    return map;
+  }, [allManquesOrdo]);
 
   const tasksByCommande = useMemo(() => {
     const map = new Map<string, typeof allTasks>();
@@ -438,24 +472,61 @@ export function CommandesStatusTable({
   const enriched = useMemo(() => {
     return commandes.map((c) => {
       const tasks = tasksByCommande.get(c.id) ?? [];
+      const cmdManques = manquesByCommande.get(c.id) ?? [];
       const progress = computeCommandeProgress(tasks, c.commande_lignes);
       const detailed = computeCommandeDetailedProgress(tasks, c.commande_lignes ?? [], c.chaine_production);
       const totalPcs = (c.commande_lignes ?? []).reduce((s, l) => s + l.quantite, 0);
       const expPcs = (c.commande_lignes ?? []).filter((l) => l.expedie).reduce((s, l) => s + l.quantite, 0);
       const aggStages = aggregateStages(tasks);
-      const isTrulyPendingOrdo = !c.chaine_production && c.statut === 'a_faire' && tasks.length === 0;
-      const isBlocked = detailed.bloqueesCount > 0 || aggStages.some((s) => s.status === 'bloque');
+      const isTrulyPendingOrdo = isCommandeEnAttenteOrdo(c, tasks, progress.livree);
+      const blockedMotifs = tasks
+        .filter((t) => isTaskBlockedWithMotif(t))
+        .map((t) => `${STAGE_SHORT_LABELS[t.role_cible] ?? t.role_cible} : ${getTaskBlockingMotif(t)}`);
+      const isBlocked = blockedMotifs.length > 0;
       const isOverdue = Boolean(c.date_livraison) && !progress.livree && c.date_livraison! < todayIso;
       const hasUrgence = Boolean(parseOrderNotesSuivi(c.notes).urgence);
+      const stdLines = (c.commande_lignes ?? []).filter((l) => l.type_ligne === 'standard');
+      const stockArticleDetails = stdLines.map((l) => {
+        const isResDone = l.expedie || l.statut_ligne === 'reserve' || l.statut_ligne === 'disponible';
+        const qteReservee = isResDone
+          ? ((l.qte_reservee ?? 0) > 0 ? l.qte_reservee! : l.quantite)
+          : Math.max(0, l.qte_reservee ?? 0);
+        const qteRupture =
+          l.statut_ligne === 'en_rupture' || l.statut_ligne === 'reassort_en_cours'
+            ? ((l.qte_manquante ?? 0) > 0 ? l.qte_manquante! : Math.max(0, l.quantite - qteReservee))
+            : Math.max(0, l.qte_manquante ?? 0);
+        const manqueOrdo = cmdManques.find((m) => m.commande_ligne_id === l.id) ?? null;
+        return {
+          id: l.id,
+          article: l.modeles?.nom ?? 'Article',
+          couleur: l.couleur || '—',
+          taille: l.taille || '—',
+          demandee: l.quantite,
+          reservee: qteReservee,
+          rupture: qteRupture,
+          statutLigne: l.statut_ligne ?? 'a_reserver',
+          manqueOrdo,
+        };
+      });
+      const totalRupturePcs = stockArticleDetails.reduce((s, d) => s + d.rupture, 0);
+      const totalReserveePcs = stockArticleDetails.reduce((s, d) => s + d.reservee, 0);
+      const hasRuptureAlert = totalRupturePcs > 0 || cmdManques.length > 0;
       const priorityScore =
         (isBlocked ? 100 : 0) +
         (isOverdue ? 80 : 0) +
         (hasUrgence ? 50 : 0) +
+        (hasRuptureAlert ? 30 : 0) +
         (isTrulyPendingOrdo ? 20 : 0) +
         (progress.livree ? -100 : 0);
       return {
         cmd: c,
         tasks,
+        cmdManques,
+        stockArticleDetails,
+        totalRupturePcs,
+        totalReserveePcs,
+        hasRuptureAlert,
+        blockedMotifs,
         progress,
         detailed,
         totalPcs,
@@ -468,7 +539,7 @@ export function CommandesStatusTable({
         priorityScore,
       };
     });
-  }, [commandes, tasksByCommande, todayIso]);
+  }, [commandes, tasksByCommande, manquesByCommande, todayIso]);
 
   const counts = useMemo(() => {
     let retard = 0;
@@ -669,7 +740,7 @@ export function CommandesStatusTable({
         <Empty text="Aucune commande ne correspond à ces filtres." />
       ) : (
         <div className="flex flex-col gap-2.5">
-          {rows.map(({ cmd, tasks: cmdTasksList, progress, detailed, totalPcs, expPcs, aggStages, isTrulyPendingOrdo, isBlocked, isOverdue }) => {
+          {rows.map(({ cmd, tasks: cmdTasksList, cmdManques, stockArticleDetails, totalRupturePcs, totalReserveePcs, hasRuptureAlert, blockedMotifs, progress, detailed, totalPcs, expPcs, aggStages, isTrulyPendingOrdo, isBlocked, isOverdue }) => {
             const cmdImgs = imagesByCmd?.[cmd.id] ?? [];
             const typeBadge =
               detailed.typeCommande === 'mixte'
@@ -817,11 +888,22 @@ export function CommandesStatusTable({
 
                   {/* État actuel */}
                   <div className="pl-4 sm:col-span-3 sm:pl-0">
-                    <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold ${statusTone.badge}`}>
-                      {statusTone.headline}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold ${statusTone.badge}`}>
+                        {statusTone.headline}
+                      </span>
+                      {hasRuptureAlert && (
+                        <span className="inline-block rounded-md border border-orange-300 bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-950">
+                          🚨 Rupture ({totalRupturePcs} pcs)
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-0.5 truncate text-[11px] text-gray-600">
-                      {isTrulyPendingOrdo ? 'Attente dispatch Ordo' : detailed.resume}
+                      {isBlocked && blockedMotifs[0]
+                        ? `Motif : ${blockedMotifs[0]}`
+                        : isTrulyPendingOrdo
+                          ? 'Attente dispatch Ordo'
+                          : detailed.resume}
                     </div>
                   </div>
 
@@ -1004,6 +1086,11 @@ export function CommandesStatusTable({
                       <span className={`rounded-md px-2.5 py-0.5 text-xs font-bold ${statusTone.badge}`}>
                         {statusTone.headline}
                       </span>
+                      {hasRuptureAlert && (
+                        <span className="rounded-md border border-orange-300 bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-950">
+                          🚨 Alerte rupture Ordo · {totalRupturePcs} pcs en rupture{totalReserveePcs > 0 ? ` · ${totalReserveePcs} réservées` : ''}
+                        </span>
+                      )}
                       <span className="text-xs font-medium text-gray-700">
                         {isTrulyPendingOrdo ? 'En attente de dispatch par le service Ordo' : detailed.resume}
                       </span>
@@ -1018,6 +1105,79 @@ export function CommandesStatusTable({
                       <span className="font-mono text-[11px] font-bold text-ink">{progressPct}%</span>
                     </div>
                   </div>
+
+                  {isBlocked && blockedMotifs.length > 0 && (
+                    <div className="mt-2 rounded-md border border-red-200 bg-white/90 px-2.5 py-1.5 text-xs text-red-900">
+                      <strong>Motif de blocage :</strong> {blockedMotifs.join(' · ')}
+                    </div>
+                  )}
+
+                  {/* Détail alerte rupture Ordo & stock par article (toujours visible si rupture/alerte) */}
+                  {hasRuptureAlert && stockArticleDetails.length > 0 && (
+                    <div className="mt-2 overflow-hidden rounded-lg border border-orange-300 bg-white text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-orange-200 bg-orange-50 px-3 py-1.5">
+                        <span className="font-bold text-orange-950">
+                          🚨 Alerte rupture stock — Détail par article ({stockArticleDetails.length})
+                        </span>
+                        {cmdManques.length > 0 && (
+                          <span className="text-[11px] font-semibold text-orange-900">
+                            {cmdManques.filter((m) => m.statut === 'en_attente').length > 0
+                              ? `⏳ ${cmdManques.filter((m) => m.statut === 'en_attente').length} alerte(s) en attente Ordo`
+                              : '✔ Décision Ordo enregistrée'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-left text-[11px]">
+                          <thead>
+                            <tr className="border-b border-gray-100 bg-surface/70 text-[10px] font-bold uppercase text-gray-500">
+                              <th className="px-2.5 py-1.5">Article</th>
+                              <th className="px-2 py-1.5 text-center">Demandée</th>
+                              <th className="px-2 py-1.5 text-center">Existante &amp; réservée</th>
+                              <th className="px-2 py-1.5 text-center">En rupture</th>
+                              <th className="px-2.5 py-1.5">État / Décision Ordo</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {stockArticleDetails.map((d) => {
+                              const decisionLabel = d.manqueOrdo
+                                ? d.manqueOrdo.statut === 'en_attente'
+                                  ? '⏳ En attente Ordo'
+                                  : d.manqueOrdo.statut === 'fournisseur'
+                                    ? '📞 Appel fournisseur'
+                                    : d.manqueOrdo.statut === 'reassort_traceur'
+                                      ? '📐 Réassort → Traceur'
+                                      : d.manqueOrdo.statut === 'envoye_modeliste'
+                                        ? '✂ Envoyé Modéliste'
+                                        : '📝 Décision Ordo'
+                                : d.rupture > 0
+                                  ? '⚠ En rupture'
+                                  : d.reservee >= d.demandee
+                                    ? '✔ Réservée'
+                                    : STATUT_LIGNE_LABELS[d.statutLigne] ?? d.statutLigne;
+                              return (
+                                <tr key={d.id} className={d.rupture > 0 ? 'bg-orange-50/40' : ''}>
+                                  <td className="px-2.5 py-1.5 font-semibold text-ink">
+                                    <span className="capitalize">{d.article}</span>
+                                    <span className="ml-1 text-gray-500">· {d.couleur} · T.{d.taille}</span>
+                                  </td>
+                                  <td className="px-2 py-1.5 text-center font-bold text-ink">{d.demandee}</td>
+                                  <td className="px-2 py-1.5 text-center font-bold text-green-700">{d.reservee}</td>
+                                  <td className={`px-2 py-1.5 text-center font-bold ${d.rupture > 0 ? 'text-brand' : 'text-gray-400'}`}>
+                                    {d.rupture}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 font-semibold text-gray-700">
+                                    {decisionLabel}
+                                    {d.manqueOrdo?.decision_note ? ` (${d.manqueOrdo.decision_note})` : ''}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Pipeline d'étapes dédupliqué et ordonné + branches Perso / R&D */}
                   {(aggStages.length > 0 || rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent') && (
@@ -1334,9 +1494,11 @@ export function CommandesStatusTable({
                                             className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs ${
                                               dl?.bloquee
                                                 ? 'border-brand bg-red-50 text-brand'
-                                                : dl?.livree || dl?.pret
-                                                  ? 'border-green-200 bg-green-50/50 text-ink'
-                                                  : 'border-gray-200 bg-surface/50 text-ink'
+                                                : dl?.enRupture
+                                                  ? 'border-orange-300 bg-orange-50/70 text-orange-950'
+                                                  : dl?.livree || dl?.pret
+                                                    ? 'border-green-200 bg-green-50/50 text-ink'
+                                                    : 'border-gray-200 bg-surface/50 text-ink'
                                             }`}
                                           >
                                             <span className="font-bold">{l.taille}</span>
