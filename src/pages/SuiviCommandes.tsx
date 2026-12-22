@@ -1112,73 +1112,6 @@ export function CommandesStatusTable({
                     </div>
                   )}
 
-                  {/* Détail alerte rupture Ordo & stock par article (toujours visible si rupture/alerte) */}
-                  {hasRuptureAlert && stockArticleDetails.length > 0 && (
-                    <div className="mt-2 overflow-hidden rounded-lg border border-orange-300 bg-white text-xs">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-orange-200 bg-orange-50 px-3 py-1.5">
-                        <span className="font-bold text-orange-950">
-                          🚨 Alerte rupture stock — Détail par article ({stockArticleDetails.length})
-                        </span>
-                        {cmdManques.length > 0 && (
-                          <span className="text-[11px] font-semibold text-orange-900">
-                            {cmdManques.filter((m) => m.statut === 'en_attente').length > 0
-                              ? `⏳ ${cmdManques.filter((m) => m.statut === 'en_attente').length} alerte(s) en attente Ordo`
-                              : '✔ Décision Ordo enregistrée'}
-                          </span>
-                        )}
-                      </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-left text-[11px]">
-                          <thead>
-                            <tr className="border-b border-gray-100 bg-surface/70 text-[10px] font-bold uppercase text-gray-500">
-                              <th className="px-2.5 py-1.5">Article</th>
-                              <th className="px-2 py-1.5 text-center">Demandée</th>
-                              <th className="px-2 py-1.5 text-center">Existante &amp; réservée</th>
-                              <th className="px-2 py-1.5 text-center">En rupture</th>
-                              <th className="px-2.5 py-1.5">État / Décision Ordo</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-gray-100">
-                            {stockArticleDetails.map((d) => {
-                              const decisionLabel = d.manqueOrdo
-                                ? d.manqueOrdo.statut === 'en_attente'
-                                  ? '⏳ En attente Ordo'
-                                  : d.manqueOrdo.statut === 'fournisseur'
-                                    ? '📞 Appel fournisseur'
-                                    : d.manqueOrdo.statut === 'reassort_traceur'
-                                      ? '📐 Réassort → Traceur'
-                                      : d.manqueOrdo.statut === 'envoye_modeliste'
-                                        ? '✂ Envoyé Modéliste'
-                                        : '📝 Décision Ordo'
-                                : d.rupture > 0
-                                  ? '⚠ En rupture'
-                                  : d.reservee >= d.demandee
-                                    ? '✔ Réservée'
-                                    : STATUT_LIGNE_LABELS[d.statutLigne] ?? d.statutLigne;
-                              return (
-                                <tr key={d.id} className={d.rupture > 0 ? 'bg-orange-50/40' : ''}>
-                                  <td className="px-2.5 py-1.5 font-semibold text-ink">
-                                    <span className="capitalize">{d.article}</span>
-                                    <span className="ml-1 text-gray-500">· {d.couleur} · T.{d.taille}</span>
-                                  </td>
-                                  <td className="px-2 py-1.5 text-center font-bold text-ink">{d.demandee}</td>
-                                  <td className="px-2 py-1.5 text-center font-bold text-green-700">{d.reservee}</td>
-                                  <td className={`px-2 py-1.5 text-center font-bold ${d.rupture > 0 ? 'text-brand' : 'text-gray-400'}`}>
-                                    {d.rupture}
-                                  </td>
-                                  <td className="px-2.5 py-1.5 font-semibold text-gray-700">
-                                    {decisionLabel}
-                                    {d.manqueOrdo?.decision_note ? ` (${d.manqueOrdo.decision_note})` : ''}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-
                   {/* Pipeline d'étapes dédupliqué et ordonné + branches Perso / R&D */}
                   {(aggStages.length > 0 || rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent') && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -1417,135 +1350,156 @@ export function CommandesStatusTable({
                           />
                         </div>
                       )}
-                      {/* Liste des articles regroupés par Article -> Couleur -> Tailles */}
-                  {rawLines.length > 0 && (() => {
-                    const parsedSuivi = parseOrderNotesSuivi(cmd.notes);
-                    const matchedIdx = new Set<number>();
-                    const etapeByLineId = new Map(detailed.lignes.map((dl) => [dl.id, dl]));
-                    const byArticle = new Map<string, typeof rawLines>();
-                    for (const l of rawLines) {
-                      const k = l.modeles?.nom ?? 'Article';
-                      byArticle.set(k, [...(byArticle.get(k) ?? []), l]);
-                    }
-                    return (
-                      <div className="flex flex-col gap-2">
-                        <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
-                          Articles &amp; quantités ({byArticle.size})
-                        </div>
-                        {[...byArticle.entries()].map(([artName, artLines]) => {
-                          const subTotal = artLines.reduce((s, l) => s + l.quantite, 0);
-                          const types = new Set(artLines.map((l) => (l.type_ligne === 'standard' ? 'standard' : 'personnalise')));
-                          const singleType = types.size === 1 ? [...types][0] : null;
-                          const etapes = new Set(artLines.map((l) => etapeByLineId.get(l.id)?.etape ?? ''));
-                          const singleEtape = etapes.size === 1 ? [...etapes][0] : null;
+                      {/* Tableau unifié : Articles · Stock / Rupture · État dans le process (zéro doublon) */}
+                      {rawLines.length > 0 && (() => {
+                        const parsedSuivi = parseOrderNotesSuivi(cmd.notes);
+                        const matchedIdx = new Set<number>();
+                        const etapeByLineId = new Map(detailed.lignes.map((dl) => [dl.id, dl]));
+                        const stockByLineId = new Map(stockArticleDetails.map((d) => [d.id, d]));
+                        const hasAnyStdStock = stockArticleDetails.length > 0;
 
-                          const byColor = new Map<string, typeof artLines>();
-                          for (const l of artLines) {
-                            const col = l.couleur?.trim() || 'Standard';
-                            byColor.set(col, [...(byColor.get(col) ?? []), l]);
-                          }
+                        const byArticle = new Map<string, typeof rawLines>();
+                        for (const l of rawLines) {
+                          const k = l.modeles?.nom ?? 'Article';
+                          byArticle.set(k, [...(byArticle.get(k) ?? []), l]);
+                        }
 
-                          const norm = artName.trim().toLowerCase();
-                          const nIdx = parsedSuivi.items.findIndex(
-                            (it, i) => !matchedIdx.has(i) && it.nom.trim().toLowerCase() === norm,
-                          );
-                          const noteItem = nIdx >= 0 ? (matchedIdx.add(nIdx), parsedSuivi.items[nIdx]) : null;
-
-                          return (
-                            <div key={artName} className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-surface/70 px-3 py-2">
-                                <span className="text-xs font-bold capitalize text-ink sm:text-sm">{artName}</span>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {singleType && (
-                                    <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${singleType === 'standard' ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-900'}`}>
-                                      {singleType === 'standard' ? 'Standard' : 'Personnalisé'}
-                                    </span>
-                                  )}
-                                  {singleEtape && (
-                                    <span
-                                      className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${
-                                        isTrulyPendingOrdo
-                                          ? 'border-gray-300 bg-gray-100 text-gray-700'
-                                          : 'border-blue-200 bg-blue-50 text-blue-900'
-                                      }`}
-                                    >
-                                      {isTrulyPendingOrdo ? 'En attente Ordo' : singleEtape}
-                                    </span>
-                                  )}
-                                  <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold text-white">
-                                    {subTotal} pcs
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className="flex flex-col gap-2 px-3 py-2">
-                                {[...byColor.entries()].map(([col, colLines]) => (
-                                  <div key={col} className="flex flex-wrap items-center gap-2">
-                                    <span className="min-w-[68px] rounded bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700">
-                                      🎨 {col}
-                                    </span>
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      {colLines.map((l) => {
-                                        const dl = etapeByLineId.get(l.id);
-                                        const st = l.expedie ? 'livre' : (l.statut_ligne ?? (l.type_ligne === 'standard' ? 'a_reserver' : 'en_production'));
-                                        return (
-                                          <span
-                                            key={l.id}
-                                            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs ${
-                                              dl?.bloquee
-                                                ? 'border-brand bg-red-50 text-brand'
-                                                : dl?.enRupture
-                                                  ? 'border-orange-300 bg-orange-50/70 text-orange-950'
-                                                  : dl?.livree || dl?.pret
-                                                    ? 'border-green-200 bg-green-50/50 text-ink'
-                                                    : 'border-gray-200 bg-surface/50 text-ink'
-                                            }`}
-                                          >
-                                            <span className="font-bold">{l.taille}</span>
-                                            <span className="text-gray-400">×</span>
-                                            <strong className="text-brand">{l.quantite}</strong>
-                                            {l.qte_reservee != null && l.qte_reservee > 0 && l.qte_manquante != null && l.qte_manquante > 0 ? (
-                                              <span className="rounded bg-orange-100 px-1 py-0.5 text-[10px] font-bold text-orange-900">
-                                                ⚡ {l.qte_reservee} rés. / -{l.qte_manquante}
-                                              </span>
-                                            ) : (
-                                              !singleEtape && (
-                                                <span className={`rounded border px-1 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[st] ?? ''}`}>
-                                                  {dl?.etape || STATUT_LIGNE_LABELS[st] || st}
-                                                </span>
-                                              )
-                                            )}
-                                          </span>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                ))}
-
-                                {noteItem && (noteItem.marquage || noteItem.emplacement || noteItem.logo || noteItem.dim || noteItem.autres.length > 0) && (
-                                  <div className="mt-0.5 flex flex-wrap items-center gap-2 border-t border-dashed border-gray-200 pt-1.5 text-xs">
-                                    {noteItem.marquage && (
-                                      <span className="rounded bg-brand/10 px-2 py-0.5 font-bold text-brand">
-                                        🧵 {noteItem.marquage}
-                                      </span>
-                                    )}
-                                    {noteItem.emplacement && (
-                                      <span className="rounded border border-gray-200 bg-white px-2 py-0.5 font-semibold text-ink">
-                                        📍 {noteItem.emplacement}
-                                      </span>
-                                    )}
-                                    {noteItem.logo && <span className="text-gray-700"><strong className="text-ink">Logo :</strong> {noteItem.logo}</span>}
-                                    {noteItem.dim && <span className="text-gray-700"><strong className="text-ink">Dim :</strong> {noteItem.dim}</span>}
-                                    {noteItem.autres.length > 0 && <span className="text-gray-700"><strong className="text-ink">Remarque :</strong> {noteItem.autres.join(' · ')}</span>}
-                                  </div>
-                                )}
-                              </div>
+                        return (
+                          <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-surface/70 px-3 py-1.5">
+                              <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">
+                                Articles &amp; état dans le process ({rawLines.length})
+                              </span>
+                              {hasRuptureAlert && (
+                                <span className="text-[11px] font-semibold text-orange-900">
+                                  🚨 {totalRupturePcs} pcs en rupture{totalReserveePcs > 0 ? ` · ${totalReserveePcs} réservées` : ''}
+                                </span>
+                              )}
                             </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
+
+                            <div className="overflow-x-auto">
+                              <table className="w-full border-collapse text-left text-xs">
+                                <thead>
+                                  <tr className="border-b border-gray-100 bg-gray-50/70 text-[10px] font-bold uppercase text-gray-500">
+                                    <th className="px-3 py-1.5">Article · Couleur · Taille</th>
+                                    <th className="px-2 py-1.5 text-center">Demandée</th>
+                                    {hasAnyStdStock && (
+                                      <>
+                                        <th className="px-2 py-1.5 text-center">Réservée</th>
+                                        <th className="px-2 py-1.5 text-center">Rupture</th>
+                                      </>
+                                    )}
+                                    <th className="px-3 py-1.5">État dans le process</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                  {[...byArticle.entries()].flatMap(([artName, artLines]) => {
+                                    const norm = artName.trim().toLowerCase();
+                                    const nIdx = parsedSuivi.items.findIndex(
+                                      (it, i) => !matchedIdx.has(i) && it.nom.trim().toLowerCase() === norm,
+                                    );
+                                    const noteItem = nIdx >= 0 ? (matchedIdx.add(nIdx), parsedSuivi.items[nIdx]) : null;
+
+                                    return artLines.map((l, idx) => {
+                                      const dl = etapeByLineId.get(l.id);
+                                      const sd = stockByLineId.get(l.id);
+                                      const isStd = l.type_ligne === 'standard';
+                                      const st = l.expedie ? 'livre' : (l.statut_ligne ?? (isStd ? 'a_reserver' : 'en_production'));
+                                      const decisionLabel = sd?.manqueOrdo
+                                        ? sd.manqueOrdo.statut === 'en_attente'
+                                          ? '⏳ Alerte Ordo'
+                                          : sd.manqueOrdo.statut === 'fournisseur'
+                                            ? '📞 Fournisseur'
+                                            : sd.manqueOrdo.statut === 'reassort_traceur'
+                                              ? '📐 Réassort → Traceur'
+                                              : sd.manqueOrdo.statut === 'envoye_modeliste'
+                                                ? '✂ Modéliste'
+                                                : '📝 Décision Ordo'
+                                        : null;
+                                      const processLabel = isTrulyPendingOrdo
+                                        ? 'En attente Ordo'
+                                        : dl?.etape || STATUT_LIGNE_LABELS[st] || st;
+
+                                      return (
+                                        <tr
+                                          key={l.id}
+                                          className={
+                                            dl?.bloquee
+                                              ? 'bg-red-50/40'
+                                              : sd && sd.rupture > 0
+                                                ? 'bg-orange-50/35'
+                                                : ''
+                                          }
+                                        >
+                                          <td className="px-3 py-2">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                              <span className="font-bold capitalize text-ink">{artName}</span>
+                                              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-700">
+                                                {l.couleur || '—'} · T.{l.taille}
+                                              </span>
+                                              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isStd ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-900'}`}>
+                                                {isStd ? 'Standard' : 'Perso'}
+                                              </span>
+                                            </div>
+                                            {idx === 0 && noteItem && (noteItem.marquage || noteItem.emplacement) && (
+                                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-gray-600">
+                                                {noteItem.marquage && (
+                                                  <span className="rounded bg-brand/10 px-1.5 py-0.5 font-bold text-brand">
+                                                    🧵 {noteItem.marquage}
+                                                  </span>
+                                                )}
+                                                {noteItem.emplacement && (
+                                                  <span>📍 {noteItem.emplacement}</span>
+                                                )}
+                                              </div>
+                                            )}
+                                          </td>
+                                          <td className="px-2 py-2 text-center font-bold text-ink">{l.quantite}</td>
+                                          {hasAnyStdStock && (
+                                            <>
+                                              <td className="px-2 py-2 text-center font-bold text-green-700">
+                                                {sd ? sd.reservee : '—'}
+                                              </td>
+                                              <td className={`px-2 py-2 text-center font-bold ${sd && sd.rupture > 0 ? 'text-brand' : 'text-gray-400'}`}>
+                                                {sd ? sd.rupture : '—'}
+                                              </td>
+                                            </>
+                                          )}
+                                          <td className="px-3 py-2">
+                                            <div className="flex flex-wrap items-center gap-1">
+                                              {decisionLabel && (
+                                                <span className="rounded border border-orange-300 bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-950">
+                                                  {decisionLabel}
+                                                </span>
+                                              )}
+                                              <span
+                                                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                                  dl?.bloquee
+                                                    ? 'border-brand bg-red-50 text-brand'
+                                                    : dl?.livree || dl?.pret
+                                                      ? 'border-green-300 bg-green-50 text-green-800'
+                                                      : STATUT_LIGNE_CLASSES[st] || 'border-blue-200 bg-blue-50 text-blue-900'
+                                                }`}
+                                              >
+                                                {processLabel}
+                                              </span>
+                                              {sd?.manqueOrdo?.decision_note && (
+                                                <span className="text-[10px] text-gray-500">
+                                                  ({sd.manqueOrdo.decision_note})
+                                                </span>
+                                              )}
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      );
+                                    });
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        );
+                      })()}
                   {/* Notes & consignes (instructions longues repliées par défaut, notes équipe toujours visibles) */}
                   <HighlightedNotesBlock
                     commandeId={cmd.id}
