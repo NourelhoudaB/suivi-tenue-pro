@@ -33,6 +33,18 @@ describe('Règles KPI Production, Rupture & Blocage', () => {
       ),
     ).toBe(true);
 
+    // Même si un trigger DB a passé cmd.statut='en_cours' après démarrage DTF, sans dispatch Ordo -> reste En attente Ordo (cas Ever Green)
+    expect(
+      isCommandeEnAttenteOrdo(
+        { statut: 'en_cours', chaine_production: null },
+        [
+          { role_cible: 'modeliste', statut: 'a_faire', assigne_a: null, started_at: null },
+          { role_cible: 'responsable_impression', statut: 'en_cours', assigne_a: 'u-dtf', started_at: '2026-12-22T09:00:00Z' },
+        ],
+        false,
+      ),
+    ).toBe(true);
+
     // Dès qu'une tâche est envoyée vers Matelassage / Traceur / Coupe / Étiquetage (même équipe / non démarrée) -> En production !
     expect(
       isCommandeEnAttenteOrdo(

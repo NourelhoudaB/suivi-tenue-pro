@@ -628,7 +628,8 @@ export function isCommandeEnAttenteOrdo(
 ): boolean {
   if (livree || cmd.statut === 'termine') return false;
   if (cmd.chaine_production) return false;
-  if (cmd.statut !== 'a_faire') return false;
+  // Ne pas se fier à cmd.statut === 'en_cours' car un démarrage DTF/Picage/Broderie
+  // peut passer commandes.statut à 'en_cours' avant tout dispatch production par Ordo.
   return !tasks.some((t) => {
     const role = t.role_cible ?? '';
     if (role && NON_PRODUCTION_DISPATCH_ROLES.has(role)) return false;
