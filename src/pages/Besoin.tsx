@@ -1287,7 +1287,7 @@ export default function Besoin() {
         {isMagasinOnly
           ? 'Sorties & Retours tissu'
           : isTraceurOnly
-            ? 'Demandes tissu au Magasin'
+            ? 'Demande'
             : canSeeSortiesTissu
               ? 'Calcul du besoin & Sorties tissu'
               : 'Calcul du besoin'}

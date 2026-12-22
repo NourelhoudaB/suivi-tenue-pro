@@ -169,7 +169,7 @@ export default function Home() {
             </div>
             <IconChevron width={22} height={22} />
           </Link>
-          <RowLink to="/besoin" icon={<IconCalc />} title="Calcul de besoin" sub="Besoins matière par commande et demandes tissu au Magasin" />
+          <RowLink to="/besoin" icon={<IconCalc />} title="Demande" sub="Envoyer vos demandes de tissu au Magasin et suivre leur statut" />
           <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Liste rapide et comptes rendus" />
         </>
       )}
