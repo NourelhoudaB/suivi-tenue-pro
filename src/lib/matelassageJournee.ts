@@ -177,6 +177,7 @@ export function useMatelassageMaJourneeTasks(
   date: string,
   dateFrom: string,
   dateTo: string,
+  role: 'matelassage' | 'traceur' = 'matelassage',
 ) {
   const from = mode === 'jour' ? date : (dateFrom <= dateTo ? dateFrom : dateTo);
   const to = mode === 'jour' ? date : (dateFrom <= dateTo ? dateTo : dateFrom);
@@ -184,14 +185,14 @@ export function useMatelassageMaJourneeTasks(
   return useQuery({
     queryKey:
       mode === 'jour'
-        ? ['taches_jour', 'matelassage_journee', 'jour', date]
-        : ['taches_jour', 'matelassage_journee', 'periode', from, to],
+        ? ['taches_jour', `${role}_journee`, 'jour', date]
+        : ['taches_jour', `${role}_journee`, 'periode', from, to],
     enabled,
     queryFn: async () => {
       let q = supabase
         .from('taches_jour')
         .select(TACHE_JOUR_SELECT)
-        .eq('role_cible', 'matelassage');
+        .eq('role_cible', role);
 
       if (mode === 'jour') {
         const { startIso, endIso } = workshopDayUtcBounds(date);

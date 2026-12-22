@@ -260,7 +260,12 @@ export default function MaJournee() {
   const qc = useQueryClient();
   const toast = useToast();
   const dp = useDateOrPeriodState();
-  const isMatelassageAccount = profile?.role === 'matelassage';
+  const compactWorkshopRole: 'matelassage' | 'traceur' | null =
+    profile?.role === 'matelassage'
+      ? 'matelassage'
+      : profile?.role === 'traceur'
+        ? 'traceur'
+        : null;
   const { data: allTasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
 
   const [crModal, setCrModal] = useState<{ task: TacheJour; targetStatut: StatutTacheJour } | null>(null);
@@ -370,9 +375,10 @@ export default function MaJournee() {
 
   return (
     <div className="flex flex-col gap-4">
-      {isMatelassageAccount ? (
+      {compactWorkshopRole ? (
         <MatelassageMaJournee
           userId={uid}
+          role={compactWorkshopRole}
           dp={dp}
           searchCmd={searchCmd}
           onSearchChange={setSearchCmd}

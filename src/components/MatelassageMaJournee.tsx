@@ -541,12 +541,14 @@ function CompactMatelassageCard({
 
 export function MatelassageMaJournee({
   userId,
+  role = 'matelassage',
   dp,
   searchCmd,
   onSearchChange,
   onOpenCr,
 }: {
   userId: string;
+  role?: 'matelassage' | 'traceur';
   dp: {
     mode: DateFilterMode;
     setMode: (m: DateFilterMode) => void;
@@ -567,6 +569,7 @@ export function MatelassageMaJournee({
     dp.date,
     dp.dateFrom,
     dp.dateTo,
+    role,
   );
 
   const [retardOpen, setRetardOpen] = useState(false);
