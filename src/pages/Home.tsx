@@ -96,7 +96,7 @@ export default function Home() {
   if (!profile) return null;
   const r = profile.role;
   const worker = (STAGES as string[]).includes(r);
-  const unreadNotifs = notifs?.filter((n) => !n.lu).length ?? 0;
+  const unreadNotifs = notifs?.filter((n) => !n.lu && n.type !== 'message').length ?? 0;
 
   return (
     <div className="flex flex-col gap-6">

@@ -10,6 +10,7 @@ import {
   IconBell, IconBox, IconCalc, IconCalendar, IconChart, IconCheck, IconHome,
   IconLayers, IconLogOut, IconQr, IconReport, IconStock, IconTruck,
 } from './Icons';
+import InternalMessengerBubble from './InternalMessengerBubble';
 
 const ICONS: Record<NavIcon, typeof IconHome> = {
   home: IconHome, box: IconBox, layers: IconLayers, chart: IconChart, bell: IconBell,
@@ -26,7 +27,7 @@ export default function Layout() {
   useRealtimeSync();
   useOfflineSync();
   useLateAlerts();
-  const unread = notifs?.filter((n) => !n.lu).length ?? 0;
+  const unread = notifs?.filter((n) => !n.lu && n.type !== 'message').length ?? 0;
   const items = (profile ? (NAV[profile.role] ?? []) : []).filter(Boolean);
 
   return (
@@ -57,11 +58,11 @@ export default function Layout() {
                 <Link
                   to="/alertes"
                   className="relative flex min-h-[38px] items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-semibold text-ink transition-colors hover:border-gray-400"
-                  aria-label="Alertes et Messagerie interne"
-                  title="Alertes & Messagerie interne"
+                  aria-label="Alertes"
+                  title="Alertes"
                 >
                   <IconBell width={15} height={15} />
-                  <span className="hidden sm:inline">Messagerie</span>
+                  <span className="hidden sm:inline">Alertes</span>
                   {unread > 0 && (
                     <span className="min-w-[18px] rounded-full bg-brand px-1 text-center text-[10px] font-bold text-white">
                       {unread}
@@ -92,6 +93,8 @@ export default function Layout() {
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 pb-28 pt-5 sm:px-6 sm:pt-6"><Outlet /></main>
+
+      <InternalMessengerBubble />
 
       <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-gray-200/90 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_6px_rgba(17,17,17,0.04)] backdrop-blur" aria-label="Navigation principale">
         <ul className="mx-auto flex max-w-4xl">

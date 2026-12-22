@@ -1483,9 +1483,16 @@ export function CommandesStatusTable({
                                                 ? '✂ Modéliste'
                                                 : '📝 Décision Ordo'
                                         : null;
-                                      const processLabel = isTrulyPendingOrdo
-                                        ? 'En attente Ordo'
-                                        : dl?.etape || STATUT_LIGNE_LABELS[st] || st;
+                                      const processLabel =
+                                        l.expedie || st === 'livre'
+                                          ? '✔ Livrée'
+                                          : isStd
+                                            ? st === 'reserve' || st === 'disponible'
+                                              ? '✔ Réservée'
+                                              : dl?.etape || STATUT_LIGNE_LABELS[st] || st
+                                            : isTrulyPendingOrdo
+                                              ? 'En attente Ordo'
+                                              : dl?.etape || STATUT_LIGNE_LABELS[st] || st;
 
                                       return (
                                         <tr
