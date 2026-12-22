@@ -333,48 +333,25 @@ export function ReservationsStockPanel({
     );
   }
 
-  async function sendReassortTraceur(ln: CommandeLigneStockRow, qteManquante: number, qteReservee: number) {
+  async function sendManqueVersOrdo(ln: CommandeLigneStockRow, qteManquante: number, qteReservee: number) {
     const nomArticle = ln.modeles?.nom ?? 'Article';
     const refCmd = ln.commandes?.reference ?? '';
     const clientNom = ln.commandes?.clients?.nom ?? '';
-    const labelMode = qteReservee > 0
-      ? `Manque ${qteManquante} pcs (${qteReservee} réservée(s) sur ${ln.quantite})`
-      : `Rupture totale (${qteManquante} pcs à réassortir)`;
 
-    const { data: tache, error: tErr } = await supabase
-      .from('taches_jour')
-      .insert({
-        date: todayDateStr(),
-        role_cible: 'traceur',
-        commande_id: ln.commande_id,
-        modele: nomArticle,
-        titre: `Réassort stock : ${nomArticle} (${ln.taille} · ${ln.couleur}) — ${qteManquante} pcs`,
-        instructions: `${labelMode} pour ${refCmd}${clientNom ? ` (${clientNom})` : ''}.`,
-        priorite: 'haute',
-        statut: 'a_faire',
-        origine: 'automatique',
-        origine_note: `Réassort stock · ${refCmd}`,
-        type_travail: 'fabrication',
-      })
-      .select('id')
-      .single();
-    if (tErr) throw new Error(tErr.message);
-
-    if (tache?.id) {
-      const { error: detErr } = await supabase.from('tache_details').insert({
-        tache_id: tache.id,
-        tissu_couleur: ln.couleur,
-        tailles: [{ taille: `${ln.taille} (${ln.couleur})`, quantite: qteManquante }],
-        quantite_prevue: qteManquante,
-        extras: {
-          client_nom: clientNom,
-          commande_ref: refCmd,
-          commande_ligne_id: ln.id,
-          reassort_stock: '1',
-        },
-      });
-      if (detErr) throw new Error(detErr.message);
-    }
+    const { error } = await supabase.from('demandes_manque_ordo').insert({
+      commande_id: ln.commande_id,
+      commande_ligne_id: ln.id,
+      commande_ref: refCmd,
+      client_nom: clientNom,
+      article: nomArticle,
+      couleur: ln.couleur ?? '',
+      taille: ln.taille ?? '',
+      qte_commandee: ln.quantite,
+      qte_reservee: qteReservee,
+      qte_manquante: qteManquante,
+      statut: 'en_attente',
+    });
+    if (error) throw new Error(error.message);
   }
 
   const confirmerLigneStock = useMutation({
@@ -459,7 +436,7 @@ export function ReservationsStockPanel({
           .eq('id', ln.id);
         if (upErr) throw new Error(upErr.message);
 
-        await sendReassortTraceur(ln, qManq, qRes);
+        await sendManqueVersOrdo(ln, qManq, qRes);
         return { mode, qteRes: qRes, qteManq: qManq, autoDeduit: Boolean(usePfId) };
       }
 
@@ -475,7 +452,7 @@ export function ReservationsStockPanel({
         .eq('id', ln.id);
       if (upErr) throw new Error(upErr.message);
 
-      await sendReassortTraceur(ln, ln.quantite, 0);
+      await sendManqueVersOrdo(ln, ln.quantite, 0);
       return { mode, qteRes: 0, qteManq: ln.quantite, autoDeduit: false };
     },
     onSuccess: (res) => {
@@ -483,7 +460,8 @@ export function ReservationsStockPanel({
       qc.invalidateQueries({ queryKey: ['reservations_stock'] });
       qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
       qc.invalidateQueries({ queryKey: ['mouvements_stock'] });
-      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['demandes_manque_ordo'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
       qc.invalidateQueries({ queryKey: ['commandes'] });
       setPartialLineId(null);
       setPartialDispo('');
@@ -495,9 +473,9 @@ export function ReservationsStockPanel({
           'ok',
         );
       } else if (res.mode === 'partiel') {
-        toast(`⚡ ${res.qteRes} pcs réservée(s) · Réassort de ${res.qteManq} pcs envoyé au Traceur ✔`, 'ok');
+        toast(`⚡ ${res.qteRes} pcs réservée(s) · Manque de ${res.qteManq} pcs envoyé au service Ordo ✔`, 'ok');
       } else {
-        toast(`⚠ Rupture confirmée (${res.qteManq} pcs) → Réassort envoyé au Traceur ✔`, 'ok');
+        toast(`⚠ Rupture confirmée (${res.qteManq} pcs) → Manque envoyé au service Ordo ✔`, 'ok');
       }
     },
     onError: (e: Error) => toast(e.message, 'err'),

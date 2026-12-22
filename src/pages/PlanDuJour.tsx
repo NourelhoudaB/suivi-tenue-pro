@@ -18,6 +18,7 @@ import type { AppRole, Priorite, ProductionRole, SemiFiniStock, TacheJour, Tache
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
+import { OrdoManquesPanel } from '../components/OrdoManquesPanel';
 import { useToast } from '../components/Toast';
 
 interface ComboOption {
@@ -889,6 +890,9 @@ export default function PlanDuJour() {
       >
         Plan du jour
       </PageTitle>
+
+      {/* Manques stock signalés par Responsable Stock -> Arbitrage Ordo */}
+      <OrdoManquesPanel />
 
       {/* Barre date (Jour ou Période Du → Au) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-white p-2.5">

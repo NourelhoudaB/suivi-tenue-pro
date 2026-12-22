@@ -486,6 +486,30 @@ export interface StockReceptionHistorique {
   auteur?: { full_name: string } | null;
 }
 
+export interface DemandeManqueOrdo {
+  id: string;
+  commande_id: string | null;
+  commande_ligne_id: string | null;
+  commande_ref: string;
+  client_nom: string;
+  article: string;
+  couleur: string;
+  taille: string;
+  qte_commandee: number;
+  qte_reservee: number;
+  qte_manquante: number;
+  statut: 'en_attente' | 'fournisseur' | 'reassort_traceur' | 'envoye_modeliste' | 'autre';
+  qte_decision: number | null;
+  decision_note: string;
+  assigned_modeliste_id: string | null;
+  tache_creee_id: string | null;
+  created_by: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface DemandeTissu {
   id: string;
   commande_id: string | null;
