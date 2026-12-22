@@ -15,6 +15,7 @@
   .ticket, .fiche-card { break-inside: avoid; page-break-inside: avoid; }
   body.printing-single-fiche .fiche-card:not(.print-target) { display: none !important; }
   body.printing-single-fiche .print-hide-on-single { display: none !important; }
+  body.printing-single-fiche section { border: none !important; background: transparent !important; padding: 0 !important; }
   input, select, textarea { border-color: #d1d5db !important; box-shadow: none !important; }
 
   /* Format A5 (148mm × 210mm) pour impression compacte des fiches Matelassage */
