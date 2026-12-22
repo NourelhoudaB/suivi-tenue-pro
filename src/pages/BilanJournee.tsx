@@ -1,14 +1,13 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { useProfiles } from '../lib/queries';
 import {
   buildBilanCsv, computeBilanByDepartement, computeBilanStats,
-  shiftDate, todayDateStr, useTachesPeriode,
+  isTaskBlockedWithMotif, shiftDate, todayDateStr, useTachesPeriode,
 } from '../lib/planJour';
-import { CommandesStatusTable } from './SuiviCommandes';
 import { computeReclamationStats, useReclamations } from '../lib/reclamations';
 import { PRODUCTION_ROLES, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { calcDurationMinutes, formatMinutes, formatTaskDuration } from '../lib/format';
@@ -35,8 +34,10 @@ export default function BilanJournee() {
   };
   const isRange = dateTo !== date;
 
-  const [tab, setTab] = useState<'todo' | 'all' | 'history'>('todo');
+  const [tab, setTab] = useState<'depts' | 'todo' | 'equipe' | 'history'>('depts');
   const [showFilters, setShowFilters] = useState(false);
+  const [showEmptyDepts, setShowEmptyDepts] = useState(false);
+  const [openDeptRole, setOpenDeptRole] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState('all');
   const [personFilter, setPersonFilter] = useState('all');
   const [orderSearch, setOrderSearch] = useState('');
@@ -394,24 +395,73 @@ export default function BilanJournee() {
     URL.revokeObjectURL(url);
   }
 
-  const displayed = tab === 'todo' ? nonRealisees : filtered;
+  const blockedCount = useMemo(
+    () => filtered.filter((t) => isTaskBlockedWithMotif(t)).length,
+    [filtered],
+  );
+  const totalTrackedMin = useMemo(
+    () => workerDurations.reduce((s, w) => s + w.totalMin, 0),
+    [workerDurations],
+  );
+  const activeDepts = useMemo(() => bilanParDept.filter((d) => d.total > 0), [bilanParDept]);
+  const emptyDepts = useMemo(() => bilanParDept.filter((d) => d.total === 0), [bilanParDept]);
+  const visibleDepts = showEmptyDepts ? bilanParDept : activeDepts;
+
+  const todayIso = todayDateStr();
+  const isTodayPreset = date === todayIso && dateTo === todayIso;
+  const is7dPreset = date === shiftDate(todayIso, -6) && dateTo === todayIso;
+  const is30dPreset = date === shiftDate(todayIso, -29) && dateTo === todayIso;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 pb-8">
       <PageTitle
         right={
-          <button type="button" onClick={() => setShowFilters((v) => !v)} className="min-h-[40px] rounded border border-gray-200 px-3 text-xs font-semibold text-ink">
-            {showFilters ? 'Fermer filtres' : 'Filtrer'}
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/suivi-commandes"
+              className="flex min-h-[38px] items-center rounded-md border border-gray-200 bg-white px-3 text-xs font-semibold text-ink hover:border-ink"
+            >
+              Suivi commandes →
+            </Link>
+            <button
+              type="button"
+              onClick={() => setShowFilters((v) => !v)}
+              className={`min-h-[38px] rounded-md border px-3 text-xs font-semibold ${
+                showFilters ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white text-ink hover:border-ink'
+              }`}
+            >
+              {showFilters ? 'Fermer filtres' : 'Filtrer'}
+            </button>
+          </div>
         }
       >
-        Bilan du jour
+        Bilan de production
       </PageTitle>
 
-      {/* Période "du ... au ..." + Export compact */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-white p-2.5">
+      {/* Barre de période (raccourcis + dates + exports) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={() => setDate(shiftDate(date, -1))} className="h-10 w-9 rounded border border-gray-200 font-bold" aria-label="Jour précédent">◀</button>
+          {[
+            { label: "Aujourd'hui", active: isTodayPreset, from: todayIso, to: todayIso },
+            { label: '7 jours', active: is7dPreset, from: shiftDate(todayIso, -6), to: todayIso },
+            { label: '30 jours', active: is30dPreset, from: shiftDate(todayIso, -29), to: todayIso },
+          ].map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              onClick={() => {
+                setSearchParams({ date: p.from });
+                setDateTo(p.to);
+              }}
+              className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                p.active ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-surface text-ink hover:border-gray-400'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+          <span className="mx-1 hidden h-5 w-px bg-gray-200 sm:inline-block" />
+          <button type="button" onClick={() => setDate(shiftDate(date, -1))} className="h-9 w-8 rounded border border-gray-200 font-bold hover:border-ink" aria-label="Jour précédent">◀</button>
           <div className="flex items-center gap-1 text-xs font-semibold text-gray-600">
             <span>Du</span>
             <Input
@@ -422,284 +472,414 @@ export default function BilanJournee() {
                 setSearchParams({ date: next });
                 if (next > dateTo) setDateTo(next);
               }}
-              className="!min-h-[40px] font-semibold"
+              className="!min-h-[36px] text-xs font-semibold"
             />
             <span>au</span>
-            <Input type="date" value={dateTo} min={date} onChange={(e) => setDateTo(e.target.value)} className="!min-h-[40px] font-semibold" />
+            <Input type="date" value={dateTo} min={date} onChange={(e) => setDateTo(e.target.value)} className="!min-h-[36px] text-xs font-semibold" />
           </div>
-          <button type="button" onClick={() => setDate(shiftDate(date, 1))} className="h-10 w-9 rounded border border-gray-200 font-bold" aria-label="Jour suivant">▶</button>
+          <button type="button" onClick={() => setDate(shiftDate(date, 1))} className="h-9 w-8 rounded border border-gray-200 font-bold hover:border-ink" aria-label="Jour suivant">▶</button>
         </div>
+
         <div className="flex gap-1.5">
-          <button type="button" disabled={exportingPdf} onClick={exportPdf} className="min-h-[40px] rounded border border-gray-200 px-2.5 text-xs font-semibold">PDF</button>
-          <button type="button" onClick={exportCsv} className="min-h-[40px] rounded border border-gray-200 px-2.5 text-xs font-semibold">CSV</button>
+          <button type="button" disabled={exportingPdf} onClick={exportPdf} className="min-h-[36px] rounded-md border border-gray-200 bg-surface px-3 text-xs font-semibold text-ink hover:border-ink">
+            {exportingPdf ? 'PDF…' : 'PDF'}
+          </button>
+          <button type="button" onClick={exportCsv} className="min-h-[36px] rounded-md border border-gray-200 bg-surface px-3 text-xs font-semibold text-ink hover:border-ink">
+            CSV
+          </button>
           {canOperate && !isRange && (
-            <button type="button" disabled={archiverBilan.isPending} onClick={() => archiverBilan.mutate()} className="min-h-[40px] rounded border border-gray-200 px-2.5 text-xs font-semibold">💾</button>
+            <button type="button" disabled={archiverBilan.isPending} onClick={() => archiverBilan.mutate()} className="min-h-[36px] rounded-md border border-gray-200 bg-surface px-3 text-xs font-semibold text-ink hover:border-ink" title="Archiver le bilan du jour">
+              💾 Archiver
+            </button>
           )}
         </div>
       </div>
 
-      {/* Filtres (repliables) */}
+      {/* Filtres repliables */}
       {showFilters && (
-        <div className="grid gap-2 rounded border border-gray-200 bg-surface p-3 sm:grid-cols-3">
-          <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="!min-h-[42px] text-xs">
-            <option value="all">Tous les rôles</option>
+        <div className="grid gap-2 rounded-xl border border-gray-200 bg-surface p-3 sm:grid-cols-3">
+          <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="!min-h-[40px] bg-white text-xs">
+            <option value="all">Tous les départements</option>
             {PRODUCTION_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
           </Select>
-          <Select value={personFilter} onChange={(e) => setPersonFilter(e.target.value)} className="!min-h-[42px] text-xs">
-            <option value="all">Toute l'équipe</option>
+          <Select value={personFilter} onChange={(e) => setPersonFilter(e.target.value)} className="!min-h-[40px] bg-white text-xs">
+            <option value="all">Toute l&apos;équipe</option>
             {profiles.filter((p) => p.actif).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
           </Select>
-          <Input placeholder="Commande ou modèle…" value={orderSearch} onChange={(e) => setOrderSearch(e.target.value)} className="!min-h-[42px] text-xs" />
+          <Input placeholder="Commande ou modèle…" value={orderSearch} onChange={(e) => setOrderSearch(e.target.value)} className="!min-h-[40px] bg-white text-xs" />
         </div>
       )}
 
-      {/* 3 chiffres essentiels */}
-      <div className="grid grid-cols-3 gap-2">
-        <Card className="p-3 text-center">
-          <div className="text-2xl font-bold text-brand">{stats.tauxRealisation}%</div>
-          <div className="text-[11px] text-gray-500">Réalisation</div>
-        </Card>
-        <Card className="p-3 text-center">
-          <div className="text-2xl font-bold text-green-700">{stats.terminees}/{stats.total}</div>
-          <div className="text-[11px] text-gray-500">Terminées</div>
-        </Card>
-        <Card className="p-3 text-center">
-          <div className="text-2xl font-bold text-ink">{stats.bloquees + stats.nonFaites}</div>
-          <div className="text-[11px] text-gray-500">Problèmes</div>
-        </Card>
+      {/* 4 KPI exécutifs (1 seule ligne claire, sans doublon) */}
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <div className="rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Réalisation</div>
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className="text-2xl font-extrabold text-brand">{stats.tauxRealisation}%</span>
+            <span className="text-xs font-semibold text-gray-600">{stats.terminees}/{stats.total} tâches</span>
+          </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
+            <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${stats.tauxRealisation}%` }} />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Volume pièces</div>
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className="text-2xl font-extrabold text-ink">{stats.qteFaite}</span>
+            <span className="text-xs font-semibold text-gray-500">/ {stats.qtePrevue} prévues</span>
+          </div>
+          <div className="mt-1.5 text-[11px] text-gray-500">
+            {activeDepts.length} département(s) actif(s)
+          </div>
+        </div>
+
+        <div className={`rounded-xl border p-3.5 shadow-sm ${blockedCount > 0 ? 'border-red-300 bg-red-50/50' : 'border-gray-200 bg-white'}`}>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Bloquées (motif)</div>
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className={`text-2xl font-extrabold ${blockedCount > 0 ? 'text-brand' : 'text-green-700'}`}>{blockedCount}</span>
+            <span className="text-xs font-semibold text-gray-500">{nonRealisees.length} restantes</span>
+          </div>
+          <div className="mt-1.5 text-[11px] text-gray-500">
+            {blockedCount > 0 ? 'Motif de blocage saisi' : 'Aucun blocage actif'}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Temps suivi</div>
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className="text-2xl font-extrabold text-ink">{totalTrackedMin > 0 ? formatMinutes(totalTrackedMin) : '—'}</span>
+            <span className="text-xs font-semibold text-gray-500">{workerDurations.length} opérateur(s)</span>
+          </div>
+          <div className="mt-1.5 text-[11px] text-gray-500">Entre Démarrer et Terminer</div>
+        </div>
       </div>
 
-      {/* Bilan segmenté par département : TOUS les départements + détail Fait vs Restant (par commande & quantité) */}
-      <Card className="flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          <h2 className="font-serif text-sm font-bold text-ink">
-            📊 Bilan par département ({bilanParDept.length} départements)
-          </h2>
-          <span className="text-[11px] text-gray-500">Fait vs Reste à faire par commande &amp; quantité</span>
-        </div>
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          {bilanParDept.map((dept) => (
-            <div key={dept.role} className="flex flex-col gap-1.5 rounded border border-gray-200 bg-surface p-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-ink">{dept.label}</span>
-                <span className={`font-bold ${dept.total === 0 ? 'text-gray-400' : 'text-brand'}`}>
-                  {dept.total === 0 ? '—' : `${dept.tauxRealisation}%`}
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
-                <div className="h-full rounded-full bg-brand" style={{ width: `${dept.tauxRealisation}%` }} />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-gray-600">
-                <span>Tâches : <strong>{dept.terminees}/{dept.total}</strong> terminées</span>
-                {dept.qtePrevue > 0 && (
-                  <span>Pièces : <strong>{dept.qteFaite}/{dept.qtePrevue}</strong></span>
-                )}
-                {dept.bloquees > 0 && (
-                  <span className="font-semibold text-brand">⚠ {dept.bloquees} blocage(s)</span>
-                )}
-              </div>
-
-              {dept.total === 0 ? (
-                <div className="text-[11px] italic text-gray-400">Aucune tâche prévue sur cette période.</div>
-              ) : (
-                <div className="flex flex-col gap-1 border-t border-gray-200 pt-1.5 text-[11px]">
-                  {dept.faitesItems.length > 0 && (
-                    <div className="rounded bg-green-50/70 px-2 py-1">
-                      <div className="font-bold text-green-800">✔ Fait ({dept.faitesItems.length}) :</div>
-                      <ul className="mt-0.5 space-y-0.5 text-green-950">
-                        {dept.faitesItems.map((it) => (
-                          <li key={it.id} className="truncate">
-                            • {it.commandeRef ? `[${it.commandeRef}] ` : ''}{it.titre}
-                            {it.quantiteFaite > 0 || it.quantitePrevue > 0 ? ` — ${it.quantiteFaite || it.quantitePrevue} pcs` : ''}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {dept.nonFaitesItems.length > 0 && (
-                    <div className="rounded border border-amber-200 bg-amber-50/80 px-2 py-1">
-                      <div className="font-bold text-amber-950">⏳ Reste à faire ({dept.nonFaitesItems.length}) :</div>
-                      <ul className="mt-0.5 space-y-0.5 text-ink">
-                        {dept.nonFaitesItems.map((it) => (
-                          <li key={it.id} className="truncate">
-                            • {it.commandeRef ? `[${it.commandeRef}] ` : ''}{it.titre}
-                            {it.quantitePrevue > 0 ? ` — ${it.quantiteFaite}/${it.quantitePrevue} pcs` : ''}
-                            <span className="ml-1 text-[10px] font-semibold text-brand">
-                              ({STATUT_JOUR_LABELS[it.statut]})
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {dept.timedCount > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-1 border-t border-gray-200 pt-1 text-[11px] text-gray-700">
-                  <span>⏱ Temps total : <strong className="text-brand">{formatMinutes(dept.totalMinutes)}</strong></span>
-                  {dept.avgMinutes !== null && (
-                    <span>Moy. / tâche : <strong>{formatMinutes(dept.avgMinutes)}</strong></span>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      {/* Compte rendu : tableau d'état des commandes (par ligne, résumé global & destination lecture seule) */}
-      <Card className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between">
-          <h2 className="font-serif text-sm font-bold text-ink">📋 État actuel des commandes (Compte rendu)</h2>
-          <span className="text-[11px] text-gray-500">État par ligne, blocages & destination</span>
-        </div>
-        <CommandesStatusTable compact />
-      </Card>
-
-      {/* Durées par travailleur (tous les comptes) */}
-      {workerDurations.length > 0 && (
-        <Card className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif text-sm font-bold text-ink">⏱ Durées des tâches par travailleur</h2>
-            <span className="text-[11px] text-gray-500">Entre Démarrer et Terminer</span>
-          </div>
-          <div className="grid gap-1.5 sm:grid-cols-2">
-            {workerDurations.map((w) => (
-              <div key={`${w.nom}-${w.role}`} className="flex items-center justify-between rounded bg-surface px-3 py-2 text-xs">
-                <div className="min-w-0">
-                  <div className="truncate font-semibold text-ink">{w.nom}</div>
-                  <div className="text-[11px] text-gray-500">
-                    {w.role} · {w.count} terminée(s){w.enCours > 0 ? ` · ${w.enCours} en cours` : ''}
-                  </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  <div className="font-bold text-brand">{formatMinutes(w.totalMin)}</div>
-                  {w.count > 1 && (
-                    <div className="text-[10px] text-gray-500">moy. {formatMinutes(Math.round(w.totalMin / w.count))}</div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {/* Bloc Réclamations sous-traitant */}
-      {recStats.total > 0 && (
-        <Card className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif text-sm font-bold text-ink">Réclamations sous-traitant</h2>
-            <span className="text-xs text-gray-500">
-              Ouvertes : <strong>{recStats.ouvertes}</strong> · Validées : <strong>{recStats.validees}</strong> · Envoyées : <strong>{recStats.envoyees}</strong> · En cours : <strong>{recStats.enCours}</strong>
-            </span>
-          </div>
-          {recStats.parSousTraitant.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {recStats.parSousTraitant.map((st) => (
-                <span key={st.nom} className="rounded bg-surface px-2.5 py-1 text-xs text-ink">
-                  <strong>{st.nom}</strong> : {st.ouvertes} ouverte(s) / {st.total} ({st.pieces} pcs)
-                </span>
-              ))}
-            </div>
-          )}
-        </Card>
-      )}
-
-      {/* 3 onglets propres */}
-      <div className="flex gap-1 rounded bg-surface p-1">
+      {/* Navigation par onglets (aucune répétition entre sections) */}
+      <div className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-surface p-1 sm:grid-cols-4">
         {([
-          ['todo', `Non réalisées (${nonRealisees.length})`],
-          ['all', `Toutes (${filtered.length})`],
-          ['history', `Historique (${history.length})`],
+          ['depts', `📊 Départements (${activeDepts.length})`],
+          ['todo', `⏳ Non réalisées (${nonRealisees.length})`],
+          ['equipe', `⏱ Équipe (${workerDurations.length})`],
+          ['history', `🗂 Historique (${history.length})`],
         ] as const).map(([k, lbl]) => (
           <button
-            key={k} type="button" onClick={() => setTab(k)}
-            className={`min-h-[40px] flex-1 rounded text-xs font-semibold ${tab === k ? 'bg-white text-brand shadow-sm' : 'text-gray-600'}`}
-          >{lbl}</button>
+            key={k}
+            type="button"
+            onClick={() => setTab(k)}
+            className={`min-h-[40px] rounded-lg px-2 text-xs font-bold transition-colors ${
+              tab === k ? 'bg-white text-brand shadow-sm' : 'text-gray-600 hover:text-ink'
+            }`}
+          >
+            {lbl}
+          </button>
         ))}
       </div>
 
-      {/* Bouton Reporter à demain uniquement dans l'onglet Non réalisées (Ordo / Responsable) */}
-      {canOperate && !isRange && tab === 'todo' && nonRealisees.length > 0 && (
-        <Btn disabled={reporterDemain.isPending} onClick={() => reporterDemain.mutate()} block>
-          {reporterDemain.isPending ? 'Report…' : `➡ Reporter les ${nonRealisees.length} tâche(s) à demain`}
-        </Btn>
+      {/* ONGLET 1 : Synthèse par département (tableau propre, détail dépliable au clic) */}
+      {tab === 'depts' && (
+        isLoading ? (
+          <Spinner />
+        ) : visibleDepts.length === 0 ? (
+          <Empty text="Aucune tâche planifiée sur cette période." />
+        ) : (
+          <div className="flex flex-col gap-2">
+            <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-100 bg-surface text-[11px] font-bold uppercase text-gray-500">
+                      <th className="px-4 py-2.5">Département</th>
+                      <th className="px-2 py-2.5 text-center">Tâches</th>
+                      <th className="px-2 py-2.5 text-center">Pièces</th>
+                      <th className="px-2 py-2.5 text-center">Bloquées</th>
+                      <th className="px-2 py-2.5 text-center">Temps</th>
+                      <th className="px-4 py-2.5 text-right">Avancement</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {visibleDepts.map((dept) => {
+                      const isOpen = openDeptRole === dept.role;
+                      const deptBlocked = filtered.filter((t) => t.role_cible === dept.role && isTaskBlockedWithMotif(t)).length;
+                      return (
+                        <FragmentRow
+                          key={dept.role}
+                          dept={dept}
+                          deptBlocked={deptBlocked}
+                          isOpen={isOpen}
+                          onToggle={() => setOpenDeptRole(isOpen ? null : dept.role)}
+                        />
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {emptyDepts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowEmptyDepts((v) => !v)}
+                className="self-start text-xs font-semibold text-gray-500 hover:text-ink"
+              >
+                {showEmptyDepts
+                  ? '▴ Masquer les départements sans tâche'
+                  : `▸ Afficher ${emptyDepts.length} département(s) sans tâche sur cette période`}
+              </button>
+            )}
+          </div>
+        )
       )}
 
-      {/* Contenu */}
-      {tab === 'history' ? (
+      {/* ONGLET 2 : Non réalisées (+ Reporter à demain) */}
+      {tab === 'todo' && (
+        <div className="flex flex-col gap-2.5">
+          {canOperate && !isRange && nonRealisees.length > 0 && (
+            <Btn disabled={reporterDemain.isPending} onClick={() => reporterDemain.mutate()} block>
+              {reporterDemain.isPending ? 'Report…' : `➡ Reporter les ${nonRealisees.length} tâche(s) à demain`}
+            </Btn>
+          )}
+          {isLoading ? (
+            <Spinner />
+          ) : !nonRealisees.length ? (
+            <Empty text="Toutes les tâches sont terminées ✔" />
+          ) : (
+            <div className="flex flex-col gap-2">
+              {nonRealisees.map((t) => {
+                const open = expandedId === t.id;
+                const cr = t.comptes_rendus?.[0];
+                const qPrevue = t.tache_details?.quantite_prevue ?? 0;
+                const qFaite = cr?.quantite_faite ?? null;
+                return (
+                  <div key={t.id} className="rounded-xl border border-gray-200 bg-white shadow-sm">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(open ? null : t.id)}
+                      className="flex w-full items-center justify-between gap-2 p-3 text-left"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-semibold text-ink">
+                          {t.commandes?.reference ? `[${t.commandes.reference}] ` : ''}{t.titre}
+                        </div>
+                        <div className="truncate text-xs text-gray-500">
+                          {ROLE_LABELS[t.role_cible]} · {t.assigne?.full_name ?? 'À prendre'}
+                          {qPrevue > 0 ? ` · ${qFaite ?? '0'}/${qPrevue} pcs` : ''}
+                          {t.started_at ? ` · ⏱ ${formatTaskDuration(t.started_at, t.finished_at)}` : ''}
+                        </div>
+                      </div>
+                      <span className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-semibold ${STATUT_JOUR_CLASSES[t.statut]}`}>
+                        {STATUT_JOUR_LABELS[t.statut]}
+                      </span>
+                    </button>
+
+                    {open && (
+                      <div className="flex flex-col gap-1.5 border-t border-gray-100 bg-surface/60 px-3 py-2.5 text-xs">
+                        <div className="text-gray-500">
+                          Début : {fmtTime(t.started_at)} · Fin : {fmtTime(t.finished_at)} · Durée :{' '}
+                          <strong className="text-brand">{formatTaskDuration(t.started_at, t.finished_at)}</strong>
+                        </div>
+                        {cr?.probleme && <div className="font-semibold text-brand">⚠ Motif : {cr.probleme}</div>}
+                        {cr?.commentaire && <div className="text-gray-700">{cr.commentaire}</div>}
+                        {cr?.photo_url && (
+                          <button type="button" onClick={() => setZoomPhoto(cr.photo_url!)} className="w-fit pt-1">
+                            <img src={cr.photo_url} alt="Photo" className="h-14 w-14 rounded border object-cover" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ONGLET 3 : Durées par travailleur + Réclamations sous-traitant */}
+      {tab === 'equipe' && (
+        <div className="flex flex-col gap-4">
+          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
+              <h2 className="font-serif text-sm font-bold text-ink">⏱ Durées des tâches par opérateur</h2>
+              <span className="text-[11px] text-gray-500">Entre Démarrer et Terminer</span>
+            </div>
+            {!workerDurations.length ? (
+              <div className="p-4">
+                <Empty text="Aucune durée enregistrée sur cette période." />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-100 bg-surface text-[11px] font-bold uppercase text-gray-500">
+                      <th className="px-4 py-2">Opérateur</th>
+                      <th className="px-2 py-2">Département</th>
+                      <th className="px-2 py-2 text-center">Terminées</th>
+                      <th className="px-2 py-2 text-center">En cours</th>
+                      <th className="px-2 py-2 text-right">Moyenne</th>
+                      <th className="px-4 py-2 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {workerDurations.map((w) => (
+                      <tr key={`${w.nom}-${w.role}`} className="hover:bg-surface/40">
+                        <td className="px-4 py-2.5 font-semibold text-ink">{w.nom}</td>
+                        <td className="px-2 py-2.5 text-gray-600">{w.role}</td>
+                        <td className="px-2 py-2.5 text-center font-semibold text-green-700">{w.count}</td>
+                        <td className="px-2 py-2.5 text-center font-semibold text-orange-700">{w.enCours || '—'}</td>
+                        <td className="px-2 py-2.5 text-right text-gray-600">
+                          {w.count > 0 ? formatMinutes(Math.round(w.totalMin / w.count)) : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold text-brand">{formatMinutes(w.totalMin)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {recStats.total > 0 && (
+            <Card className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-serif text-sm font-bold text-ink">Réclamations sous-traitant</h2>
+                <span className="text-xs text-gray-500">
+                  Ouvertes : <strong>{recStats.ouvertes}</strong> · Validées : <strong>{recStats.validees}</strong> · Envoyées : <strong>{recStats.envoyees}</strong> · En cours : <strong>{recStats.enCours}</strong>
+                </span>
+              </div>
+              {recStats.parSousTraitant.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {recStats.parSousTraitant.map((st) => (
+                    <span key={st.nom} className="rounded bg-surface px-2.5 py-1 text-xs text-ink">
+                      <strong>{st.nom}</strong> : {st.ouvertes} ouverte(s) / {st.total} ({st.pieces} pcs)
+                    </span>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* ONGLET 4 : Historique des bilans archivés */}
+      {tab === 'history' && (
         !history.length ? (
           <Empty text="Aucun bilan archivé." />
         ) : (
           <div className="flex flex-col gap-2">
             {history.map((h) => (
               <button
-                key={h.id} type="button" onClick={() => { setDate(h.date); setTab('all'); }}
-                className="flex min-h-[48px] items-center justify-between rounded border border-gray-200 bg-white px-4 text-sm hover:border-brand"
+                key={h.id}
+                type="button"
+                onClick={() => {
+                  setDate(h.date);
+                  setTab('depts');
+                }}
+                className="flex min-h-[48px] items-center justify-between rounded-xl border border-gray-200 bg-white px-4 text-sm shadow-sm hover:border-brand"
               >
-                <span className="font-semibold">{h.date.split('-').reverse().join('/')}</span>
+                <span className="font-semibold text-ink">{h.date.split('-').reverse().join('/')}</span>
                 <span className="text-xs text-gray-600">
-                  {h.resume.terminees ?? 0}/{h.resume.total ?? 0} · <strong className="text-brand">{h.taux_realisation}%</strong>
+                  {h.resume.terminees ?? 0}/{h.resume.total ?? 0} tâches · <strong className="text-brand">{h.taux_realisation}%</strong>
                 </span>
               </button>
             ))}
           </div>
         )
-      ) : isLoading ? (
-        <Spinner />
-      ) : !displayed.length ? (
-        <Empty text={tab === 'todo' ? 'Toutes les tâches sont terminées ✔' : 'Aucune tâche pour cette date.'} />
-      ) : (
-        <div className="flex flex-col gap-2">
-          {displayed.map((t) => {
-            const open = expandedId === t.id;
-            const cr = t.comptes_rendus?.[0];
-            const qPrevue = t.tache_details?.quantite_prevue ?? 0;
-            const qFaite = cr?.quantite_faite ?? (t.statut === 'termine' ? qPrevue : null);
-            return (
-              <div key={t.id} className="rounded border border-gray-200 bg-white">
-                <button
-                  type="button"
-                  onClick={() => setExpandedId(open ? null : t.id)}
-                  className="flex w-full items-center justify-between gap-2 p-3 text-left"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold text-ink">{t.titre}</div>
-                    <div className="truncate text-xs text-gray-500">
-                      {ROLE_LABELS[t.role_cible]} · {t.assigne?.full_name ?? 'À prendre'}
-                      {qPrevue > 0 ? ` · ${qFaite ?? '—'}/${qPrevue} pcs` : ''}
-                      {t.started_at ? ` · ⏱ ${formatTaskDuration(t.started_at, t.finished_at)}` : ''}
-                    </div>
-                  </div>
-                  <span className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-semibold ${STATUT_JOUR_CLASSES[t.statut]}`}>
-                    {STATUT_JOUR_LABELS[t.statut]}
-                  </span>
-                </button>
-
-                {open && (
-                  <div className="flex flex-col gap-1.5 border-t border-gray-100 bg-surface/60 px-3 py-2.5 text-xs">
-                    <div className="text-gray-500">
-                      Début : {fmtTime(t.started_at)} · Fin : {fmtTime(t.finished_at)} · Durée :{' '}
-                      <strong className="text-brand">{formatTaskDuration(t.started_at, t.finished_at)}</strong>
-                      {t.origine === 'automatique' ? ' · ⚡ Automatique' : ''}
-                    </div>
-                    {cr?.probleme && <div className="font-semibold text-brand">⚠ {cr.probleme}</div>}
-                    {cr?.commentaire && <div className="text-gray-700">{cr.commentaire}</div>}
-                    {cr?.photo_url && (
-                      <button type="button" onClick={() => setZoomPhoto(cr.photo_url!)} className="w-fit pt-1">
-                        <img src={cr.photo_url} alt="Photo" className="h-14 w-14 rounded border object-cover" />
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
       )}
 
       {zoomPhoto && <ImageLightbox url={zoomPhoto} titre="Photo compte rendu" onClose={() => setZoomPhoto(null)} />}
     </div>
+  );
+}
+
+function FragmentRow({
+  dept,
+  deptBlocked,
+  isOpen,
+  onToggle,
+}: {
+  dept: ReturnType<typeof computeBilanByDepartement>[number];
+  deptBlocked: number;
+  isOpen: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <>
+      <tr
+        onClick={() => dept.total > 0 && onToggle()}
+        className={`${dept.total > 0 ? 'cursor-pointer hover:bg-surface/60' : 'opacity-60'}`}
+      >
+        <td className="px-4 py-2.5 font-semibold text-ink">
+          <span className="mr-1.5 inline-block w-3 text-gray-400">
+            {dept.total > 0 ? (isOpen ? '▾' : '▸') : '·'}
+          </span>
+          {dept.label}
+        </td>
+        <td className="px-2 py-2.5 text-center font-semibold text-ink">
+          <span className="text-green-700">{dept.terminees}</span>
+          <span className="text-gray-400">/{dept.total}</span>
+        </td>
+        <td className="px-2 py-2.5 text-center text-gray-700">
+          {dept.qtePrevue > 0 ? `${dept.qteFaite}/${dept.qtePrevue}` : '—'}
+        </td>
+        <td className={`px-2 py-2.5 text-center font-bold ${deptBlocked > 0 ? 'text-brand' : 'text-gray-300'}`}>
+          {deptBlocked > 0 ? deptBlocked : '—'}
+        </td>
+        <td className="px-2 py-2.5 text-center text-gray-600">
+          {dept.timedCount > 0 ? formatMinutes(dept.totalMinutes) : '—'}
+        </td>
+        <td className="px-4 py-2.5 text-right">
+          {dept.total === 0 ? (
+            <span className="text-gray-400">—</span>
+          ) : (
+            <div className="inline-flex items-center gap-2">
+              <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-gray-200 sm:block">
+                <div className="h-full rounded-full bg-brand" style={{ width: `${dept.tauxRealisation}%` }} />
+              </div>
+              <span className="w-9 text-right font-bold text-ink">{dept.tauxRealisation}%</span>
+            </div>
+          )}
+        </td>
+      </tr>
+      {isOpen && dept.total > 0 && (
+        <tr className="bg-surface/40">
+          <td colSpan={6} className="px-4 py-3">
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {dept.nonFaitesItems.length > 0 && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-[11px]">
+                  <div className="mb-1 font-bold text-amber-950">⏳ Reste à faire ({dept.nonFaitesItems.length})</div>
+                  <ul className="space-y-1 text-ink">
+                    {dept.nonFaitesItems.map((it) => (
+                      <li key={it.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          {it.commandeRef ? `[${it.commandeRef}] ` : ''}{it.titre}
+                          {it.quantitePrevue > 0 ? ` — ${it.quantiteFaite}/${it.quantitePrevue} pcs` : ''}
+                        </span>
+                        <span className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-brand">
+                          {STATUT_JOUR_LABELS[it.statut]}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {dept.faitesItems.length > 0 && (
+                <div className="rounded-lg border border-green-200 bg-green-50/70 p-2.5 text-[11px]">
+                  <div className="mb-1 font-bold text-green-900">✔ Fait ({dept.faitesItems.length})</div>
+                  <ul className="space-y-1 text-green-950">
+                    {dept.faitesItems.map((it) => (
+                      <li key={it.id} className="truncate">
+                        • {it.commandeRef ? `[${it.commandeRef}] ` : ''}{it.titre}
+                        {it.quantiteFaite > 0 || it.quantitePrevue > 0 ? ` — ${it.quantiteFaite || it.quantitePrevue} pcs` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
