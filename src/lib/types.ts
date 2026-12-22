@@ -221,7 +221,7 @@ export interface Notif {
 }
 export interface Histo {
   id: string; action: string; champ: string | null; ancienne_valeur: string | null;
-  nouvelle_valeur: string | null; created_at: string; user_id: string | null;
+  nouvelle_valeur: string | null; motif?: string | null; created_at: string; user_id: string | null;
 }
 
 export interface TailleQte { taille: string; quantite: number }
@@ -483,6 +483,40 @@ export interface StockReceptionHistorique {
   nouvelle_note: string | null;
   changed_by: string | null;
   changed_at: string;
+  auteur?: { full_name: string } | null;
+}
+
+export interface DemandeTissu {
+  id: string;
+  commande_id: string | null;
+  tache_id: string | null;
+  commande_ref: string;
+  tissu_ref: string;
+  tissu_couleur: string;
+  laize_cm: number | null;
+  quantite_m: number;
+  statut: 'a_preparer' | 'livree';
+  note: string;
+  created_by: string | null;
+  updated_by: string | null;
+  livree_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChaineFinTache {
+  id: string;
+  commande_id: string;
+  commande_ligne_id: string | null;
+  chaine: 'chaine_1' | 'chaine_2';
+  article: string;
+  couleur: string;
+  taille: string;
+  qte_prevue: number;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  commandes?: { reference: string; clients?: { nom: string } | null } | null;
   auteur?: { full_name: string } | null;
 }
 

@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useProfiles } from '../lib/queries';
+import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
 import type { Etape, Histo, Ordre, Priorite, Statut } from '../lib/types';
-import { Empty, Input, PageTitle, Select, Seg, Spinner } from '../components/ui';
+import { Btn, Empty, Input, PageTitle, Select, Seg, Spinner } from '../components/ui';
 import { ORDRE_SELECT } from '../components/Ordre';
 import { useToast } from '../components/Toast';
 import { PRIORITE_LABELS, STAGES, STAGE_LABELS, STATUT_CLASSES, STATUT_LABELS } from '../lib/constants';
@@ -32,7 +33,8 @@ function History({ id }: { id: string }) {
       {data.map((h) => (
         <li key={h.id} className="border-b border-gray-100 py-1 last:border-0">
           <b>{formatDateTime(h.created_at)}</b> · {profils?.find((p) => p.id === h.user_id)?.full_name ?? 'système'} · {h.action}
-          {h.ancienne_valeur !== null || h.nouvelle_valeur !== null ? <> : {h.ancienne_valeur ?? '∅'} → {h.nouvelle_valeur ?? '∅'}</> : null}
+          {h.ancienne_valeur !== null || h.nouvelle_valeur !== null ? <> : <strong>{h.ancienne_valeur ?? '∅'} → {h.nouvelle_valeur ?? '∅'}</strong></> : null}
+          {h.motif ? <span className="ml-1 text-gray-600">— Motif : <em>{h.motif}</em></span> : null}
         </li>
       ))}
     </ul>
@@ -42,8 +44,14 @@ function History({ id }: { id: string }) {
 function OrdreRow({ o, open, onToggle }: { o: Ordre; open: boolean; onToggle: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const { hasAnyRole } = useAuth();
+  const canEditQty = hasAnyRole(['ordo', 'responsable']);
   const { data: profils } = useProfiles();
   const [showHisto, setShowHisto] = useState(false);
+  const [editQtyOpen, setEditQtyOpen] = useState(false);
+  const [newQty, setNewQty] = useState(String(o.quantite));
+  const [qtyMotif, setQtyMotif] = useState('');
+  const [savingQty, setSavingQty] = useState(false);
 
   const team = profils?.filter((p) => p.role === o.stage && p.actif) ?? [];
   const late = isLate(o.due_date) && o.status !== 'termine';
@@ -56,6 +64,34 @@ function OrdreRow({ o, open, onToggle }: { o: Ordre; open: boolean; onToggle: ()
       toast('Mis à jour ✔', 'ok');
     } catch (e) {
       toast((e as Error).message, 'err');
+    }
+  };
+
+  const saveQuantity = async () => {
+    const q = parseInt(newQty, 10);
+    if (!Number.isFinite(q) || q <= 0) return toast('Indiquez une quantité valide (> 0)', 'err');
+    if (!qtyMotif.trim()) return toast('Indiquez le motif de la modification', 'err');
+    setSavingQty(true);
+    try {
+      const { error } = await supabase.rpc('modifier_quantite_ordre', {
+        p_ordre_id: o.id,
+        p_nouvelle_quantite: q,
+        p_motif: qtyMotif.trim(),
+      });
+      if (error) throw error;
+      qc.invalidateQueries({ queryKey: ['ordres'] });
+      qc.invalidateQueries({ queryKey: ['ordres', 'histo', o.id] });
+      qc.invalidateQueries({ queryKey: ['besoin'] });
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      setEditQtyOpen(false);
+      setQtyMotif('');
+      setShowHisto(true);
+      toast(`Quantité modifiée (${o.quantite} → ${q} pcs), besoin recalculé et services informés ✔`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur modification quantité', 'err');
+    } finally {
+      setSavingQty(false);
     }
   };
 
@@ -110,6 +146,56 @@ function OrdreRow({ o, open, onToggle }: { o: Ordre; open: boolean; onToggle: ()
             onChange={(p: Priorite) => patch({ priority: p })}
             options={(Object.keys(PRIORITE_LABELS) as Priorite[]).map((p) => ({ v: p, label: PRIORITE_LABELS[p] }))}
           />
+
+          {/* Modification de la quantité (Ordo / Responsable uniquement) */}
+          {canEditQty && (
+            <div className="rounded-lg border border-gray-200 bg-white p-2.5">
+              {!editQtyOpen ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>Quantité actuelle : <strong className="text-ink">{o.quantite} pcs</strong></span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewQty(String(o.quantite));
+                      setQtyMotif('');
+                      setEditQtyOpen(true);
+                    }}
+                    className="min-h-[34px] rounded border border-brand bg-red-50 px-2.5 text-xs font-bold text-brand hover:bg-brand hover:text-white"
+                  >
+                    ✏️ Modifier la quantité
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <div className="font-bold text-ink">Modifier la quantité de l&apos;ordre ({o.numero})</div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <Input
+                      type="number"
+                      min={1}
+                      value={newQty}
+                      onChange={(e) => setNewQty(e.target.value)}
+                      placeholder="Nouvelle qté"
+                      className="!min-h-[38px] text-xs font-bold"
+                    />
+                    <Input
+                      value={qtyMotif}
+                      onChange={(e) => setQtyMotif(e.target.value)}
+                      placeholder="Motif obligatoire (ex. ajout client)…"
+                      className="!min-h-[38px] text-xs sm:col-span-2"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Btn type="button" variant="ghost" onClick={() => setEditQtyOpen(false)} className="!min-h-[36px] text-xs">
+                      Annuler
+                    </Btn>
+                    <Btn type="button" variant="green" disabled={savingQty || !qtyMotif.trim()} onClick={saveQuantity} className="!min-h-[36px] text-xs">
+                      {savingQty ? 'Enregistrement…' : '✔ Valider & recalculer'}
+                    </Btn>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <button
             type="button"

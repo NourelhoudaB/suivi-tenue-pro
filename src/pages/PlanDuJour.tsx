@@ -583,6 +583,10 @@ export default function PlanDuJour() {
       if (f.type_marquage !== 'Sans marquage' && empAll.length) extras.emplacements = empAll.join(', ');
       else delete extras.emplacements;
 
+      if (f.role_cible === 'modeliste' && !f.assigne_a) {
+        throw new Error('Veuillez sélectionner un modéliste spécifique pour accorder cette tâche');
+      }
+
       const payload = {
         date,
         role_cible: f.role_cible as AppRole,

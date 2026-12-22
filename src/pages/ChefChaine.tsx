@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
-import type { ChaineReception, SemiFiniMouvement } from '../lib/types';
+import type { ChaineFinTache, ChaineReception, SemiFiniMouvement } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs } from '../components/ImagePicker';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
@@ -110,6 +110,50 @@ export default function ChefChaine() {
       if (error) return [] as ChaineReception[];
       return (data ?? []) as unknown as ChaineReception[];
     },
+  });
+
+  const { data: finsTaches = [] } = useQuery({
+    queryKey: ['chaine_fins_taches', activeChaine],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('chaine_fins_taches')
+        .select('*, auteur:profiles!chaine_fins_taches_created_by_fkey(full_name)')
+        .eq('chaine', activeChaine)
+        .order('created_at', { ascending: false })
+        .limit(300);
+      if (error) return [] as ChaineFinTache[];
+      return (data ?? []) as unknown as ChaineFinTache[];
+    },
+  });
+
+  const terminerLigneChaine = useMutation({
+    mutationFn: async (params: {
+      commandeId: string;
+      ligneId: string;
+      article: string;
+      couleur: string;
+      taille: string;
+      qtePrevue: number;
+    }) => {
+      const { error } = await supabase.from('chaine_fins_taches').insert({
+        commande_id: params.commandeId,
+        commande_ligne_id: params.ligneId,
+        chaine: activeChaine,
+        article: params.article,
+        couleur: params.couleur,
+        taille: params.taille,
+        qte_prevue: params.qtePrevue,
+        note: '',
+      });
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['chaine_fins_taches', activeChaine] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      toast('Fin de chaîne enregistrée → Responsable Stock alerté ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
   });
 
   const marquerRecu = useMutation({
@@ -297,17 +341,57 @@ export default function ChefChaine() {
                 {isExpanded && (
                   <>
                     <div className="flex flex-col gap-3 px-4 py-3">
-                      {/* Détails des articles */}
+                      {/* Détails des articles + action Terminer (alerte Stock fini) */}
                       {(cmd.commande_lignes ?? []).length > 0 && (
-                        <div className="flex flex-col gap-1.5 rounded-lg border border-gray-200 bg-surface/60 p-2.5 text-xs">
-                          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Articles de la commande</div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {(cmd.commande_lignes ?? []).map((l) => (
-                              <span key={l.id} className="rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs">
-                                <strong>{l.quantite}×</strong> {l.modeles?.nom ?? 'Article'}
-                                <span className="text-gray-500"> · {l.couleur || '—'} · T. {l.taille}</span>
-                              </span>
-                            ))}
+                        <div className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-surface/60 p-2.5 text-xs">
+                          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                            Articles de la commande — Fin de fabrication chaîne
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            {(cmd.commande_lignes ?? []).map((l) => {
+                              const finEntry = finsTaches.find(
+                                (f) => f.commande_id === cmd.id && f.commande_ligne_id === l.id,
+                              );
+                              return (
+                                <div
+                                  key={l.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-gray-200 bg-white px-2.5 py-2 text-xs"
+                                >
+                                  <div>
+                                    <strong>{l.quantite}×</strong> {l.modeles?.nom ?? 'Article'}
+                                    <span className="text-gray-500"> · {l.couleur || '—'} · T. {l.taille}</span>
+                                    {finEntry && (
+                                      <div className="mt-0.5 text-[11px] font-semibold text-green-700">
+                                        ✔ Fin signalée au Stock fini le {formatDateTime(finEntry.created_at)}
+                                      </div>
+                                    )}
+                                  </div>
+                                  {canMarkReceived && (
+                                    <button
+                                      type="button"
+                                      disabled={terminerLigneChaine.isPending || Boolean(finEntry)}
+                                      onClick={() =>
+                                        terminerLigneChaine.mutate({
+                                          commandeId: cmd.id,
+                                          ligneId: l.id,
+                                          article: l.modeles?.nom ?? 'Article',
+                                          couleur: l.couleur ?? '',
+                                          taille: l.taille ?? '',
+                                          qtePrevue: l.quantite,
+                                        })
+                                      }
+                                      className={`min-h-[36px] rounded-md px-3 text-xs font-bold transition-colors ${
+                                        finEntry
+                                          ? 'border border-green-300 bg-green-50 text-green-800'
+                                          : 'bg-brand text-white hover:bg-brand-dark disabled:opacity-40'
+                                      }`}
+                                    >
+                                      {finEntry ? '✔ Stock alerté' : '✔ Terminer → Stock fini'}
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       )}

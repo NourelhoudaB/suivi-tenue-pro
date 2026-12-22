@@ -388,15 +388,22 @@ export default function Modeliste() {
   const [search, setSearch] = useState('');
   const [authorFilter, setAuthorFilter] = useState('all');
 
+  const uid = session?.user.id ?? '';
+  const isManager = hasAnyRole(['ordo', 'responsable', 'admin']);
   const { data: tasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
-  const { data: historique = [], isLoading: loadingHisto } = useTachesHistorique('modeliste');
-  const modelisteTasks = tasks.filter((t) => t.role_cible === 'modeliste');
+  const { data: rawHistorique = [], isLoading: loadingHisto } = useTachesHistorique('modeliste');
+  // Un modéliste ne voit que les tâches qui lui sont explicitement assignées par Ordo
+  const modelisteTasks = tasks.filter(
+    (t) => t.role_cible === 'modeliste' && (isManager || t.assigne_a === uid),
+  );
+  const historique = isManager
+    ? rawHistorique
+    : rawHistorique.filter((t) => t.assigne_a === uid);
   const cmdIds = useMemo(
     () => modelisteTasks.map((t) => t.commande_id).filter(Boolean) as string[],
     [modelisteTasks],
   );
   const { data: imagesByCmd } = useCommandeImages(cmdIds);
-  const isManager = hasAnyRole(['ordo', 'responsable']);
 
   const authors = useMemo(() => {
     const names = new Set<string>();

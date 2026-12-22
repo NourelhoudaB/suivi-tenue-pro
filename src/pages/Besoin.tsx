@@ -5,10 +5,10 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { besoinToCsv, calculerBesoin, type BesoinResult } from '../lib/besoin';
 import { todayDateStr } from '../lib/planJour';
-import type { Commande, ConsoModele, Matiere, Override, SortieTissu, TacheJour } from '../lib/types';
+import type { Commande, ConsoModele, DemandeTissu, Matiere, Override, SortieTissu, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import { useToast } from '../components/Toast';
-import { formatDate, num } from '../lib/format';
+import { formatDate, formatDateTime, num } from '../lib/format';
 
 function OverrideEditor({ r, commandeId }: { r: BesoinResult; commandeId: string }) {
   const qc = useQueryClient();
@@ -100,6 +100,49 @@ function TissusASortirPanel({ canValidate }: { canValidate: boolean }) {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [searchTxt, setSearchTxt] = useState('');
+
+  // 0. Demandes tissu envoyées par le Traceur (statut : à préparer / livrée)
+  const [demandeFilter, setDemandeFilter] = useState<'a_preparer' | 'livree' | 'all'>('a_preparer');
+  const { data: demandesTissu = [], isLoading: loadingDemandes } = useQuery({
+    queryKey: ['demandes_tissu', 'magasin'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('demandes_tissu')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error) return [] as DemandeTissu[];
+      return (data ?? []) as DemandeTissu[];
+    },
+  });
+
+  const updateDemandeStatut = useMutation({
+    mutationFn: async ({ id, statut }: { id: string; statut: 'a_preparer' | 'livree' }) => {
+      const { error } = await supabase
+        .from('demandes_tissu')
+        .update({
+          statut,
+          updated_by: session?.user.id ?? null,
+          livree_at: statut === 'livree' ? new Date().toISOString() : null,
+        })
+        .eq('id', id);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ['demandes_tissu'] });
+      toast(vars.statut === 'livree' ? 'Demande marquée Livrée ✔' : 'Demande remise À préparer', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const filteredDemandes = useMemo(
+    () => (demandeFilter === 'all' ? demandesTissu : demandesTissu.filter((d) => d.statut === demandeFilter)),
+    [demandesTissu, demandeFilter],
+  );
+  const aPreparerCount = useMemo(
+    () => demandesTissu.filter((d) => d.statut === 'a_preparer').length,
+    [demandesTissu],
+  );
 
   // 1. Demandes du Traceur (en attente de sortie)
   const { data: traces = [], isLoading: loadingTraces } = useQuery({
@@ -388,6 +431,108 @@ function TissusASortirPanel({ canValidate }: { canValidate: boolean }) {
 
   return (
     <div className="flex flex-col gap-5">
+      {/* 0. DEMANDES TISSU ENVOYÉES PAR LE TRACEUR (À PRÉPARER / LIVRÉE) */}
+      <section className="flex flex-col gap-2.5 rounded-xl border border-amber-200 bg-amber-50/40 p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold uppercase tracking-wide text-ink">
+              📥 Demandes tissu du Traceur ({aPreparerCount} à préparer)
+            </h2>
+            <p className="text-xs text-gray-600">
+              Demandes envoyées après sortie du tracé — marquez chaque demande « À préparer » ou « Livrée ».
+            </p>
+          </div>
+          <Seg
+            value={demandeFilter}
+            onChange={setDemandeFilter}
+            options={[
+              { v: 'a_preparer', label: `À préparer (${aPreparerCount})` },
+              { v: 'livree', label: `Livrées (${demandesTissu.length - aPreparerCount})` },
+              { v: 'all', label: `Toutes (${demandesTissu.length})` },
+            ]}
+          />
+        </div>
+
+        {loadingDemandes ? (
+          <Spinner />
+        ) : filteredDemandes.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-amber-300 bg-white/70 px-3 py-2.5 text-xs text-gray-600">
+            Aucune demande tissu dans ce filtre.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {filteredDemandes.map((dm) => (
+              <div
+                key={dm.id}
+                className={`flex flex-col gap-2 rounded-lg border bg-white p-3 sm:flex-row sm:items-center sm:justify-between ${
+                  dm.statut === 'livree' ? 'border-green-300' : 'border-amber-300'
+                }`}
+              >
+                <div className="min-w-0 flex-1 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {dm.commande_ref && (
+                      <span className="rounded bg-ink px-2 py-0.5 font-mono text-xs font-bold text-white">
+                        {dm.commande_ref}
+                      </span>
+                    )}
+                    <span className="font-bold text-ink">
+                      {dm.tissu_ref}
+                      {dm.tissu_couleur ? ` · ${dm.tissu_couleur}` : ''}
+                    </span>
+                    <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-950">
+                      {dm.quantite_m} m
+                    </span>
+                    {dm.laize_cm != null && (
+                      <span className="text-xs text-gray-600">Laize {dm.laize_cm} cm</span>
+                    )}
+                  </div>
+                  <div className="mt-1 text-xs text-gray-500">
+                    Demandée le {formatDateTime(dm.created_at)}
+                    {dm.livree_at ? ` · Livrée le ${formatDateTime(dm.livree_at)}` : ''}
+                    {dm.note ? ` · « ${dm.note} »` : ''}
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-md px-2.5 py-1 text-xs font-bold ${
+                      dm.statut === 'livree'
+                        ? 'bg-green-100 text-green-800'
+                        : 'bg-amber-100 text-amber-950'
+                    }`}
+                  >
+                    {dm.statut === 'livree' ? '✔ Livrée' : '⏳ À préparer'}
+                  </span>
+                  {canValidate && (
+                    dm.statut === 'a_preparer' ? (
+                      <Btn
+                        type="button"
+                        variant="green"
+                        disabled={updateDemandeStatut.isPending}
+                        onClick={() => updateDemandeStatut.mutate({ id: dm.id, statut: 'livree' })}
+                        className="!min-h-[42px] px-3 text-xs font-bold"
+                      >
+                        ✔ Marquer livrée
+                      </Btn>
+                    ) : (
+                      <Btn
+                        type="button"
+                        variant="ghost"
+                        disabled={updateDemandeStatut.isPending}
+                        onClick={() => updateDemandeStatut.mutate({ id: dm.id, statut: 'a_preparer' })}
+                        className="!min-h-[42px] px-3 text-xs font-semibold"
+                      >
+                        ↩ Remettre à préparer
+                      </Btn>
+                    )
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* 1. ALERTES / DEMANDES DU TRACEUR REGROUPÉES PAR TISSU · COULEUR · LAIZE */}
       <section className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">

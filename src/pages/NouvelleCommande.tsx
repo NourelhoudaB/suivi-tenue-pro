@@ -323,9 +323,8 @@ export default function NouvelleCommande() {
         const totalQte = finalLines.reduce((s, l) => s + l.quantite, 0);
         const couleurs = [...new Set(finalLines.map((l) => l.couleur))].join(' / ');
 
-        // Déterminer les rôles initiaux selon le type de ligne (Standard vs Personnalisé) et le marquage
-        const targetRoles: ('modeliste' | 'responsable_picage' | 'responsable_impression')[] = [];
-        if (!isStandard && !a.produitFini) targetRoles.push('modeliste');
+        // Déterminer les rôles initiaux (les tâches Modéliste ne sont plus créées automatiquement : elles sont accordées par Ordo à un modéliste spécifique)
+        const targetRoles: ('responsable_picage' | 'responsable_impression')[] = [];
         if (hasBroderie(a.marquage)) targetRoles.push('responsable_picage');
         if (hasDTF(a.marquage)) targetRoles.push('responsable_impression');
 

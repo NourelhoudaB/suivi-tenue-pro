@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { formatDateTime } from '../lib/format';
-import type { SemiFiniMouvement, StockReception, StockReceptionHistorique } from '../lib/types';
+import type { ChaineFinTache, SemiFiniMouvement, StockReception, StockReceptionHistorique } from '../lib/types';
 import { Input } from './ui';
 import { recordLastUpdate } from './CommandeNotesAndUpdate';
 import { useToast } from './Toast';
@@ -43,6 +43,9 @@ export function StockReceptionsPanel({
   const [openAddLineId, setOpenAddLineId] = useState<string | null>(null);
   const [addQte, setAddQte] = useState('');
   const [addNote, setAddNote] = useState('');
+  const [addMotifSurplus, setAddMotifSurplus] = useState('');
+  const [confirmSurplus, setConfirmSurplus] = useState(false);
+  const [clientReqId, setClientReqId] = useState<string>('');
 
   // Accorder / Retirer des produits directement sur la commande
   const [allocLineId, setAllocLineId] = useState<string | null>(null);
@@ -95,29 +98,60 @@ export function StockReceptionsPanel({
     },
   });
 
+  const { data: chaineFins = [] } = useQuery({
+    queryKey: ['chaine_fins_taches', 'cmd', commandeId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('chaine_fins_taches')
+        .select('*')
+        .eq('commande_id', commandeId)
+        .order('created_at', { ascending: false });
+      if (error) return [] as ChaineFinTache[];
+      return (data ?? []) as ChaineFinTache[];
+    },
+  });
+
   const addReception = useMutation({
-    mutationFn: async (ln: LigneRef) => {
+    mutationFn: async ({ ln, alreadyRecue }: { ln: LigneRef; alreadyRecue: number }) => {
       const q = parseInt(addQte, 10);
       if (!Number.isFinite(q) || q <= 0) throw new Error('Indiquez une quantité reçue > 0');
-      const { error } = await supabase.from('stock_receptions').insert({
-        commande_id: commandeId,
-        commande_ligne_id: ln.id,
-        article: ln.modeles?.nom ?? 'Article',
-        couleur: ln.couleur ?? '',
-        taille: ln.taille ?? '',
-        quantite: q,
-        note: addNote.trim(),
+      const willExceed = alreadyRecue + q > ln.quantite;
+      if (willExceed && !confirmSurplus) {
+        throw new Error('Veuillez confirmer le dépassement de la quantité prévue');
+      }
+      if (willExceed && !addMotifSurplus.trim()) {
+        throw new Error('Un motif est obligatoire lorsque la quantité reçue dépasse la quantité prévue');
+      }
+      const finMatch = chaineFins.find((f) => f.commande_ligne_id === ln.id);
+      const reqId = clientReqId || `rec-${commandeId}-${ln.id}-${Date.now()}`;
+      const { error } = await supabase.rpc('enregistrer_reception_chaine_stock', {
+        p_commande_id: commandeId,
+        p_commande_ligne_id: ln.id,
+        p_article: ln.modeles?.nom ?? 'Article',
+        p_couleur: ln.couleur ?? '',
+        p_taille: ln.taille ?? '',
+        p_quantite: q,
+        p_qte_prevue: ln.quantite,
+        p_note: addNote.trim(),
+        p_motif_ecart: willExceed ? addMotifSurplus.trim() : '',
+        p_chaine_fin_id: finMatch?.id ?? null,
+        p_client_request_id: reqId,
       });
       if (error) throw new Error(error.message);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['stock_receptions', commandeId] });
       qc.invalidateQueries({ queryKey: ['stock_receptions_historique', commandeId] });
+      qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
+      qc.invalidateQueries({ queryKey: ['mouvements_stock'] });
       qc.invalidateQueries({ queryKey: ['commandes'] });
       setOpenAddLineId(null);
       setAddQte('');
       setAddNote('');
-      toast('Réception enregistrée ✔', 'ok');
+      setAddMotifSurplus('');
+      setConfirmSurplus(false);
+      setClientReqId('');
+      toast('Réception enregistrée et ajoutée au stock fini ✔', 'ok');
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -466,32 +500,84 @@ export function StockReceptionsPanel({
                                 </button>
                               </div>
                             )}
-                            {canEdit && openAddLineId === ln.id && (
-                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded border border-brand/30 bg-surface p-1.5">
-                                <Input
-                                  type="number"
-                                  min={1}
-                                  placeholder="Qté"
-                                  value={addQte}
-                                  onChange={(e) => setAddQte(e.target.value)}
-                                  className="!min-h-[30px] w-20 text-xs font-bold"
-                                />
-                                <Input
-                                  placeholder="Note (optionnel)"
-                                  value={addNote}
-                                  onChange={(e) => setAddNote(e.target.value)}
-                                  className="!min-h-[30px] min-w-[120px] flex-1 text-xs"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={addReception.isPending}
-                                  onClick={() => addReception.mutate(ln)}
-                                  className="min-h-[30px] rounded bg-green-600 px-2.5 text-[11px] font-bold text-white hover:bg-green-700 disabled:opacity-40"
-                                >
-                                  ✔ OK
-                                </button>
-                              </div>
-                            )}
+                            {canEdit && openAddLineId === ln.id && (() => {
+                              const entered = parseInt(addQte, 10) || 0;
+                              const totalAfter = qteRecue + entered;
+                              const exceedsPlanned = entered > 0 && totalAfter > ln.quantite;
+                              const surplus = totalAfter - ln.quantite;
+                              return (
+                                <div className="mt-1.5 flex flex-col gap-2 rounded border border-brand/30 bg-surface p-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-gray-600">
+                                    <span>Prévue : <strong>{ln.quantite}</strong> · Déjà reçue : <strong>{qteRecue}</strong></span>
+                                    <span>Reste : <strong>{Math.max(0, ln.quantite - qteRecue)}</strong> (réception partielle possible)</span>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Input
+                                      type="number"
+                                      min={1}
+                                      placeholder="Qté reçue"
+                                      value={addQte}
+                                      onChange={(e) => {
+                                        setAddQte(e.target.value);
+                                        setConfirmSurplus(false);
+                                      }}
+                                      className="!min-h-[34px] w-24 text-xs font-bold"
+                                    />
+                                    <Input
+                                      placeholder="Note réception (optionnel)"
+                                      value={addNote}
+                                      onChange={(e) => setAddNote(e.target.value)}
+                                      className="!min-h-[34px] min-w-[120px] flex-1 text-xs"
+                                    />
+                                  </div>
+
+                                  {exceedsPlanned && (
+                                    <div className="flex flex-col gap-1.5 rounded border border-amber-400 bg-amber-50 p-2 text-[11px] text-amber-950">
+                                      <div className="font-bold">
+                                        ⚠ Attention : la quantité totale reçue ({totalAfter} pcs) dépasse la quantité prévue ({ln.quantite} pcs) de +{surplus} pcs.
+                                      </div>
+                                      <Input
+                                        value={addMotifSurplus}
+                                        onChange={(e) => setAddMotifSurplus(e.target.value)}
+                                        placeholder="Motif du dépassement (obligatoire)…"
+                                        className="!min-h-[34px] bg-white text-xs"
+                                      />
+                                      <label className="flex items-center gap-2 font-semibold">
+                                        <input
+                                          type="checkbox"
+                                          checked={confirmSurplus}
+                                          onChange={(e) => setConfirmSurplus(e.target.checked)}
+                                          className="h-4 w-4 accent-brand"
+                                        />
+                                        Je confirme vouloir ajouter ce surplus au stock fini
+                                      </label>
+                                    </div>
+                                  )}
+
+                                  <div className="flex justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setOpenAddLineId(null)}
+                                      className="min-h-[34px] rounded border border-gray-300 bg-white px-2.5 text-[11px] font-semibold text-gray-600"
+                                    >
+                                      Annuler
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        addReception.isPending ||
+                                        entered <= 0 ||
+                                        (exceedsPlanned && (!confirmSurplus || !addMotifSurplus.trim()))
+                                      }
+                                      onClick={() => addReception.mutate({ ln, alreadyRecue: qteRecue })}
+                                      className="min-h-[34px] rounded bg-green-600 px-3 text-[11px] font-bold text-white hover:bg-green-700 disabled:opacity-40"
+                                    >
+                                      {addReception.isPending ? 'Enregistrement…' : '✔ Valider → Stock fini'}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="px-2 py-1.5 text-center font-semibold text-gray-700">{ln.quantite}</td>
                           <td className="px-2 py-1.5 text-center">
@@ -553,9 +639,14 @@ export function StockReceptionsPanel({
                                   type="button"
                                   onClick={() => {
                                     setAllocLineId(null);
-                                    setOpenAddLineId(openAddLineId === ln.id ? null : ln.id);
-                                    setAddQte('');
+                                    const opening = openAddLineId !== ln.id;
+                                    setOpenAddLineId(opening ? ln.id : null);
+                                    const restant = Math.max(1, ln.quantite - qteRecue);
+                                    setAddQte(opening ? String(restant) : '');
                                     setAddNote('');
+                                    setAddMotifSurplus('');
+                                    setConfirmSurplus(false);
+                                    setClientReqId(opening ? `rec-${commandeId}-${ln.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` : '');
                                   }}
                                   className="rounded border border-brand bg-red-50 px-2 py-0.5 text-[11px] font-bold text-brand hover:bg-brand hover:text-white"
                                 >

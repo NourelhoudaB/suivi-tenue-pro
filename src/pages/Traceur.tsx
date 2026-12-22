@@ -6,9 +6,10 @@ import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
 import { formatTailles, parseTaillesInput, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJourOuPeriode } from '../lib/planJour';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
-import { formatTaskDuration } from '../lib/format';
+import { formatDateTime, formatTaskDuration, num } from '../lib/format';
+import { calculerBesoin } from '../lib/besoin';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
-import type { TacheJour, TaskImage } from '../lib/types';
+import type { ConsoModele, DemandeTissu, Matiere, Override, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn, type FicheHeaderData } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
@@ -65,6 +66,44 @@ function FicheTraceurCard({
   }, [serverPlis]);
   const [besoinM, setBesoinM] = useState(ex.besoin_tissu_m ?? '');
   const [besoinNote, setBesoinNote] = useState(ex.besoin_tissu_note ?? '');
+  const [sendingDemande, setSendingDemande] = useState(false);
+
+  // Calcul de besoin matière de la commande (visible directement sur la fiche Traceur)
+  const { data: cmdBesoin = [] } = useQuery({
+    queryKey: ['besoin', 'traceur_card', task.commande_id],
+    enabled: Boolean(task.commande_id),
+    staleTime: 30_000,
+    queryFn: async () => {
+      const [l, c, s, o] = await Promise.all([
+        supabase.from('commande_lignes').select('modele_id, quantite').eq('commande_id', task.commande_id!),
+        supabase.from('besoins_matiere').select('*'),
+        supabase.from('stock_matieres').select('*'),
+        supabase.from('besoin_overrides').select('*').eq('commande_id', task.commande_id!),
+      ]);
+      if (l.error || c.error || s.error || o.error) return [];
+      const stock = (s.data ?? []) as Matiere[];
+      return calculerBesoin(
+        ((l.data ?? []) as { modele_id: string; quantite: number }[]).map((x) => ({ modeleId: x.modele_id, quantite: x.quantite })),
+        ((c.data ?? []) as ConsoModele[]).map((x) => ({ modeleId: x.modele_id, matiereId: x.matiere_id, consoParPiece: Number(x.conso_par_piece), pertePct: Number(x.perte_pct) })),
+        stock.map((x) => ({ matiereId: x.id, nom: x.nom, unite: x.unite, dispo: Number(x.stock_dispo) })),
+        ((o.data ?? []) as Override[]).map((x) => ({ matiereId: x.matiere_id, quantite: Number(x.quantite), note: x.note })),
+      );
+    },
+  });
+
+  // Demandes de tissu déjà envoyées au Magasin pour ce tracé
+  const { data: demandesTissu = [] } = useQuery({
+    queryKey: ['demandes_tissu', 'tache', task.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('demandes_tissu')
+        .select('*')
+        .eq('tache_id', task.id)
+        .order('created_at', { ascending: false });
+      if (error) return [] as DemandeTissu[];
+      return (data ?? []) as DemandeTissu[];
+    },
+  });
   const [nbEmplacements, setNbEmplacements] = useState(ex.nb_emplacements_perso ?? '');
   const [taillesTxt, setTaillesTxt] = useState(() => formatTailles(d?.tailles));
   const [taskImages, setTaskImages] = useState<PickedImage[]>(() =>
@@ -112,6 +151,38 @@ function FicheTraceurCard({
   })();
 
   const displayedPlis = plisTrace.trim() || (d?.nb_plis != null ? String(d.nb_plis) : (matelassagePlis != null ? String(matelassagePlis) : ''));
+
+  async function sendDemandeMagasin() {
+    const qteStr = (besoinM.trim() || computedBesoin || conso || (cmdBesoin[0] ? String(cmdBesoin[0].retenu) : '')).replace(',', '.');
+    const qte = parseFloat(qteStr);
+    const tissu = tissuRef.trim() || cmdBesoin[0]?.nom || '';
+    if (!tissu) return toast('Indiquez la référence du tissu avant d\'envoyer au Magasin', 'err');
+    if (!Number.isFinite(qte) || qte <= 0) return toast('Indiquez la quantité de tissu (m) selon le calcul de besoin', 'err');
+    setSendingDemande(true);
+    try {
+      const { error } = await supabase.from('demandes_tissu').insert({
+        commande_id: task.commande_id ?? null,
+        tache_id: task.id,
+        commande_ref: commandeRef,
+        tissu_ref: tissu,
+        tissu_couleur: tissuCouleur.trim(),
+        laize_cm: laize !== '' ? Number(laize) : null,
+        quantite_m: qte,
+        statut: 'a_preparer',
+        note: besoinNote.trim(),
+        created_by: userId || null,
+      });
+      if (error) throw error;
+      qc.invalidateQueries({ queryKey: ['demandes_tissu'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      await recordLastUpdate(task.commande_id, task.id, `Traceur : demande tissu envoyée au Magasin (${tissu} ${qte} m)`);
+      toast(`Demande tissu (${qte} m) envoyée au Magasin ✔`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur envoi demande', 'err');
+    } finally {
+      setSendingDemande(false);
+    }
+  }
 
   async function saveFiche(nextStatut?: 'en_cours' | 'termine') {
     setSaving(true);
@@ -532,6 +603,77 @@ function FicheTraceurCard({
           placeholder="Note tissu à préparer depuis stock pour Matelassage / Coupe…"
           className="!min-h-[38px] text-xs"
         />
+
+        {/* Calcul de besoin matière automatique de la commande */}
+        {cmdBesoin.length > 0 && (
+          <div className="rounded border border-amber-200 bg-white p-2">
+            <div className="mb-1 text-[11px] font-bold text-amber-950">
+              📊 Calcul de besoin commande ({commandeRef || 'Commande'})
+            </div>
+            <div className="flex flex-col gap-1">
+              {cmdBesoin.map((r) => (
+                <div key={r.matiereId} className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-ink">{r.nom}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>Besoin : <strong>{num(r.retenu)} {r.unite}</strong></span>
+                    <span className={r.penurie ? 'font-bold text-brand' : 'text-green-700'}>
+                      Stock : {num(r.dispo)} {r.unite}{r.penurie ? ` (⚠ manque ${num(r.manque)})` : ''}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Envoi explicite de la demande tissu au Magasin */}
+        <div className="flex flex-col gap-2 border-t border-amber-200/80 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-amber-950">
+              Magasin — Demande de tissu après sortie du tracé
+            </span>
+            <Btn
+              type="button"
+              variant="orange"
+              disabled={sendingDemande}
+              onClick={sendDemandeMagasin}
+              className="!min-h-[40px] px-3 text-xs font-bold"
+            >
+              {sendingDemande ? 'Envoi…' : '📤 Envoyer demande tissu au Magasin'}
+            </Btn>
+          </div>
+
+          {demandesTissu.length > 0 && (
+            <div className="flex flex-col gap-1">
+              {demandesTissu.map((dm) => (
+                <div
+                  key={dm.id}
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-[11px] ${
+                    dm.statut === 'livree'
+                      ? 'border-green-300 bg-green-50 text-green-900'
+                      : 'border-amber-300 bg-white text-ink'
+                  }`}
+                >
+                  <span>
+                    <strong>{dm.tissu_ref}</strong>
+                    {dm.tissu_couleur ? ` · ${dm.tissu_couleur}` : ''}
+                    {' — '}<strong>{dm.quantite_m} m</strong>
+                    <span className="ml-1.5 text-gray-500">({formatDateTime(dm.created_at)})</span>
+                  </span>
+                  <span
+                    className={`rounded px-2 py-0.5 font-bold ${
+                      dm.statut === 'livree'
+                        ? 'bg-green-600 text-white'
+                        : 'bg-amber-200 text-amber-950'
+                    }`}
+                  >
+                    {dm.statut === 'livree' ? '✔ Livrée' : '⏳ À préparer'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Fichier de tracé (joint par le Traceur uniquement) */}

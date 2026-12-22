@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -28,6 +28,38 @@ const DTF_BASE_STEPS: DtfStepDef[] = [
 ];
 const DTF_STEP_SEMI_FINI: DtfStepDef = { key: 'dtf_presse_semi_fini', label: '4. Presse logo semi-fini' };
 const DTF_STEP_PRODUIT_FINI: DtfStepDef = { key: 'dtf_presse_produit_fini', label: '5. Presse logo produit fini' };
+
+type ImpressionStepFilter =
+  | 'all'
+  | 'a_demarrer'
+  | 'dtf_test_logo'
+  | 'dtf_validation_logo'
+  | 'dtf_lancement_logo'
+  | 'dtf_presse_semi_fini'
+  | 'dtf_presse_produit_fini'
+  | 'termine';
+
+function getImpressionCurrentStage(task: TacheJour): Exclude<ImpressionStepFilter, 'all'> {
+  if (task.statut === 'termine') return 'termine';
+  const ex = task.tache_details?.extras ?? {};
+  const isPf = ex.dtf_support === 'produit_fini' || (!ex.dtf_support && ex.produit_fini === '1');
+  if (task.statut === 'a_faire' && ex.dtf_test_logo !== '1') return 'a_demarrer';
+  if (ex.dtf_test_logo !== '1') return 'dtf_test_logo';
+  if (ex.dtf_validation_logo !== '1') return 'dtf_validation_logo';
+  if (ex.dtf_lancement_logo !== '1') return 'dtf_lancement_logo';
+  return isPf ? 'dtf_presse_produit_fini' : 'dtf_presse_semi_fini';
+}
+
+const IMPRESSION_FILTER_OPTIONS: { v: ImpressionStepFilter; label: string }[] = [
+  { v: 'all', label: 'Toutes' },
+  { v: 'a_demarrer', label: 'À démarrer' },
+  { v: 'dtf_test_logo', label: '1. Test logo' },
+  { v: 'dtf_validation_logo', label: '2. Validation' },
+  { v: 'dtf_lancement_logo', label: '3. Lancement' },
+  { v: 'dtf_presse_semi_fini', label: '4. Presse SF' },
+  { v: 'dtf_presse_produit_fini', label: '5. Presse PF' },
+  { v: 'termine', label: 'Terminées' },
+];
 
 function FicheImpressionCard({
   task,
@@ -306,15 +338,20 @@ function FicheImpressionCard({
 export default function Impression() {
   const { session } = useAuth();
   const dp = useDateOrPeriodState();
+  const [stepFilter, setStepFilter] = useState<ImpressionStepFilter>('all');
   const { data: roleTasks = [], isLoading } = useTachesRoleJourOuPeriode('responsable_impression', dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: dayTasks = [] } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: conceptions = [] } = useConceptionsLogoByDestination('impression');
 
   // Ne montrer que les commandes dont la personnalisation inclut DTF
-  const dtfTasks = roleTasks.filter((t) => {
-    const marquage = t.tache_details?.extras?.type_marquage;
-    return !marquage || hasDTF(marquage);
-  });
+  const dtfTasks = useMemo(
+    () =>
+      roleTasks.filter((t) => {
+        const marquage = t.tache_details?.extras?.type_marquage;
+        return !marquage || hasDTF(marquage);
+      }),
+    [roleTasks],
+  );
   const taskCmdIds = new Set(dtfTasks.map((t) => t.commande_id).filter(Boolean) as string[]);
 
   const coupeDoneByCmd = new Set(
@@ -323,8 +360,39 @@ export default function Impression() {
       .map((t) => t.commande_id as string),
   );
 
+  const stageCounts = useMemo(() => {
+    const counts: Record<ImpressionStepFilter, number> = {
+      all: dtfTasks.length,
+      a_demarrer: 0,
+      dtf_test_logo: 0,
+      dtf_validation_logo: 0,
+      dtf_lancement_logo: 0,
+      dtf_presse_semi_fini: 0,
+      dtf_presse_produit_fini: 0,
+      termine: 0,
+    };
+    for (const t of dtfTasks) {
+      counts[getImpressionCurrentStage(t)] += 1;
+    }
+    return counts;
+  }, [dtfTasks]);
+
+  const filteredTasks = useMemo(
+    () => (stepFilter === 'all' ? dtfTasks : dtfTasks.filter((t) => getImpressionCurrentStage(t) === stepFilter)),
+    [dtfTasks, stepFilter],
+  );
+
+  const enCoursTasks = useMemo(
+    () => filteredTasks.filter((t) => t.statut === 'en_cours'),
+    [filteredTasks],
+  );
+  const otherTasks = useMemo(
+    () => filteredTasks.filter((t) => t.statut !== 'en_cours'),
+    [filteredTasks],
+  );
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 pb-8">
       <PageTitle
         right={
           <DateOrPeriodPicker
@@ -342,6 +410,27 @@ export default function Impression() {
         Commandes Impression (DTF)
       </PageTitle>
 
+      {/* Filtre par étape */}
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrer par étape">
+        {IMPRESSION_FILTER_OPTIONS.map((opt) => {
+          const active = stepFilter === opt.v;
+          return (
+            <button
+              key={opt.v}
+              type="button"
+              onClick={() => setStepFilter(opt.v)}
+              className={`min-h-[40px] rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                active
+                  ? 'border-brand bg-brand text-white shadow-sm'
+                  : 'border-gray-200 bg-white text-ink hover:border-brand/50'
+              }`}
+            >
+              {opt.label} ({stageCounts[opt.v]})
+            </button>
+          );
+        })}
+      </div>
+
       <StandaloneConceptionsLogoPanel
         conceptions={conceptions}
         excludeCommandeIds={taskCmdIds}
@@ -350,18 +439,65 @@ export default function Impression() {
 
       {isLoading ? (
         <Spinner />
-      ) : !dtfTasks.length ? (
-        <Empty text="Aucune commande DTF à imprimer pour cette date." />
+      ) : !filteredTasks.length ? (
+        <Empty text="Aucune commande DTF pour ce filtre / cette date." />
       ) : (
-        dtfTasks.map((t) => (
-          <FicheImpressionCard
-            key={t.id}
-            task={t}
-            userId={session?.user.id ?? ''}
-            coupeDoneByCmd={coupeDoneByCmd}
-            conceptions={conceptions}
-          />
-        ))
+        <div className="flex flex-col gap-5">
+          {/* Espace En cours : suivi des étapes de chaque tâche commencée */}
+          <section
+            aria-label="En cours"
+            className="rounded-2xl border-2 border-orange-300 bg-orange-50/70 p-3 sm:p-4"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="font-serif text-lg font-extrabold text-orange-950">
+                ▶ En cours — Suivi des étapes
+              </h2>
+              <span className="rounded-full bg-orange-600 px-3 py-0.5 text-sm font-extrabold text-white">
+                {enCoursTasks.length}
+              </span>
+            </div>
+            {enCoursTasks.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-orange-300 bg-white/80 px-3 py-2.5 text-sm text-orange-900">
+                Aucune tâche d'impression en cours dans ce filtre.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {enCoursTasks.map((t) => (
+                  <FicheImpressionCard
+                    key={t.id}
+                    task={t}
+                    userId={session?.user.id ?? ''}
+                    coupeDoneByCmd={coupeDoneByCmd}
+                    conceptions={conceptions}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Autres tâches (À faire / Terminées) */}
+          {otherTasks.length > 0 && (
+            <section aria-label="Autres commandes DTF" className="flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-serif text-lg font-extrabold text-ink">
+                  À démarrer &amp; Terminées
+                </h2>
+                <span className="rounded-full bg-ink px-3 py-0.5 text-sm font-extrabold text-white">
+                  {otherTasks.length}
+                </span>
+              </div>
+              {otherTasks.map((t) => (
+                <FicheImpressionCard
+                  key={t.id}
+                  task={t}
+                  userId={session?.user.id ?? ''}
+                  coupeDoneByCmd={coupeDoneByCmd}
+                  conceptions={conceptions}
+                />
+              ))}
+            </section>
+          )}
+        </div>
       )}
     </div>
   );

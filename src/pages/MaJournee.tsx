@@ -279,7 +279,7 @@ export default function MaJournee() {
     if (!profile) return [];
     const base = hasAnyRole(['admin', 'responsable'])
       ? allTasks
-      : allTasks.filter((t) => t.assigne_a === uid || (!t.assigne_a && hasRole(t.role_cible)));
+      : allTasks.filter((t) => t.assigne_a === uid || (!t.assigne_a && t.role_cible !== 'modeliste' && hasRole(t.role_cible)));
     const q = searchCmd.trim().toLowerCase();
     if (!q) return base;
     return base.filter((t) => {

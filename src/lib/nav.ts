@@ -15,7 +15,7 @@ export const NAV: Record<AppRole, NavItem[]> = {
   graphiste: [A, { to: '/etape/graphiste', label: 'Logos', icon: 'layers' }, { to: '/nouvelle-commande', label: '+ Commande', icon: 'box' }, { to: '/suivi-commandes', label: 'Commandes', icon: 'chart' }, ALERTES],
   rd: [A, { to: '/rd-collections', label: 'R&D Coll.', icon: 'layers' }, ALERTES],
   modeliste: [A, MA_JOURNEE, { to: '/etape/modeliste', label: 'Modéliste', icon: 'layers' }, ALERTES],
-  traceur: [A, MA_JOURNEE, { to: '/etape/traceur', label: 'Fiche Tracé', icon: 'layers' }, ALERTES],
+  traceur: [A, MA_JOURNEE, { to: '/etape/traceur', label: 'Fiche Tracé', icon: 'layers' }, { to: '/besoin', label: 'Besoin', icon: 'calc' }, ALERTES],
   matelassage: [A, MA_JOURNEE, { to: '/etape/matelassage', label: 'Poste', icon: 'layers' }, ALERTES],
   coupe: [A, MA_JOURNEE, { to: '/etape/coupe', label: 'File coupe', icon: 'layers' }, ALERTES],
   etiquetage: [A, { to: '/etape/etiquetage', label: 'Étiquetage', icon: 'layers' }, { to: '/etape/semi_fini', label: 'Semi-fini', icon: 'stock' }, { to: '/sortie-chaine', label: 'Sortie chaîne', icon: 'truck' }, { to: '/reclamations', label: 'Réclam.', icon: 'report' }],
