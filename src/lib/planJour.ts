@@ -474,6 +474,39 @@ const STEP_ORDER: AppRole[] = [
 ];
 
 /** Calcule l'état courant d'une commande et le statut indépendant de ses branches Broderie / DTF. */
+const SEQUENTIAL_PROD_ROLES: AppRole[] = [
+  'modeliste',
+  'traceur',
+  'matelassage',
+  'coupe',
+  'etiquetage',
+  'chef_chaine_1',
+  'chef_chaine_2',
+  'responsable_rd_express',
+];
+
+/**
+ * Formate les étapes actives en ne gardant qu'UNE seule étape séquentielle
+ * (la plus avancée : jamais "Modéliste + Traceur"), complétée le cas échéant
+ * par les branches parallèles de personnalisation (DTF / Picage / Broderie).
+ */
+function formatActiveStageRoles(roles: AppRole[]): string {
+  const unique = [...new Set(roles)];
+  const seqRoles = unique
+    .filter((r) => SEQUENTIAL_PROD_ROLES.includes(r))
+    .sort((a, b) => SEQUENTIAL_PROD_ROLES.indexOf(a) - SEQUENTIAL_PROD_ROLES.indexOf(b));
+  const parallelRoles = unique
+    .filter((r) => !SEQUENTIAL_PROD_ROLES.includes(r))
+    .sort((a, b) => STEP_ORDER.indexOf(a) - STEP_ORDER.indexOf(b));
+
+  const picked: AppRole[] = [];
+  if (seqRoles.length > 0) {
+    picked.push(seqRoles[seqRoles.length - 1]);
+  }
+  picked.push(...parallelRoles);
+  return picked.map((r) => ROLE_LABELS[r]).join(' + ');
+}
+
 export function computeCommandeProgress(
   tasks: Pick<TacheJour, 'role_cible' | 'statut' | 'tache_details'>[],
   lignes?: { expedie?: boolean }[],
@@ -516,10 +549,7 @@ export function computeCommandeProgress(
   } else if (tasks.length > 0) {
     const active = tasks.filter((t) => t.statut !== 'termine');
     if (active.length > 0) {
-      const activeRoles = [...new Set(active.map((t) => t.role_cible))].sort(
-        (a, b) => STEP_ORDER.indexOf(a) - STEP_ORDER.indexOf(b),
-      );
-      etapeCourante = activeRoles.map((r) => ROLE_LABELS[r]).join(' + ');
+      etapeCourante = formatActiveStageRoles(active.map((t) => t.role_cible));
     } else if (hasBothBranches && !bothBranchesDone) {
       etapeCourante = 'Personnalisation (en cours)';
     } else {
@@ -801,10 +831,7 @@ export function computeCommandeDetailedProgress(
     let pret = false;
 
     if (active.length > 0) {
-      const activeRoles = [...new Set(active.map((t) => t.role_cible))].sort(
-        (a, b) => STEP_ORDER.indexOf(a) - STEP_ORDER.indexOf(b),
-      );
-      etape = activeRoles.map((r) => ROLE_LABELS[r]).join(' + ');
+      etape = formatActiveStageRoles(active.map((t) => t.role_cible));
     } else if (lineTasks.length > 0) {
       const doneRoles = [...new Set(lineTasks.map((t) => t.role_cible))].sort(
         (a, b) => STEP_ORDER.indexOf(b) - STEP_ORDER.indexOf(a),

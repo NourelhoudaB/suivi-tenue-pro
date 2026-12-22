@@ -199,4 +199,30 @@ describe('Règles KPI Production, Rupture & Blocage', () => {
     expect(res.lignes[1].typeLigne).toBe('personnalise');
     expect(res.lignes[1].etape).toContain('Traceur');
   });
+
+  it('5. Ne cumule jamais Modéliste + Traceur (garde uniquement Traceur si déjà envoyé au Traceur)', () => {
+    const res = computeCommandeDetailedProgress(
+      [
+        { role_cible: 'modeliste', statut: 'a_faire', comptes_rendus: [], modele: 'Blouse', tache_details: null },
+        { role_cible: 'traceur', statut: 'a_faire', comptes_rendus: [], modele: 'Blouse', tache_details: null },
+        { role_cible: 'responsable_impression', statut: 'a_faire', comptes_rendus: [], modele: 'Blouse', tache_details: null },
+      ],
+      [
+        {
+          id: 'l-1',
+          taille: 'L',
+          couleur: 'Noir',
+          quantite: 10,
+          type_ligne: 'personnalise',
+          statut_ligne: 'en_production',
+          modeles: { nom: 'Blouse' },
+        },
+      ],
+      null,
+    );
+
+    expect(res.lignes[0].etape).toBe('Traceur + Responsable Impression');
+    expect(res.lignes[0].etape).not.toContain('Modéliste');
+    expect(res.enModelisationCount).toBe(0);
+  });
 });
