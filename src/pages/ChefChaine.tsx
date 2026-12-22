@@ -4,9 +4,9 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
-import type { ChaineFinTache, ChaineReception, SemiFiniMouvement } from '../lib/types';
+import type { ChaineFinTache, ChaineReception, SemiFiniMouvement, TaskImage } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
-import { ClearArticleImages, ImageThumbs } from '../components/ImagePicker';
+import { ClearArticleImages, ImageThumbs, type PickedImage } from '../components/ImagePicker';
 import { PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
@@ -80,9 +80,6 @@ export default function ChefChaine() {
     },
   });
 
-  const cmdIds = useMemo(() => commandes.map((c) => c.id), [commandes]);
-  const { data: imagesByCmd } = useCommandeImages(cmdIds);
-
   const { data: mouvements = [], isLoading: loadingMouv } = useQuery({
     queryKey: ['semi_fini_mouvements', 'chef_chaine', activeChaine],
     queryFn: async () => {
@@ -98,6 +95,79 @@ export default function ChefChaine() {
       return (data ?? []) as SemiFiniMouvement[];
     },
   });
+
+  const allCmdIds = useMemo(
+    () => [
+      ...new Set([
+        ...commandes.map((c) => c.id),
+        ...mouvements.map((m) => m.commande_id).filter(Boolean) as string[],
+      ]),
+    ],
+    [commandes, mouvements],
+  );
+  const { data: imagesByCmd } = useCommandeImages(allCmdIds);
+
+  const mouvTacheIds = useMemo(
+    () => [...new Set(mouvements.map((m) => m.tache_id).filter(Boolean) as string[])],
+    [mouvements],
+  );
+
+  const { data: imagesByTache = {} } = useQuery({
+    queryKey: ['chef_chaine_tache_images', mouvTacheIds.join(',')],
+    enabled: mouvTacheIds.length > 0,
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('task_images')
+        .select('*')
+        .in('tache_id', mouvTacheIds);
+      const map: Record<string, TaskImage[]> = {};
+      for (const im of (data ?? []) as TaskImage[]) {
+        if (!im.tache_id) continue;
+        map[im.tache_id] = [...(map[im.tache_id] ?? []), im];
+      }
+      return map;
+    },
+  });
+
+  // Fallback pour les lots envoyés depuis Sortie vers chaîne sans commande_id / tache_id :
+  // recherche dans les images récentes par correspondance sur le nom d'article
+  const { data: recentTaskImages = [] } = useQuery({
+    queryKey: ['chef_chaine_recent_images'],
+    enabled: mouvements.some((m) => !m.commande_id && !m.tache_id),
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('task_images')
+        .select('id, url, titre, source, produit_url, commande_id, tache_id, modele_id')
+        .order('created_at', { ascending: false })
+        .limit(250);
+      return (data ?? []) as TaskImage[];
+    },
+  });
+
+  function resolveMouvementImages(m: SemiFiniMouvement): PickedImage[] {
+    const out: PickedImage[] = [];
+    const seen = new Set<string>();
+    const addList = (list?: TaskImage[]) => {
+      for (const im of list ?? []) {
+        if (!im.url || seen.has(im.url)) continue;
+        seen.add(im.url);
+        out.push({ source: im.source, url: im.url, titre: im.titre, produit_url: im.produit_url });
+      }
+    };
+    if (m.tache_id) addList(imagesByTache[m.tache_id]);
+    if (m.commande_id) addList(imagesByCmd?.[m.commande_id]);
+    if (out.length === 0 && recentTaskImages.length > 0 && m.article) {
+      const baseArt = m.article.split(/\s*[-–/]\s*/)[0].trim().toLowerCase();
+      if (baseArt.length >= 4) {
+        const matched = recentTaskImages.filter((im) => {
+          const t = (im.titre ?? '').toLowerCase();
+          return t && (t.includes(baseArt) || baseArt.includes(t));
+        });
+        addList(matched.slice(0, 4));
+      }
+    }
+    return out;
+  }
 
   const { data: receptions = [] } = useQuery({
     queryKey: ['chaine_receptions', activeChaine],
@@ -418,6 +488,7 @@ export default function ChefChaine() {
                             const recForMouv = cmdRec.filter((r) => r.mouvement_id === m.id);
                             const totalRecMouv = recForMouv.reduce((s, r) => s + r.quantite, 0);
                             const isConfirming = confirmingMouvId === m.id;
+                            const remainingMouv = Math.max(0, m.quantite - totalRecMouv);
                             return (
                               <div key={m.id} className="flex flex-col gap-1.5 rounded-md border border-blue-200 bg-white p-2.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -434,20 +505,22 @@ export default function ChefChaine() {
                                   <div className="flex items-center gap-1.5">
                                     {totalRecMouv > 0 && (
                                       <span className="rounded bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-800">
-                                        ✔ Reçu : {totalRecMouv} pcs
+                                        {remainingMouv === 0
+                                          ? `✔ Reçu complet (${totalRecMouv}/${m.quantite} pcs)`
+                                          : `✔ Reçu : ${totalRecMouv}/${m.quantite} pcs`}
                                       </span>
                                     )}
-                                    {canMarkReceived && (
+                                    {canMarkReceived && remainingMouv > 0 && (
                                       <button
                                         type="button"
                                         onClick={() => {
                                           setConfirmingMouvId(isConfirming ? null : m.id);
-                                          setQteRecueDraft(String(m.quantite));
+                                          setQteRecueDraft(String(remainingMouv));
                                           setNoteRecueDraft('');
                                         }}
                                         className="min-h-[32px] rounded-md bg-green-600 px-2.5 text-[11px] font-bold text-white hover:bg-green-700"
                                       >
-                                        ✔ Marquer reçu
+                                        {totalRecMouv > 0 ? `✔ Recevoir le reste (${remainingMouv})` : '✔ Marquer reçu'}
                                       </button>
                                     )}
                                   </div>
@@ -513,16 +586,22 @@ export default function ChefChaine() {
           })}
 
           {standaloneMouv.length > 0 && (
-            <Card className="flex flex-col gap-2">
+            <Card className="flex flex-col gap-3">
               <div className="font-serif text-sm font-bold text-ink">
                 Autres lots envoyés à {chaineLabel} (sans commande liée)
               </div>
               {standaloneMouv.map((m) => {
                 const recForMouv = receptions.filter((r) => r.mouvement_id === m.id);
                 const totalRecMouv = recForMouv.reduce((s, r) => s + r.quantite, 0);
+                const remainingMouv = Math.max(0, m.quantite - totalRecMouv);
                 const isConfirming = confirmingMouvId === m.id;
+                const lotImgs = resolveMouvementImages(m);
                 return (
-                  <div key={m.id} className="flex flex-col gap-1.5 rounded border border-gray-200 bg-surface/50 p-2.5 text-xs">
+                  <div
+                    key={m.id}
+                    id={`lot-chaine-${m.id}`}
+                    className="fiche-card flex flex-col gap-2 rounded-lg border border-gray-200 bg-surface/50 p-3 text-xs"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <span className="font-bold text-ink">{m.quantite} pcs</span> · {m.article}
@@ -530,29 +609,43 @@ export default function ChefChaine() {
                         {m.taille ? ` · T.${m.taille}` : ''}
                         <span className="ml-1.5 text-gray-500">· 📅 {formatDate(m.date_mouvement)}</span>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {totalRecMouv > 0 && (
                           <span className="rounded bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-800">
-                            ✔ Reçu : {totalRecMouv} pcs
+                            {remainingMouv === 0
+                              ? `✔ Reçu complet (${totalRecMouv}/${m.quantite} pcs)`
+                              : `✔ Reçu : ${totalRecMouv}/${m.quantite} pcs`}
                           </span>
                         )}
-                        {canMarkReceived && (
+                        {canMarkReceived && remainingMouv > 0 && (
                           <button
                             type="button"
                             onClick={() => {
                               setConfirmingMouvId(isConfirming ? null : m.id);
-                              setQteRecueDraft(String(m.quantite));
+                              setQteRecueDraft(String(remainingMouv));
                               setNoteRecueDraft('');
                             }}
-                            className="min-h-[30px] rounded bg-green-600 px-2.5 text-[11px] font-bold text-white"
+                            className="no-print min-h-[30px] rounded bg-green-600 px-2.5 text-[11px] font-bold text-white hover:bg-green-700"
                           >
-                            ✔ Marquer reçu
+                            {totalRecMouv > 0 ? `✔ Recevoir le reste (${remainingMouv})` : '✔ Marquer reçu'}
                           </button>
                         )}
+                        <PrintFicheBtn cardId={`lot-chaine-${m.id}`} label="🖨 Imprimer" />
                       </div>
                     </div>
+
+                    {lotImgs.length > 0 && (
+                      <ClearArticleImages
+                        images={lotImgs}
+                        title={`${m.article} (${chaineLabel})`}
+                        label="🖼 Photo(s) de l’article (haute clarté · imprimables)"
+                        printable
+                        compact
+                      />
+                    )}
+
                     {isConfirming && (
-                      <div className="flex flex-wrap items-center gap-2 rounded border border-green-300 bg-white p-2">
+                      <div className="no-print flex flex-wrap items-center gap-2 rounded border border-green-300 bg-white p-2">
                         <Input
                           type="number"
                           min={1}
