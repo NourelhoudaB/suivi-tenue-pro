@@ -585,8 +585,11 @@ const NON_PRODUCTION_DISPATCH_ROLES = new Set<string>([
 
 /**
  * Une commande est en attente chez Ordo tant qu'elle n'est ni livrée/terminée,
- * ni affectée à une chaîne, et qu'aucune tâche de production atelier
- * (hors personnalisation DTF / Picage / Broderie) n'a encore été attribuée ou démarrée.
+ * ni affectée à une chaîne, et qu'elle n'a encore été envoyée vers aucun poste
+ * de production atelier (Traceur, Matelassage, Coupe, Étiquetage, Chaînes, R&D Express)
+ * ni attribuée/démarrée chez un Modéliste.
+ * Les tâches de personnalisation seules (DTF, Picage, Broderie) ou un Modéliste
+ * non attribué/non démarré ne la font PAS passer en production.
  */
 export function isCommandeEnAttenteOrdo(
   cmd: { statut: string; chaine_production?: string | null },
@@ -596,11 +599,17 @@ export function isCommandeEnAttenteOrdo(
   if (livree || cmd.statut === 'termine') return false;
   if (cmd.chaine_production) return false;
   if (cmd.statut !== 'a_faire') return false;
-  return !tasks.some(
-    (t) =>
-      (!t.role_cible || !NON_PRODUCTION_DISPATCH_ROLES.has(t.role_cible)) &&
-      (t.assigne_a != null || t.statut !== 'a_faire' || t.started_at != null),
-  );
+  return !tasks.some((t) => {
+    const role = t.role_cible ?? '';
+    if (role && NON_PRODUCTION_DISPATCH_ROLES.has(role)) return false;
+    // Pour Modéliste : n'est en production que si attribué à un modéliste ou démarré/avancé
+    if (role === 'modeliste') {
+      return t.assigne_a != null || t.statut !== 'a_faire' || t.started_at != null;
+    }
+    // Pour tout autre poste de production (Traceur, Matelassage, Coupe, Étiquetage, Chaîne 1/2, R&D Express) :
+    // dès que la tâche existe (envoyée par Ordo ou étape amont), la commande est en production
+    return true;
+  });
 }
 
 /** Extrait le motif de blocage réel d'une tâche bloquée (depuis comptes_rendus). */

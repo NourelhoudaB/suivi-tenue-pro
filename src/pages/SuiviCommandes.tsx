@@ -404,6 +404,8 @@ export function CommandesStatusTable({
 
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'suivi'],
+    refetchOnMount: 'always',
+    refetchInterval: 20_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
@@ -420,6 +422,8 @@ export function CommandesStatusTable({
 
   const { data: allTasks = [], isLoading: loadingTasks } = useQuery({
     queryKey: ['taches_jour', 'suivi_commandes'],
+    refetchOnMount: 'always',
+    refetchInterval: 20_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('taches_jour')
@@ -434,6 +438,8 @@ export function CommandesStatusTable({
 
   const { data: allManquesOrdo = [] } = useQuery({
     queryKey: ['demandes_manque_ordo', 'suivi_commandes'],
+    refetchOnMount: 'always',
+    refetchInterval: 20_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('demandes_manque_ordo')

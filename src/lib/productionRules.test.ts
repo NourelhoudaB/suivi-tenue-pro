@@ -11,10 +11,11 @@ describe('Règles KPI Production, Rupture & Blocage', () => {
       isCommandeEnAttenteOrdo({ statut: 'a_faire', chaine_production: null }, [], false),
     ).toBe(true);
 
+    // Tâche Modéliste non attribuée et non démarrée -> reste En attente Ordo
     expect(
       isCommandeEnAttenteOrdo(
         { statut: 'a_faire', chaine_production: null },
-        [{ role_cible: 'traceur', statut: 'a_faire', assigne_a: null, started_at: null }],
+        [{ role_cible: 'modeliste', statut: 'a_faire', assigne_a: null, started_at: null }],
         false,
       ),
     ).toBe(true);
@@ -32,11 +33,28 @@ describe('Règles KPI Production, Rupture & Blocage', () => {
       ),
     ).toBe(true);
 
-    // Dès qu'Ordo attribue ou démarre une tâche de production (ex: Traceur/Modéliste/Coupe), ou affecte une chaîne -> En production
+    // Dès qu'une tâche est envoyée vers Matelassage / Traceur / Coupe / Étiquetage (même équipe / non démarrée) -> En production !
     expect(
       isCommandeEnAttenteOrdo(
         { statut: 'a_faire', chaine_production: null },
-        [{ role_cible: 'traceur', statut: 'a_faire', assigne_a: 'user-1', started_at: null }],
+        [{ role_cible: 'matelassage', statut: 'a_faire', assigne_a: null, started_at: null }],
+        false,
+      ),
+    ).toBe(false);
+
+    expect(
+      isCommandeEnAttenteOrdo(
+        { statut: 'a_faire', chaine_production: null },
+        [{ role_cible: 'traceur', statut: 'a_faire', assigne_a: null, started_at: null }],
+        false,
+      ),
+    ).toBe(false);
+
+    // Dès qu'Ordo attribue à un Modéliste spécifique -> En production !
+    expect(
+      isCommandeEnAttenteOrdo(
+        { statut: 'a_faire', chaine_production: null },
+        [{ role_cible: 'modeliste', statut: 'a_faire', assigne_a: 'user-mod-1', started_at: null }],
         false,
       ),
     ).toBe(false);
