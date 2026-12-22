@@ -4,9 +4,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { formatTailles, parseTaillesInput, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJourOuPeriode } from '../lib/planJour';
+import { formatTailles, parseTaillesInput, todayDateStr, useCommandeImages, useTachesHistorique, useTachesRoleJourOuPeriode } from '../lib/planJour';
+import { getTaskPlannedDate, groupMatelassageTasks } from '../lib/matelassageJournee';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
-import { formatDateTime, formatTaskDuration, num } from '../lib/format';
+import { formatDate, formatDateTime, formatTaskDuration, num } from '../lib/format';
 import { calculerBesoin } from '../lib/besoin';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { ConsoModele, DemandeTissu, Matiere, Override, TacheJour, TaskImage } from '../lib/types';
@@ -730,6 +731,169 @@ function FicheTraceurCard({
   );
 }
 
+/** Carte compacte Traceur : affiche l'essentiel, bouton Démarrer (ouvre dans En cours) ou Ouvrir la fiche complète. */
+function CompactTraceurRow({
+  task,
+  userId,
+  isTraceur,
+  refTraces,
+  fallbackImages,
+  matelassagePlis,
+  showPlannedDate = false,
+  onAddTraceForCmd,
+}: {
+  task: TacheJour;
+  userId: string;
+  isTraceur: boolean;
+  refTraces: TacheJour[];
+  fallbackImages?: TaskImage[];
+  matelassagePlis?: number | null;
+  showPlannedDate?: boolean;
+  onAddTraceForCmd: (prefill: { commandeId: string; commandeRef: string; clientNom: string; clientTel: string }) => void;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  const d = task.tache_details;
+  const ex = d?.extras ?? {};
+  const commandeRef = ex.commande_ref || task.commandes?.reference || '';
+  const client = ex.client_nom || task.commandes?.clients?.nom || '';
+  const sizes = formatTailles(d?.tailles);
+  const fabric = [d?.tissu_ref, d?.tissu_couleur].filter(Boolean).join(' · ');
+  const besoin = ex.besoin_tissu_m || ex.conso_estimee || '';
+  const isDone = task.statut === 'termine';
+
+  async function quickStart() {
+    setStarting(true);
+    try {
+      const patch: Record<string, unknown> = { statut: 'en_cours' };
+      if (!task.assigne_a && userId) patch.assigne_a = userId;
+      await updateRow('taches_jour', task.id, patch);
+      if (navigator.onLine && ex.reassort_stock === '1' && ex.commande_ligne_id) {
+        await supabase.from('commande_lignes').update({ statut_ligne: 'reassort_en_cours' }).eq('id', ex.commande_ligne_id);
+      }
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(task.commande_id, task.id, 'Traceur : tracé démarré');
+      toast('Tracé démarré ▶ Fiche ouverte en haut', 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur', 'err');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  if (open) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <div className="no-print flex justify-end">
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 hover:text-ink"
+          >
+            ▾ Refermer la fiche
+          </button>
+        </div>
+        <FicheTraceurCard
+          task={task}
+          userId={userId}
+          isTraceur={isTraceur}
+          refTraces={refTraces}
+          fallbackImages={fallbackImages}
+          matelassagePlis={matelassagePlis}
+          onAddTraceForCmd={onAddTraceForCmd}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`rounded-xl border bg-white p-4 shadow-sm ${
+        task.priorite === 'haute' && !isDone ? 'border-l-4 border-brand' : 'border-gray-200'
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {commandeRef && (
+            <span className="rounded-md bg-ink px-2.5 py-1 font-mono text-xs font-bold text-white">
+              {commandeRef}
+            </span>
+          )}
+          {task.priorite === 'haute' && (
+            <span className="rounded-md bg-brand px-2 py-0.5 text-[11px] font-extrabold uppercase text-white">
+              URGENT
+            </span>
+          )}
+          {showPlannedDate && (
+            <span className="rounded-md bg-red-50 px-2 py-0.5 text-xs font-bold text-brand">
+              {formatDate(getTaskPlannedDate(task))}
+            </span>
+          )}
+          {ex.date_max && (
+            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
+              📅 {ex.date_max}
+            </span>
+          )}
+        </div>
+        <span className={`rounded-md border px-2 py-0.5 text-xs font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+          {STATUT_JOUR_LABELS[task.statut]}
+        </span>
+      </div>
+
+      <h3 className="mt-2 font-serif text-base font-bold leading-snug text-ink sm:text-lg">
+        {task.titre}
+      </h3>
+
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-700 sm:text-sm">
+        {client && (
+          <span><span className="text-gray-500">Client :</span> <strong>{client}</strong></span>
+        )}
+        {sizes && (
+          <span><span className="text-gray-500">Tailles :</span> <strong>{sizes}</strong></span>
+        )}
+        {fabric && (
+          <span><span className="text-gray-500">Tissu :</span> <strong>{fabric}</strong></span>
+        )}
+        {d?.laize_cm != null && (
+          <span><span className="text-gray-500">Laize :</span> <strong>{d.laize_cm} cm</strong></span>
+        )}
+        {besoin && (
+          <span className="rounded bg-amber-50 px-2 py-0.5 font-extrabold text-amber-950">
+            Besoin : {besoin} m
+          </span>
+        )}
+      </div>
+
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        {!isDone ? (
+          <Btn
+            variant="orange"
+            disabled={starting}
+            onClick={quickStart}
+            className="!min-h-[46px] w-full text-sm font-bold sm:w-auto sm:min-w-[180px]"
+          >
+            {starting ? '…' : '▶ Démarrer'}
+          </Btn>
+        ) : (
+          <span className="text-xs font-semibold text-green-700">
+            ✔ Terminé {task.finished_at ? `(${formatDateTime(task.finished_at)})` : ''}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 hover:text-ink"
+        >
+          📋 {isDone ? 'Voir fiche / Demande tissu' : 'Ouvrir la fiche'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function Traceur() {
   const { session, hasRole } = useAuth();
   const qc = useQueryClient();
@@ -737,7 +901,9 @@ export default function Traceur() {
   const dp = useDateOrPeriodState();
   const date = dp.date;
   const [searchCmd, setSearchCmd] = useState('');
-  const { data: tasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
+  const [retardOpen, setRetardOpen] = useState(false);
+  const [doneOpen, setDoneOpen] = useState(false);
+  const { data: tasks = [], isLoading } = useTachesRoleJourOuPeriode('traceur', dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: histoTraces = [] } = useTachesHistorique('traceur');
   const isTraceur = hasRole('traceur');
 
@@ -961,14 +1127,22 @@ export default function Traceur() {
         right={
           <div className="flex items-center gap-2">
             {isTraceur && (
-              <Btn
-                type="button"
-                variant={showNewTrace ? 'ghost' : 'primary'}
-                onClick={() => setShowNewTrace((v) => !v)}
-                className="!min-h-[38px] text-xs"
-              >
-                {showNewTrace ? 'Fermer' : '+ Nouveau tracé'}
-              </Btn>
+              <>
+                <Link
+                  to="/besoin?tab=demandes"
+                  className="inline-flex min-h-[38px] items-center rounded-lg border border-amber-400 bg-amber-50 px-3 text-xs font-bold text-amber-950 hover:bg-amber-100"
+                >
+                  📤 Demandes tissu
+                </Link>
+                <Btn
+                  type="button"
+                  variant={showNewTrace ? 'ghost' : 'primary'}
+                  onClick={() => setShowNewTrace((v) => !v)}
+                  className="!min-h-[38px] text-xs"
+                >
+                  {showNewTrace ? 'Fermer' : '+ Nouveau tracé'}
+                </Btn>
+              </>
             )}
             <DateOrPeriodPicker
               mode={dp.mode}
@@ -1129,41 +1303,190 @@ export default function Traceur() {
 
       {isLoading ? (
         <Spinner />
-      ) : !traceurTasks.length ? (
-        <Empty text="Aucune fiche de tracé prévue pour cette date." />
-      ) : (
-        traceurTasks.map((t) => {
+      ) : (() => {
+        const today = todayDateStr();
+        const grouped = groupMatelassageTasks(traceurTasks, {
+          mode: dp.mode,
+          date: dp.date,
+          dateFrom: dp.dateFrom,
+          dateTo: dp.dateTo,
+          today,
+        });
+        const isViewingToday =
+          (dp.mode === 'jour' && dp.date === today) ||
+          (dp.mode === 'periode' && today >= dp.dateFrom && today <= dp.dateTo);
+        const todoTitle = isViewingToday
+          ? "À faire aujourd'hui"
+          : dp.mode === 'jour'
+            ? `À faire le ${formatDate(dp.date)}`
+            : 'À faire sur la période';
+        const doneTitle = isViewingToday ? "Terminées aujourd'hui" : 'Terminées';
+
+        const getFallbackImgs = (t: TacheJour) => {
           const artKey = t.commande_id && t.modele ? `${t.commande_id}|${t.modele.trim().toLowerCase()}` : '';
           const matchedArtImgs = artKey ? articleImgsByKey[artKey] : undefined;
-          // Ne jamais mélanger toutes les images de la commande si plusieurs articles existent :
-          // utiliser les images de l'article correspondant, ou imagesByCmd seulement si la commande n'a qu'1 image
           const cmdAll = t.commande_id ? imagesByCmd?.[t.commande_id] : undefined;
-          const fallbackImgs = matchedArtImgs ?? (cmdAll && cmdAll.length === 1 ? cmdAll : undefined);
-          return (
-          <FicheTraceurCard
-            key={t.id}
-            task={t}
-            userId={session?.user.id ?? ''}
-            isTraceur={isTraceur}
-            refTraces={refTraces.filter((r) => r.id !== t.id)}
-            fallbackImages={fallbackImgs}
-            matelassagePlis={matPlisByTraceId[t.id] ?? null}
-            onAddTraceForCmd={(prefill) => {
-              setNewCmdId(prefill.commandeId);
-              setNewCmdRef(prefill.commandeRef);
-              setNewClient(prefill.clientNom);
-              setNewClientTel(prefill.clientTel);
-              setNewArticle('');
-              setNewCouleur('');
-              setNewTailles('');
-              setNewImages([]);
-              setShowNewTrace(true);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-          );
-        })
-      )}
+          return matchedArtImgs ?? (cmdAll && cmdAll.length === 1 ? cmdAll : undefined);
+        };
+        const handleAddTraceForCmd = (prefill: { commandeId: string; commandeRef: string; clientNom: string; clientTel: string }) => {
+          setNewCmdId(prefill.commandeId);
+          setNewCmdRef(prefill.commandeRef);
+          setNewClient(prefill.clientNom);
+          setNewClientTel(prefill.clientTel);
+          setNewArticle('');
+          setNewCouleur('');
+          setNewTailles('');
+          setNewImages([]);
+          setShowNewTrace(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        return (
+          <div className="flex flex-col gap-5 pb-8">
+            {/* 1. EN COURS : Fiche complète prête à remplir */}
+            <section
+              aria-label="Tracé en cours"
+              className="rounded-2xl border-2 border-orange-300 bg-orange-50/70 p-3 sm:p-4"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="font-serif text-lg font-extrabold text-orange-950">
+                  ▶ En cours
+                </h2>
+                <span className="rounded-full bg-orange-600 px-3 py-0.5 text-sm font-extrabold text-white">
+                  {grouped.enCours.length}
+                </span>
+              </div>
+              {grouped.enCours.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-orange-300 bg-white/80 px-4 py-3 text-sm text-orange-900">
+                  Aucun tracé en cours. Appuyez sur <strong>▶ Démarrer</strong> ci-dessous pour ouvrir la fiche.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {grouped.enCours.map((t) => (
+                    <FicheTraceurCard
+                      key={t.id}
+                      task={t}
+                      userId={session?.user.id ?? ''}
+                      isTraceur={isTraceur}
+                      refTraces={refTraces.filter((r) => r.id !== t.id)}
+                      fallbackImages={getFallbackImgs(t)}
+                      matelassagePlis={matPlisByTraceId[t.id] ?? null}
+                      onAddTraceForCmd={handleAddTraceForCmd}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* 2. À FAIRE AUJOURD'HUI : cartes compactes */}
+            <section aria-label={todoTitle} className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-serif text-lg font-extrabold text-ink">{todoTitle}</h2>
+                <span className="rounded-full bg-ink px-3 py-0.5 text-sm font-extrabold text-white">
+                  {grouped.aFaireAujourdhui.length}
+                </span>
+              </div>
+              {grouped.aFaireAujourdhui.length === 0 ? (
+                <Empty text="Aucun tracé à faire pour cette date." />
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {grouped.aFaireAujourdhui.map((t) => (
+                    <CompactTraceurRow
+                      key={t.id}
+                      task={t}
+                      userId={session?.user.id ?? ''}
+                      isTraceur={isTraceur}
+                      refTraces={refTraces.filter((r) => r.id !== t.id)}
+                      fallbackImages={getFallbackImgs(t)}
+                      matelassagePlis={matPlisByTraceId[t.id] ?? null}
+                      onAddTraceForCmd={handleAddTraceForCmd}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* 3. EN RETARD (replié par défaut) */}
+            <section aria-label="En retard" className="rounded-2xl border border-red-200 bg-red-50/40">
+              <button
+                type="button"
+                onClick={() => setRetardOpen((v) => !v)}
+                aria-expanded={retardOpen}
+                className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="text-lg font-bold text-brand">{retardOpen ? '▾' : '▸'}</span>
+                  <span className="font-serif text-lg font-extrabold text-ink">En retard</span>
+                  <span className={`rounded-full px-3 py-0.5 text-sm font-extrabold ${grouped.enRetard.length > 0 ? 'bg-brand text-white' : 'bg-gray-200 text-gray-600'}`}>
+                    {grouped.enRetard.length}
+                  </span>
+                </div>
+                <span className="text-xs font-semibold text-gray-500">{retardOpen ? 'Masquer' : 'Afficher'}</span>
+              </button>
+              {retardOpen && (
+                <div className="flex flex-col gap-3 border-t border-red-200/70 p-3 sm:p-4">
+                  {grouped.enRetard.length === 0 ? (
+                    <p className="text-sm text-gray-500">Aucun tracé en retard.</p>
+                  ) : (
+                    grouped.enRetard.map((t) => (
+                      <CompactTraceurRow
+                        key={t.id}
+                        task={t}
+                        userId={session?.user.id ?? ''}
+                        isTraceur={isTraceur}
+                        refTraces={refTraces.filter((r) => r.id !== t.id)}
+                        fallbackImages={getFallbackImgs(t)}
+                        matelassagePlis={matPlisByTraceId[t.id] ?? null}
+                        showPlannedDate
+                        onAddTraceForCmd={handleAddTraceForCmd}
+                      />
+                    ))
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* 4. TERMINÉES AUJOURD'HUI (replié par défaut) */}
+            <section aria-label={doneTitle} className="rounded-2xl border border-green-200 bg-green-50/40">
+              <button
+                type="button"
+                onClick={() => setDoneOpen((v) => !v)}
+                aria-expanded={doneOpen}
+                className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="text-lg font-bold text-green-700">{doneOpen ? '▾' : '▸'}</span>
+                  <span className="font-serif text-lg font-extrabold text-ink">{doneTitle}</span>
+                  <span className={`rounded-full px-3 py-0.5 text-sm font-extrabold ${grouped.terminees.length > 0 ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-600'}`}>
+                    {grouped.terminees.length}
+                  </span>
+                </div>
+                <span className="text-xs font-semibold text-gray-500">{doneOpen ? 'Masquer' : 'Afficher'}</span>
+              </button>
+              {doneOpen && (
+                <div className="flex flex-col gap-3 border-t border-green-200/70 p-3 sm:p-4">
+                  {grouped.terminees.length === 0 ? (
+                    <p className="text-sm text-gray-500">Aucun tracé terminé.</p>
+                  ) : (
+                    grouped.terminees.map((t) => (
+                      <CompactTraceurRow
+                        key={t.id}
+                        task={t}
+                        userId={session?.user.id ?? ''}
+                        isTraceur={isTraceur}
+                        refTraces={refTraces.filter((r) => r.id !== t.id)}
+                        fallbackImages={getFallbackImgs(t)}
+                        matelassagePlis={matPlisByTraceId[t.id] ?? null}
+                        onAddTraceForCmd={handleAddTraceForCmd}
+                      />
+                    ))
+                  )}
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      })()}
     </div>
   );
 }
