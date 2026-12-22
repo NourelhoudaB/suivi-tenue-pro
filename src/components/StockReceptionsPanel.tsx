@@ -301,6 +301,8 @@ export function StockReceptionsPanel({
   }, [rows]);
 
   if (!lignes.length) return null;
+  // Éviter toute redondance avec le tableau principal des articles quand aucune réception/prod n'existe
+  if (!canEdit && totalProd === 0 && totalRecu === 0 && chaineFins.length === 0) return null;
 
   return (
     <div
@@ -315,13 +317,7 @@ export function StockReceptionsPanel({
           onClick={() => setOpen((v) => !v)}
           className="flex flex-1 flex-wrap items-center gap-2 text-left"
         >
-          <span className="font-bold text-ink">📦 Suivi Stock (Reçu vs Prod)</span>
-          <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-gray-700 ring-1 ring-gray-200">
-            Cmd : <strong>{totalCmd}</strong>
-          </span>
-          <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${totalAccorde > 0 ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
-            Accordé : <strong>{totalAccorde}</strong>
-          </span>
+          <span className="font-bold text-ink">🏭 Réceptions Chaîne → Stock fini</span>
           <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-900">
             Prod : <strong>{totalProd}</strong>
           </span>
