@@ -574,19 +574,33 @@ export interface LigneProgress {
   motifBlocage?: string;
 }
 
+/** Rôles de personnalisation / préparation qui ne signifient PAS à eux seuls que la commande est en production. */
+const NON_PRODUCTION_DISPATCH_ROLES = new Set<string>([
+  'responsable_impression',
+  'responsable_picage',
+  'responsable_broderie',
+  'graphiste',
+  'responsable_stock',
+]);
+
 /**
  * Une commande est en attente chez Ordo tant qu'elle n'est ni livrée/terminée,
- * ni affectée à une chaîne, et qu'aucune tâche atelier n'a encore été attribuée ou démarrée.
+ * ni affectée à une chaîne, et qu'aucune tâche de production atelier
+ * (hors personnalisation DTF / Picage / Broderie) n'a encore été attribuée ou démarrée.
  */
 export function isCommandeEnAttenteOrdo(
   cmd: { statut: string; chaine_production?: string | null },
-  tasks: Array<{ statut: string; assigne_a?: string | null; started_at?: string | null }>,
+  tasks: Array<{ role_cible?: string | null; statut: string; assigne_a?: string | null; started_at?: string | null }>,
   livree = false,
 ): boolean {
   if (livree || cmd.statut === 'termine') return false;
   if (cmd.chaine_production) return false;
   if (cmd.statut !== 'a_faire') return false;
-  return !tasks.some((t) => t.assigne_a != null || t.statut !== 'a_faire' || t.started_at != null);
+  return !tasks.some(
+    (t) =>
+      (!t.role_cible || !NON_PRODUCTION_DISPATCH_ROLES.has(t.role_cible)) &&
+      (t.assigne_a != null || t.statut !== 'a_faire' || t.started_at != null),
+  );
 }
 
 /** Extrait le motif de blocage réel d'une tâche bloquée (depuis comptes_rendus). */

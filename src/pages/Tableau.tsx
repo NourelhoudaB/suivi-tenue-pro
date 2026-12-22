@@ -56,13 +56,13 @@ export default function Tableau() {
           .limit(500),
         supabase
           .from('taches_jour')
-          .select('commande_id, statut, assigne_a, started_at')
+          .select('commande_id, role_cible, statut, assigne_a, started_at')
           .not('commande_id', 'is', null)
           .limit(2000),
       ]);
       if (cmdsRes.error) return { enProduction: 0, attenteOrdo: 0, enRetard: 0, terminees: 0 };
       const rows = cmdsRes.data ?? [];
-      const tasksByCmd = new Map<string, Array<{ statut: string; assigne_a?: string | null; started_at?: string | null }>>();
+      const tasksByCmd = new Map<string, Array<{ role_cible?: string | null; statut: string; assigne_a?: string | null; started_at?: string | null }>>();
       for (const t of tasksRes.data ?? []) {
         if (!t.commande_id) continue;
         const arr = tasksByCmd.get(t.commande_id) ?? [];

@@ -14,16 +14,29 @@ describe('Règles KPI Production, Rupture & Blocage', () => {
     expect(
       isCommandeEnAttenteOrdo(
         { statut: 'a_faire', chaine_production: null },
-        [{ statut: 'a_faire', assigne_a: null, started_at: null }],
+        [{ role_cible: 'traceur', statut: 'a_faire', assigne_a: null, started_at: null }],
         false,
       ),
     ).toBe(true);
 
-    // Dès qu'Ordo attribue ou démarre une tâche, ou affecte une chaîne -> En production
+    // La réception / démarrage par Impression DTF, Picage ou Broderie ne met PAS la commande en production
     expect(
       isCommandeEnAttenteOrdo(
         { statut: 'a_faire', chaine_production: null },
-        [{ statut: 'a_faire', assigne_a: 'user-1', started_at: null }],
+        [
+          { role_cible: 'responsable_impression', statut: 'en_cours', assigne_a: 'u-dtf', started_at: '2026-12-22T09:00:00Z' },
+          { role_cible: 'responsable_picage', statut: 'en_cours', assigne_a: 'u-pic', started_at: '2026-12-22T09:05:00Z' },
+          { role_cible: 'responsable_broderie', statut: 'a_faire', assigne_a: 'u-brod', started_at: null },
+        ],
+        false,
+      ),
+    ).toBe(true);
+
+    // Dès qu'Ordo attribue ou démarre une tâche de production (ex: Traceur/Modéliste/Coupe), ou affecte une chaîne -> En production
+    expect(
+      isCommandeEnAttenteOrdo(
+        { statut: 'a_faire', chaine_production: null },
+        [{ role_cible: 'traceur', statut: 'a_faire', assigne_a: 'user-1', started_at: null }],
         false,
       ),
     ).toBe(false);
