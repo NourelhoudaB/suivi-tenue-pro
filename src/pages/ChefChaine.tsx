@@ -129,18 +129,23 @@ export default function ChefChaine() {
     },
   });
 
-  // Fallback pour les lots envoyés depuis Sortie vers chaîne sans commande_id / tache_id :
-  // recherche dans les images récentes par correspondance sur le nom d'article
+  // Recherche élargie des images (avec modèle/titre de tâche et client commande)
+  // pour couvrir aussi les lots dont l'image a un nom générique (ex: "WhatsApp Image…") ou vient d'une tâche sœur
+  interface EnrichedTaskImage extends TaskImage {
+    taches_jour?: { modele?: string | null; titre?: string | null; commande_id?: string | null } | null;
+    commandes?: { reference?: string | null; clients?: { nom?: string | null } | null } | null;
+  }
+
   const { data: recentTaskImages = [] } = useQuery({
     queryKey: ['chef_chaine_recent_images'],
-    enabled: mouvements.some((m) => !m.commande_id && !m.tache_id),
+    enabled: mouvements.length > 0,
     queryFn: async () => {
       const { data } = await supabase
         .from('task_images')
-        .select('id, url, titre, source, produit_url, commande_id, tache_id, modele_id')
+        .select('id, url, titre, source, produit_url, commande_id, tache_id, modele_id, taches_jour(modele, titre, commande_id), commandes(reference, clients(nom))')
         .order('created_at', { ascending: false })
-        .limit(250);
-      return (data ?? []) as TaskImage[];
+        .limit(350);
+      return (data ?? []) as unknown as EnrichedTaskImage[];
     },
   });
 
@@ -151,19 +156,39 @@ export default function ChefChaine() {
       for (const im of list ?? []) {
         if (!im.url || seen.has(im.url)) continue;
         seen.add(im.url);
-        out.push({ source: im.source, url: im.url, titre: im.titre, produit_url: im.produit_url });
+        out.push({ source: im.source, url: im.url, titre: im.titre || m.article, produit_url: im.produit_url });
       }
     };
     if (m.tache_id) addList(imagesByTache[m.tache_id]);
     if (m.commande_id) addList(imagesByCmd?.[m.commande_id]);
     if (out.length === 0 && recentTaskImages.length > 0 && m.article) {
-      const baseArt = m.article.split(/\s*[-–/]\s*/)[0].trim().toLowerCase();
-      if (baseArt.length >= 4) {
-        const matched = recentTaskImages.filter((im) => {
-          const t = (im.titre ?? '').toLowerCase();
-          return t && (t.includes(baseArt) || baseArt.includes(t));
+      const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+      const fullArt = norm(m.article);
+      const parts = m.article.split(/\s*[-–/]\s*/).map(norm).filter((p) => p.length >= 4);
+      const baseArt = parts[0] ?? fullArt;
+
+      // 1. Correspondance directe sur le modèle ou le titre de tâche
+      const directMatches = recentTaskImages.filter((im) => {
+        const tm = norm(im.taches_jour?.modele ?? '');
+        const tt = norm(im.taches_jour?.titre ?? '');
+        const it = norm(im.titre ?? '');
+        return (
+          (tm.length >= 4 && (tm.includes(baseArt) || baseArt.includes(tm) || fullArt.includes(tm))) ||
+          (tt.length >= 4 && (tt.includes(baseArt) || baseArt.includes(tt))) ||
+          (it.length >= 4 && (it.includes(baseArt) || baseArt.includes(it)))
+        );
+      });
+      if (directMatches.length > 0) {
+        addList(directMatches.slice(0, 4));
+      } else {
+        // 2. Correspondance par client (ex: "Devent tablier restaurant el biben/...")
+        const clientMatches = recentTaskImages.filter((im) => {
+          const clientNom = norm(im.commandes?.clients?.nom ?? '');
+          return clientNom.length >= 4 && fullArt.includes(clientNom);
         });
-        addList(matched.slice(0, 4));
+        if (clientMatches.length > 0) {
+          addList(clientMatches.slice(0, 4));
+        }
       }
     }
     return out;
