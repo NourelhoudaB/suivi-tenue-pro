@@ -9,7 +9,7 @@ import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPe
 import { hasDTF, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatDateTime, formatTaskDuration, matchesOrderSearch } from '../lib/format';
 import type { ConceptionLogo, TacheJour } from '../lib/types';
-import { Btn, Empty, Input, PageTitle, Spinner } from '../components/ui';
+import { Btn, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
@@ -533,7 +533,7 @@ function CompactImpressionRow({
 export default function Impression() {
   const { session } = useAuth();
   const dp = useDateOrPeriodState();
-  const [enCoursStageFilter, setEnCoursStageFilter] = useState<ImpressionStepFilter>('all');
+  const [stageFilter, setStageFilter] = useState<ImpressionStepFilter>('all');
   const [searchCmd, setSearchCmd] = useState('');
   const [retardOpen, setRetardOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
@@ -581,8 +581,30 @@ export default function Impression() {
     [dayTasks],
   );
 
+  const stageCounts = useMemo(() => {
+    const counts: Record<ImpressionStepFilter, number> = {
+      all: dtfTasks.length,
+      a_demarrer: 0,
+      dtf_test_logo: 0,
+      dtf_validation_logo: 0,
+      dtf_lancement_logo: 0,
+      dtf_presse_semi_fini: 0,
+      dtf_presse_produit_fini: 0,
+      termine: 0,
+    };
+    for (const t of dtfTasks) {
+      counts[getImpressionCurrentStage(t)] += 1;
+    }
+    return counts;
+  }, [dtfTasks]);
+
+  const filteredTasks = useMemo(
+    () => (stageFilter === 'all' ? dtfTasks : dtfTasks.filter((t) => getImpressionCurrentStage(t) === stageFilter)),
+    [dtfTasks, stageFilter],
+  );
+
   const today = todayDateStr();
-  const grouped = useMemo(
+  const allGrouped = useMemo(
     () =>
       groupMatelassageTasks(dtfTasks, {
         mode: dp.mode,
@@ -594,25 +616,34 @@ export default function Impression() {
     [dtfTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo, today],
   );
 
-  // Filtre par étape appliqué uniquement sur la zone "En cours" (uniquement les étapes avec >= 1 tâche)
+  const grouped = useMemo(
+    () =>
+      groupMatelassageTasks(filteredTasks, {
+        mode: dp.mode,
+        date: dp.date,
+        dateFrom: dp.dateFrom,
+        dateTo: dp.dateTo,
+        today,
+      }),
+    [filteredTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo, today],
+  );
+
   const activeStageOptions = useMemo(() => {
     const counts = new Map<ImpressionStepFilter, number>();
-    for (const t of grouped.enCours) {
+    for (const t of allGrouped.enCours) {
       const st = getImpressionCurrentStage(t);
       counts.set(st, (counts.get(st) ?? 0) + 1);
     }
     return IMPRESSION_FILTER_OPTIONS.filter(
       (opt) => opt.v !== 'all' && opt.v !== 'a_demarrer' && opt.v !== 'termine' && (counts.get(opt.v) ?? 0) > 0,
     ).map((opt) => ({ ...opt, count: counts.get(opt.v) ?? 0 }));
-  }, [grouped.enCours]);
+  }, [allGrouped.enCours]);
 
-  const visibleEnCours = useMemo(
-    () =>
-      enCoursStageFilter === 'all'
-        ? grouped.enCours
-        : grouped.enCours.filter((t) => getImpressionCurrentStage(t) === enCoursStageFilter),
-    [grouped.enCours, enCoursStageFilter],
-  );
+  function handleSelectFilter(next: ImpressionStepFilter) {
+    setStageFilter(next);
+    if (next === 'a_demarrer') setRetardOpen(true);
+    if (next === 'termine') setDoneOpen(true);
+  }
 
   const isViewingToday =
     (dp.mode === 'jour' && dp.date === today) ||
@@ -643,42 +674,86 @@ export default function Impression() {
         Impression (DTF)
       </PageTitle>
 
-      {/* Synthèse rapide + Recherche */}
+      {/* Synthèse rapide + Recherche + Filtre organisé par état/étape */}
       <div className="flex flex-col gap-2.5 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <div className="rounded-lg border border-orange-200 bg-orange-50/70 px-3 py-2">
-            <div className="text-[11px] font-semibold text-orange-800">En cours</div>
-            <div className="text-xl font-extrabold text-orange-950">{grouped.enCours.length}</div>
-          </div>
-          <div className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2">
-            <div className="text-[11px] font-semibold text-blue-800">À faire</div>
-            <div className="text-xl font-extrabold text-blue-950">{grouped.aFaireAujourdhui.length}</div>
-          </div>
           <button
             type="button"
-            onClick={() => setRetardOpen((v) => !v)}
+            onClick={() => handleSelectFilter('all')}
+            className="rounded-lg border border-orange-200 bg-orange-50/70 px-3 py-2 text-left transition hover:bg-orange-100/70"
+          >
+            <div className="text-[11px] font-semibold text-orange-800">En cours</div>
+            <div className="text-xl font-extrabold text-orange-950">{allGrouped.enCours.length}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelectFilter('a_demarrer')}
+            className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-left transition hover:bg-blue-100/70"
+          >
+            <div className="text-[11px] font-semibold text-blue-800">À faire</div>
+            <div className="text-xl font-extrabold text-blue-950">{allGrouped.aFaireAujourdhui.length}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setStageFilter('all');
+              setRetardOpen((v) => !v);
+            }}
             className="rounded-lg border border-red-200 bg-red-50/70 px-3 py-2 text-left transition hover:bg-red-100/70"
           >
             <div className="text-[11px] font-semibold text-red-800">En retard</div>
-            <div className="text-xl font-extrabold text-red-950">{grouped.enRetard.length}</div>
+            <div className="text-xl font-extrabold text-red-950">{allGrouped.enRetard.length}</div>
           </button>
           <button
             type="button"
-            onClick={() => setDoneOpen((v) => !v)}
+            onClick={() => handleSelectFilter('termine')}
             className="rounded-lg border border-green-200 bg-green-50/70 px-3 py-2 text-left transition hover:bg-green-100/70"
           >
             <div className="text-[11px] font-semibold text-green-800">Terminées</div>
-            <div className="text-xl font-extrabold text-green-950">{grouped.terminees.length}</div>
+            <div className="text-xl font-extrabold text-green-950">{allGrouped.terminees.length}</div>
           </button>
         </div>
 
-        <Input
-          type="search"
-          placeholder="Rechercher N° commande, client, article, emplacement…"
-          value={searchCmd}
-          onChange={(e) => setSearchCmd(e.target.value)}
-          className="!min-h-[42px] w-full text-sm"
-        />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            type="search"
+            placeholder="Rechercher N° commande, client, article, emplacement…"
+            value={searchCmd}
+            onChange={(e) => setSearchCmd(e.target.value)}
+            className="!min-h-[42px] flex-1 text-sm"
+          />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Select
+              aria-label="Filtrer par état ou étape"
+              value={stageFilter}
+              onChange={(e) => handleSelectFilter(e.target.value as ImpressionStepFilter)}
+              className="!min-h-[42px] bg-surface text-xs font-bold text-ink sm:min-w-[230px]"
+            >
+              <option value="all">Tous les états ({stageCounts.all})</option>
+              <optgroup label="Statut">
+                <option value="a_demarrer">À démarrer ({stageCounts.a_demarrer})</option>
+                <option value="termine">Terminées ({stageCounts.termine})</option>
+              </optgroup>
+              <optgroup label="Étape en cours">
+                <option value="dtf_test_logo">1. Test logo ({stageCounts.dtf_test_logo})</option>
+                <option value="dtf_validation_logo">2. Validation logo ({stageCounts.dtf_validation_logo})</option>
+                <option value="dtf_lancement_logo">3. Lancement logo ({stageCounts.dtf_lancement_logo})</option>
+                <option value="dtf_presse_semi_fini">4. Presse semi-fini ({stageCounts.dtf_presse_semi_fini})</option>
+                <option value="dtf_presse_produit_fini">5. Presse produit fini ({stageCounts.dtf_presse_produit_fini})</option>
+              </optgroup>
+            </Select>
+            {stageFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setStageFilter('all')}
+                className="min-h-[42px] rounded-md border border-gray-300 bg-white px-2.5 text-xs font-bold text-gray-600 hover:border-brand hover:text-brand"
+                title="Réinitialiser le filtre"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Conceptions logo Graphiste (repliées par défaut) */}
@@ -713,70 +788,72 @@ export default function Impression() {
         <Spinner />
       ) : (
         <div className="flex flex-col gap-5">
-          {/* 1. EN COURS : suivi direct des étapes + filtre propre par étape active */}
-          <section
-            aria-label="En cours"
-            className="rounded-2xl border-2 border-orange-300 bg-orange-50/70 p-3 sm:p-4"
-          >
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="font-serif text-lg font-extrabold text-orange-950">
-                  ▶ En cours — Suivi des étapes
-                </h2>
-                <span className="rounded-full bg-orange-600 px-3 py-0.5 text-sm font-extrabold text-white">
-                  {visibleEnCours.length}
-                </span>
-              </div>
+          {/* 1. EN COURS : suivi direct des étapes + raccourcis d'étapes actives */}
+          {(stageFilter === 'all' || (stageFilter !== 'a_demarrer' && stageFilter !== 'termine')) && (
+            <section
+              aria-label="En cours"
+              className="rounded-2xl border-2 border-orange-300 bg-orange-50/70 p-3 sm:p-4"
+            >
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-serif text-lg font-extrabold text-orange-950">
+                    ▶ En cours — Suivi des étapes
+                  </h2>
+                  <span className="rounded-full bg-orange-600 px-3 py-0.5 text-sm font-extrabold text-white">
+                    {grouped.enCours.length}
+                  </span>
+                </div>
 
-              {activeStageOptions.length > 0 && (
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrer par étape en cours">
-                  <button
-                    type="button"
-                    onClick={() => setEnCoursStageFilter('all')}
-                    className={`min-h-[34px] rounded-full border px-3 text-xs font-bold transition-colors ${
-                      enCoursStageFilter === 'all'
-                        ? 'border-orange-700 bg-orange-700 text-white'
-                        : 'border-orange-300 bg-white text-orange-950 hover:bg-orange-100'
-                    }`}
-                  >
-                    Toutes ({grouped.enCours.length})
-                  </button>
-                  {activeStageOptions.map((opt) => (
+                {activeStageOptions.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Raccourcis étapes en cours">
                     <button
-                      key={opt.v}
                       type="button"
-                      onClick={() => setEnCoursStageFilter(opt.v)}
-                      className={`min-h-[34px] rounded-full border px-3 text-xs font-bold transition-colors ${
-                        enCoursStageFilter === opt.v
-                          ? 'border-brand bg-brand text-white'
+                      onClick={() => setStageFilter('all')}
+                      className={`min-h-[32px] rounded-full border px-2.5 text-xs font-bold transition-colors ${
+                        stageFilter === 'all'
+                          ? 'border-orange-700 bg-orange-700 text-white'
                           : 'border-orange-300 bg-white text-orange-950 hover:bg-orange-100'
                       }`}
                     >
-                      {opt.label} ({opt.count})
+                      Toutes ({allGrouped.enCours.length})
                     </button>
+                    {activeStageOptions.map((opt) => (
+                      <button
+                        key={opt.v}
+                        type="button"
+                        onClick={() => setStageFilter(opt.v)}
+                        className={`min-h-[32px] rounded-full border px-2.5 text-xs font-bold transition-colors ${
+                          stageFilter === opt.v
+                            ? 'border-brand bg-brand text-white'
+                            : 'border-orange-300 bg-white text-orange-950 hover:bg-orange-100'
+                        }`}
+                      >
+                        {opt.label} ({opt.count})
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {grouped.enCours.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-orange-300 bg-white/80 px-4 py-3 text-sm text-orange-900">
+                  Aucune tâche d&apos;impression en cours dans ce filtre.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {grouped.enCours.map((t) => (
+                    <FicheImpressionCard
+                      key={t.id}
+                      task={t}
+                      userId={session?.user.id ?? ''}
+                      coupeDoneByCmd={coupeDoneByCmd}
+                      conceptions={conceptions}
+                      highlightActive
+                    />
                   ))}
                 </div>
               )}
-            </div>
-            {visibleEnCours.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-orange-300 bg-white/80 px-4 py-3 text-sm text-orange-900">
-                Aucune tâche d&apos;impression en cours. Appuyez sur <strong>▶ Démarrer</strong> ci-dessous.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-4">
-                {visibleEnCours.map((t) => (
-                  <FicheImpressionCard
-                    key={t.id}
-                    task={t}
-                    userId={session?.user.id ?? ''}
-                    coupeDoneByCmd={coupeDoneByCmd}
-                    conceptions={conceptions}
-                    highlightActive
-                  />
-                ))}
-              </div>
-            )}
-          </section>
+            </section>
+          )}
 
           {/* 2. À FAIRE AUJOURD'HUI : cartes compactes */}
           <section aria-label={todoTitle} className="flex flex-col gap-3">
