@@ -14,8 +14,8 @@ export interface PickedImage {
   produit_url?: string | null;
 }
 
-/** Compresse une image côté client à ~1200px max (JPEG 0.82) avant upload Storage. */
-export async function compressImage(file: File, maxDim = 1200): Promise<Blob> {
+/** Compresse une image côté client en haute netteté (2000px max, JPEG 0.92) pour impression atelier claire. */
+export async function compressImage(file: File, maxDim = 2000): Promise<Blob> {
   if (!file.type.startsWith('image/')) return file;
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
@@ -29,7 +29,7 @@ export async function compressImage(file: File, maxDim = 1200): Promise<Blob> {
   ctx.drawImage(bitmap, 0, 0, w, h);
   bitmap.close();
   return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob ?? file), 'image/jpeg', 0.82);
+    canvas.toBlob((blob) => resolve(blob ?? file), 'image/jpeg', 0.92);
   });
 }
 
@@ -39,7 +39,7 @@ export async function uploadToTaskImages(file: File, folder = 'tasks'): Promise<
   const isImage = file.type.startsWith('image/');
   const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
   const isPlt = lowerName.endsWith('.plt');
-  const payload = isImage ? await compressImage(file, 1200) : file;
+  const payload = isImage ? await compressImage(file, 2000) : file;
   const rawExt = lowerName.includes('.') ? lowerName.split('.').pop()?.replace(/[^a-z0-9]/g, '') : '';
   const ext = isImage ? 'jpg' : isPdf ? 'pdf' : isPlt ? 'plt' : (rawExt || 'bin');
   const contentType = isImage
@@ -181,24 +181,41 @@ export function ImageLightbox({ url, titre, produitUrl, onClose }: {
   );
 }
 
-/** Ouvre une fenêtre d'impression propre dédiée aux images d'articles en grand format haute clarté. */
+function isGenericFileCaption(raw?: string | null): boolean {
+  if (!raw) return true;
+  const s = raw.trim();
+  if (!s) return true;
+  if (/^whatsapp\s+image/i.test(s)) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) return true;
+  if (/^(img|dsc|pxl|photo)[-_]?\d+/i.test(s)) return true;
+  return false;
+}
+
+/** Ouvre une fenêtre d'impression pleine page A4 (1 grande photo nette par page). */
 export function printClearImages(images: PickedImage[], title = 'Photos article') {
   if (!images.length) return;
-  const w = window.open('', '_blank', 'width=900,height=700');
+  const w = window.open('', '_blank', 'width=960,height=800');
   if (!w) {
     window.print();
     return;
   }
   const safe = (s: string) =>
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const cards = images
-    .map(
-      (im) => `
-      <div class="photo-card">
-        <img src="${safe(im.url)}" alt="${safe(im.titre || '')}" />
-        ${im.titre ? `<div class="caption">${safe(im.titre)}</div>` : ''}
-      </div>`,
-    )
+  const pages = images
+    .map((im, idx) => {
+      const cap = !isGenericFileCaption(im.titre) ? im.titre : '';
+      const counter = images.length > 1 ? ` (${idx + 1}/${images.length})` : '';
+      return `
+      <section class="print-page">
+        <div class="header">
+          <h1>${safe(title)}${counter}</h1>
+          ${cap ? `<div class="sub">${safe(cap)}</div>` : ''}
+        </div>
+        <div class="img-wrap">
+          <img src="${safe(im.url)}" alt="${safe(cap || title)}" />
+        </div>
+      </section>`;
+    })
     .join('');
   w.document.write(`<!doctype html>
 <html lang="fr">
@@ -206,18 +223,50 @@ export function printClearImages(images: PickedImage[], title = 'Photos article'
   <meta charset="utf-8" />
   <title>${safe(title)}</title>
   <style>
-    @page { size: A4 portrait; margin: 10mm; }
-    body { font-family: system-ui, -apple-system, sans-serif; color: #111; margin: 0; background: #fff; }
-    h1 { font-size: 16px; margin: 0 0 12px 0; padding-bottom: 6px; border-bottom: 2px solid #111; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
-    .photo-card { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
-    .photo-card img { width: 100%; max-height: 360px; object-fit: contain; display: block; margin: 0 auto; }
-    .caption { margin-top: 8px; font-size: 12px; font-weight: 700; color: #1f2937; }
+    @page { size: A4 portrait; margin: 8mm; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #fff; color: #111; font-family: system-ui, -apple-system, sans-serif; }
+    .print-page {
+      width: 100%;
+      height: 277mm;
+      display: flex;
+      flex-direction: column;
+      page-break-after: always;
+      break-after: page;
+    }
+    .print-page:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+    .header {
+      flex: 0 0 auto;
+      padding-bottom: 4mm;
+      margin-bottom: 4mm;
+      border-bottom: 2px solid #111;
+    }
+    h1 { font-size: 16pt; font-weight: 800; margin: 0; line-height: 1.2; }
+    .sub { margin-top: 2mm; font-size: 11pt; font-weight: 600; color: #374151; }
+    .img-wrap {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+    .img-wrap img {
+      width: 100%;
+      height: 100%;
+      max-width: 192mm;
+      max-height: 252mm;
+      object-fit: contain;
+      display: block;
+      image-rendering: auto;
+    }
   </style>
 </head>
 <body>
-  <h1>${safe(title)}</h1>
-  <div class="grid">${cards}</div>
+  ${pages}
   <script>
     Promise.all(Array.from(document.images).map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; })))
       .then(() => { window.focus(); window.print(); });
@@ -227,7 +276,7 @@ export function printClearImages(images: PickedImage[], title = 'Photos article'
   w.document.close();
 }
 
-/** Galerie d'images d'articles grand format, très claire (zoom plein écran + impression dédiée). */
+/** Galerie d'images d'articles grand format, très claire (zoom plein écran + impression A4 pleine page). */
 export function ClearArticleImages({
   images,
   title = 'Photos article',
@@ -245,7 +294,7 @@ export function ClearArticleImages({
   if (!images.length) return null;
 
   return (
-    <div className="clear-print-gallery flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-3">
+    <div className="clear-print-gallery flex flex-col gap-2.5 rounded-xl border border-gray-200 bg-white p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-bold uppercase tracking-wide text-ink">
           {label} ({images.length})
@@ -254,36 +303,38 @@ export function ClearArticleImages({
           <button
             type="button"
             onClick={() => printClearImages(images, title)}
-            className="no-print inline-flex min-h-[34px] items-center gap-1 rounded-md border border-gray-300 bg-surface px-2.5 py-1 text-xs font-bold text-ink hover:border-brand hover:text-brand"
+            className="no-print inline-flex min-h-[36px] items-center gap-1 rounded-md border border-brand bg-brand px-3 py-1 text-xs font-bold text-white shadow-sm hover:bg-brand-dark"
           >
-            🖨 Imprimer photo{images.length > 1 ? 's' : ''}
+            🖨 Imprimer pleine page ({images.length})
           </button>
         )}
       </div>
-      <div className={`grid gap-2.5 ${compact ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'}`}>
-        {images.map((img, i) => (
-          <button
-            key={`${img.url}-${i}`}
-            type="button"
-            onClick={() => setZoom(img)}
-            className="group flex flex-col overflow-hidden rounded-lg border-2 border-gray-200 bg-white p-1.5 text-left shadow-sm transition-colors hover:border-brand"
-            title="Cliquer pour agrandir en plein écran"
-          >
-            <div className={`flex w-full items-center justify-center overflow-hidden rounded bg-[#FAFAFA] ${compact ? 'h-28' : 'h-44 sm:h-52'}`}>
-              <img
-                src={img.url}
-                alt={img.titre || 'Article'}
-                className="h-full w-full object-contain transition-transform group-hover:scale-[1.02]"
-                loading="lazy"
-              />
-            </div>
-            {img.titre && (
-              <div className="mt-1.5 truncate px-1 text-xs font-semibold text-ink">
-                {img.titre}
+      <div className={`grid gap-3 ${images.length === 1 ? 'grid-cols-1 max-w-xl' : compact ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
+        {images.map((img, i) => {
+          const cap = !isGenericFileCaption(img.titre) ? img.titre : '';
+          return (
+            <button
+              key={`${img.url}-${i}`}
+              type="button"
+              onClick={() => setZoom(img)}
+              className="group flex flex-col overflow-hidden rounded-lg border-2 border-gray-200 bg-white p-2 text-left shadow-sm transition-colors hover:border-brand"
+              title="Cliquer pour agrandir en plein écran"
+            >
+              <div className={`flex w-full items-center justify-center overflow-hidden rounded bg-[#FAFAFA] ${compact ? 'h-56 sm:h-64' : 'h-72 sm:h-96'}`}>
+                <img
+                  src={img.url}
+                  alt={cap || title}
+                  className="h-full w-full object-contain transition-transform group-hover:scale-[1.02]"
+                />
               </div>
-            )}
-          </button>
-        ))}
+              {cap && (
+                <div className="mt-1.5 truncate px-1 text-xs font-semibold text-ink">
+                  {cap}
+                </div>
+              )}
+            </button>
+          );
+        })}
       </div>
       {zoom && (
         <ImageLightbox

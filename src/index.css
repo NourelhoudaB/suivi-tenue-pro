@@ -58,15 +58,33 @@
 
   /* Images d'articles grand format et nettes à l'impression (Chaîne 1, Chaîne 2, R&D Express, Étiquetage, Coupe) */
   .clear-print-gallery {
-    border: 1px solid #9ca3af !important;
+    border: none !important;
+    padding: 0 !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+    background: #ffffff !important;
+  }
+  .clear-print-gallery > div:last-of-type {
+    display: block !important;
+    max-width: none !important;
+  }
+  .clear-print-gallery button {
+    width: 100% !important;
+    border: none !important;
+    padding: 0 !important;
+    margin-bottom: 8mm !important;
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+  .clear-print-gallery button > div {
+    height: auto !important;
     background: #ffffff !important;
   }
   .clear-print-gallery img {
-    max-height: 240px !important;
-    width: auto !important;
-    max-width: 100% !important;
+    width: 100% !important;
+    max-width: 185mm !important;
+    max-height: 210mm !important;
+    height: auto !important;
     object-fit: contain !important;
   }
 
