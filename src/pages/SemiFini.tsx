@@ -50,8 +50,6 @@ function StockRowCard({
 }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [sortieDate, setSortieDate] = useState(() => todayDateStr());
-  const [sortieQte, setSortieQte] = useState('');
   const [editArticle, setEditArticle] = useState(row.article);
   const [editEmplacement, setEditEmplacement] = useState(row.emplacement ?? '');
   const [editEtat, setEditEtat] = useState(row.etat);
@@ -112,40 +110,18 @@ function StockRowCard({
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
-  async function addSortie() {
-    const q = parseInt(sortieQte, 10);
-    if (!q || q <= 0) return toast('Indiquez une quantité sortie > 0', 'err');
-    if (restant != null && q > restant) {
-      return toast(`Stock insuffisant : ${restant} pièce(s) disponible(s), ${q} demandée(s)`, 'err');
-    }
-    const dt = sortieDate || todayDateStr();
-    const { error } = await supabase.rpc('deduire_stock_semi_fini', {
-      p_semi_fini_id: row.id,
-      p_quantite: q,
-      p_type_mouvement: 'production',
-      p_note: 'Sortie chaîne (stock semi-fini)',
-      p_date: dt,
-    });
-    if (error) return toast(error.message, 'err');
-    qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
-    qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
-    toast(`Sortie chaîne de ${q} pcs enregistrée ✔`, 'ok');
-    setSortieQte('');
-  }
-
-  function removeSortie(idx: number) {
-    const nextSorties = sorties.filter((_, i) => i !== idx);
-    updateStock.mutate({ sorties: nextSorties });
-  }
-
   function saveMeta() {
     const trimmedName = editArticle.trim();
     if (!trimmedName) return toast('Indiquez le nom de l\'article', 'err');
+    const nextInit = editQte !== '' ? Math.max(0, parseInt(editQte, 10) || 0) : null;
+    if (nextInit !== null && nextInit < totalSorti) {
+      return toast(`La quantité initiale (${nextInit}) ne peut pas être inférieure à la quantité déjà sortie (${totalSorti} pcs)`, 'err');
+    }
     updateStock.mutate({
       article: trimmedName,
       emplacement: editEmplacement.trim(),
       etat: editEtat,
-      qte_coupe_initial: editQte !== '' ? Math.max(0, parseInt(editQte, 10) || 0) : null,
+      qte_coupe_initial: nextInit,
       remarque: editRemarque.trim(),
     });
   }
@@ -188,64 +164,8 @@ function StockRowCard({
 
       {open && (
         <div className="flex flex-col gap-3 border-t border-gray-100 bg-surface/60 px-3 py-3 text-xs">
-          {/* Sorties chaîne enregistrées */}
-          <div className="flex flex-col gap-1.5">
-            <div className="font-bold text-ink">Sorties chaîne ({sorties.length})</div>
-            {sorties.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {sorties.map((s, i) => (
-                  <span
-                    key={`${s.date}-${i}`}
-                    className="inline-flex items-center gap-1.5 rounded border border-gray-300 bg-white px-2.5 py-1 font-medium text-ink"
-                  >
-                    <span>📅 {formatDate(s.date)}</span>
-                    <strong className="text-brand">−{s.quantite}</strong>
-                    <button
-                      type="button"
-                      onClick={() => removeSortie(i)}
-                      className="text-gray-400 hover:text-brand"
-                      aria-label="Supprimer sortie"
-                    >
-                      ✕
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <span className="text-gray-400">Aucune sortie chaîne enregistrée.</span>
-            )}
-
-            {/* Ajouter une sortie chaîne */}
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <Input
-                type="date"
-                value={sortieDate}
-                onChange={(e) => setSortieDate(e.target.value)}
-                className="!min-h-[40px] text-xs"
-                title="Date sortie chaîne"
-              />
-              <Input
-                type="number"
-                min={1}
-                placeholder="Qté sortie"
-                value={sortieQte}
-                onChange={(e) => setSortieQte(e.target.value)}
-                className="!min-h-[40px] w-28 text-xs"
-              />
-              <Btn
-                type="button"
-                variant="green"
-                disabled={updateStock.isPending}
-                onClick={addSortie}
-                className="!min-h-[40px] px-3 text-xs"
-              >
-                + Sortie chaîne
-              </Btn>
-            </div>
-          </div>
-
           {/* Modifier Nom / Emplacement / État / Qté initiale / Remarque */}
-          <div className="grid gap-2 border-t border-gray-200 pt-2.5 sm:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Nom de l&apos;article (semi-fini)</label>
               <Input
