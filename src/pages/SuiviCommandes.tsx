@@ -791,16 +791,46 @@ export function CommandesStatusTable({
                 : rawLines.length > 0
                   ? Math.round((detailed.pretesCount / rawLines.length) * 100)
                   : 0;
-            const activeStageNames = aggStages.filter((s) => s.status === 'en_cours').map((s) => s.label);
-            const blockedStageNames = aggStages.filter((s) => s.status === 'bloque').map((s) => s.label);
-            const todoStageNames = aggStages.filter((s) => s.status === 'a_faire').map((s) => s.label);
+            const hasDownstreamStage = aggStages.some((s) =>
+              ['traceur', 'matelassage', 'coupe', 'etiquetage', 'chef_chaine_1', 'chef_chaine_2', 'responsable_rd_express'].includes(s.role),
+            );
+            const hasOnlyUnassignedModeliste =
+              cmdTasksList.filter((t) => t.role_cible === 'modeliste').length > 0 &&
+              cmdTasksList
+                .filter((t) => t.role_cible === 'modeliste')
+                .every((t) => t.assigne_a == null && t.statut === 'a_faire' && t.started_at == null);
+            const displayStages = aggStages.filter(
+              (s) => !(s.role === 'modeliste' && hasDownstreamStage && hasOnlyUnassignedModeliste),
+            );
+
+            const CORE_PROD_ROLES = new Set([
+              'modeliste',
+              'traceur',
+              'matelassage',
+              'coupe',
+              'etiquetage',
+              'chef_chaine_1',
+              'chef_chaine_2',
+              'responsable_rd_express',
+            ]);
+            const pickFurthest = (list: AggregatedStage[]) => {
+              const core = list.filter((s) => CORE_PROD_ROLES.has(s.role));
+              const pool = core.length > 0 ? core : list;
+              return pool[pool.length - 1] ?? null;
+            };
+            const currentBlockedStage = pickFurthest(displayStages.filter((s) => s.status === 'bloque'));
+            const currentRunningStage = pickFurthest(displayStages.filter((s) => s.status === 'en_cours'));
+            const currentWaitingStage = pickFurthest(displayStages.filter((s) => s.status === 'a_faire'));
+            const currentStage = currentBlockedStage ?? currentRunningStage ?? currentWaitingStage;
+            const aReserverCount = stockArticleDetails.filter((d) => d.statutLigne === 'a_reserver').length;
+
             const statusTone = progress.livree
               ? {
                   border: 'border-emerald-200 border-l-4 border-l-emerald-600',
                   badge: 'bg-emerald-600 text-white',
                   bar: 'bg-emerald-600',
                   surface: 'bg-emerald-50/50 border-emerald-100',
-                  headline: 'Livrée',
+                  headline: '✔ Livrée',
                 }
               : isBlocked
                 ? {
@@ -808,7 +838,7 @@ export function CommandesStatusTable({
                     badge: 'bg-brand text-white',
                     bar: 'bg-brand',
                     surface: 'bg-red-50/50 border-red-100',
-                    headline: blockedStageNames.length ? `Bloquée · ${blockedStageNames.join(', ')}` : 'Bloquée',
+                    headline: currentBlockedStage ? `⛔ Bloquée chez ${currentBlockedStage.label}` : '⛔ Bloquée',
                   }
                 : isOverdue
                   ? {
@@ -816,7 +846,13 @@ export function CommandesStatusTable({
                       badge: 'bg-brand text-white',
                       bar: 'bg-brand',
                       surface: 'bg-red-50/40 border-red-100',
-                      headline: activeStageNames.length ? `En retard · ${activeStageNames.join(', ')}` : 'En retard',
+                      headline: isTrulyPendingOrdo
+                        ? '⚠ En retard · Attente Ordo'
+                        : currentRunningStage
+                          ? `⚠ En retard · En cours chez ${currentRunningStage.label}`
+                          : currentWaitingStage
+                            ? `⚠ En retard · Arrêtée chez ${currentWaitingStage.label}`
+                            : '⚠ En retard',
                     }
                   : isTrulyPendingOrdo
                     ? {
@@ -824,23 +860,31 @@ export function CommandesStatusTable({
                         badge: 'bg-amber-500 text-white',
                         bar: 'bg-amber-400',
                         surface: 'bg-amber-50/45 border-amber-100',
-                        headline: 'En attente Ordo',
+                        headline: '⏳ En attente Ordo',
                       }
-                    : activeStageNames.length > 0
+                    : currentRunningStage
                       ? {
                           border: 'border-gray-200 border-l-4 border-l-blue-600',
                           badge: 'bg-blue-600 text-white',
                           bar: 'bg-blue-600',
                           surface: 'bg-blue-50/45 border-blue-100',
-                          headline: `En cours · ${activeStageNames.join(', ')}`,
+                          headline: `▶ En cours chez ${currentRunningStage.label}`,
                         }
-                      : {
-                          border: 'border-gray-200 border-l-4 border-l-ink',
-                          badge: 'bg-ink text-white',
-                          bar: 'bg-ink',
-                          surface: 'bg-slate-50/70 border-slate-200/70',
-                          headline: todoStageNames.length ? `Planifiée · ${todoStageNames.join(', ')}` : detailed.resume,
-                        };
+                      : currentWaitingStage
+                        ? {
+                            border: 'border-amber-200 border-l-4 border-l-amber-600',
+                            badge: 'bg-amber-700 text-white',
+                            bar: 'bg-amber-600',
+                            surface: 'bg-amber-50/40 border-amber-100',
+                            headline: `⏸ Arrêtée chez ${currentWaitingStage.label} (à démarrer)`,
+                          }
+                        : {
+                            border: 'border-gray-200 border-l-4 border-l-ink',
+                            badge: 'bg-ink text-white',
+                            bar: 'bg-ink',
+                            surface: 'bg-slate-50/70 border-slate-200/70',
+                            headline: detailed.resume,
+                          };
             const parsedUrgence = parseOrderNotesSuivi(cmd.notes).urgence;
 
             if (!compact && viewMode === 'tableau' && !isExpanded) {
@@ -1118,43 +1162,60 @@ export function CommandesStatusTable({
                     </div>
                   )}
 
-                  {/* Pipeline d'étapes dédupliqué et ordonné + branches Perso / R&D */}
-                  {(aggStages.length > 0 || rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent') && (
+                  {/* Pipeline d'étapes dédupliqué et ordonné avec mise en évidence de l'étape actuelle */}
+                  {(displayStages.length > 0 || aReserverCount > 0 || rdExpress || progress.broderieStatut !== 'absent' || progress.dtfStatut !== 'absent') && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        {aggStages.map((st, idx) => (
-                          <div key={st.role} className="inline-flex items-center gap-1.5">
-                            {idx > 0 && <span className="text-[10px] text-gray-300">›</span>}
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                                st.status === 'termine'
-                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                                  : st.status === 'bloque'
-                                    ? 'border-red-300 bg-red-50 text-brand'
-                                    : st.status === 'en_cours'
-                                      ? 'border-blue-300 bg-blue-50 text-blue-900'
-                                      : 'border-gray-200 bg-white text-gray-600'
-                              }`}
-                            >
-                              <span>
-                                {st.status === 'termine'
-                                  ? '✓'
-                                  : st.status === 'bloque'
-                                    ? '⚠'
-                                    : st.status === 'en_cours'
-                                      ? '●'
-                                      : '○'}
-                              </span>
-                              <span>{st.label}</span>
-                              {st.total > 1 && (
-                                <span className="rounded bg-black/5 px-1 text-[10px] font-bold">
-                                  {st.status === 'en_cours' || st.status === 'termine'
-                                    ? `${st.done}/${st.total}`
-                                    : `×${st.total}`}
+                        {aReserverCount > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-purple-300 bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-900">
+                            📦 Stock : {aReserverCount} à réserver
+                          </span>
+                        )}
+                        {displayStages.map((st, idx) => {
+                          const isCurrentHere = !progress.livree && currentStage?.role === st.role;
+                          return (
+                            <div key={st.role} className="inline-flex items-center gap-1.5">
+                              {idx > 0 && <span className="text-[10px] text-gray-300">›</span>}
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                                  st.status === 'termine'
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                    : st.status === 'bloque'
+                                      ? 'border-red-400 bg-red-50 font-bold text-brand ring-1 ring-red-200'
+                                      : st.status === 'en_cours'
+                                        ? 'border-blue-400 bg-blue-50 font-bold text-blue-900 ring-1 ring-blue-200'
+                                        : isCurrentHere
+                                          ? 'border-amber-400 bg-amber-50 font-bold text-amber-950 ring-1 ring-amber-200'
+                                          : 'border-gray-200 bg-white text-gray-600'
+                                }`}
+                              >
+                                <span>
+                                  {st.status === 'termine'
+                                    ? '✓'
+                                    : st.status === 'bloque'
+                                      ? '⛔'
+                                      : st.status === 'en_cours'
+                                        ? '▶'
+                                        : isCurrentHere
+                                          ? '⏸'
+                                          : '○'}
                                 </span>
-                              )}
-                            </span>
-                          </div>
-                        ))}
+                                <span>{st.label}</span>
+                                {isCurrentHere && st.status === 'a_faire' && (
+                                  <span className="rounded bg-amber-200/80 px-1 text-[9px] font-extrabold uppercase text-amber-950">
+                                    Ici
+                                  </span>
+                                )}
+                                {st.total > 1 && (
+                                  <span className="rounded bg-black/5 px-1 text-[10px] font-bold">
+                                    {st.status === 'en_cours' || st.status === 'termine'
+                                      ? `${st.done}/${st.total}`
+                                      : `×${st.total}`}
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                          );
+                        })}
 
                         {rdExpress && (
                           <div className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-white px-2 py-0.5 text-[11px]">
