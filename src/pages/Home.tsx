@@ -363,20 +363,18 @@ export default function Home() {
       {r === 'magasin' && (
         <>
           <Link
-            to="/matieres"
+            to="/besoin"
             className="flex min-h-[64px] items-center justify-between rounded-xl bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
           >
             <div>
-              <div className="font-serif text-lg font-bold">Matières &amp; stock</div>
-              <div className="text-xs text-white/85">Stock matières, consommations par modèle et mouvements</div>
+              <div className="font-serif text-lg font-bold">Sorties &amp; Retours tissu</div>
+              <div className="text-xs text-white/85">Demandes tissu du Traceur, envois Matelassage &amp; retours par date</div>
             </div>
             <IconChevron width={22} height={22} />
           </Link>
 
           <Section title="Gestion Magasin">
-            <RowLink to="/besoin?tab=sorties" icon={<IconTruck />} title="Sorties & Retours tissu" sub="Alertes du Traceur (tissu, couleur, laize, m), envois Matelassage & réceptions retours par date" />
-            <RowLink to="/besoin" icon={<IconCalc />} title="Calcul de besoin" sub="Calculer les besoins matière par commande et anticiper les pénuries" />
-            <RowLink to="/alertes" icon={<IconBell />} title="Alertes & Messagerie interne" sub="Alertes tissu du Traceur, ruptures matière et messages avec l'équipe" badge={unreadNotifs} />
+            <RowLink to="/alertes" icon={<IconBell />} title="Alertes & Messagerie interne" sub="Demandes tissu du Traceur et messages avec l'équipe" badge={unreadNotifs} />
           </Section>
         </>
       )}

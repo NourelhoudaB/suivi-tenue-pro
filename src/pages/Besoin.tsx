@@ -1221,15 +1221,20 @@ export default function Besoin() {
   const { profile, hasAnyRole } = useAuth();
   const isStockOnly = profile?.role === 'responsable_stock';
   const isTraceurOnly = profile?.role === 'traceur';
+  const isMagasinOnly = profile?.role === 'magasin';
   const [tab, setTab] = useState<'calcul' | 'sorties' | 'demandes'>(() =>
     isTraceurOnly
       ? (tabParam === 'demandes' ? 'demandes' : 'calcul')
-      : (tabParam === 'sorties' || profile?.role === 'magasin' ? 'sorties' : 'calcul'),
+      : (tabParam === 'sorties' || isMagasinOnly ? 'sorties' : 'calcul'),
   );
   useEffect(() => {
+    if (isMagasinOnly) {
+      setTab('sorties');
+      return;
+    }
     if (!isTraceurOnly && tabParam === 'sorties') setTab('sorties');
     if (isTraceurOnly && tabParam === 'demandes') setTab('demandes');
-  }, [tabParam, isTraceurOnly]);
+  }, [tabParam, isTraceurOnly, isMagasinOnly]);
 
   const manager = !!profile && hasAnyRole(['admin', 'responsable', 'ordo', 'magasin', 'traceur']);
   const canSeeSortiesTissu = !isStockOnly && !isTraceurOnly && !!profile && hasAnyRole(['admin', 'responsable', 'ordo', 'magasin']);
@@ -1276,13 +1281,15 @@ export default function Besoin() {
   return (
     <div className="flex flex-col gap-4">
       <PageTitle>
-        {canSeeSortiesTissu
-          ? 'Calcul du besoin & Sorties tissu'
-          : isTraceurOnly
-            ? 'Calcul du besoin & Demandes tissu'
-            : 'Calcul du besoin'}
+        {isMagasinOnly
+          ? 'Sorties & Retours tissu'
+          : canSeeSortiesTissu
+            ? 'Calcul du besoin & Sorties tissu'
+            : isTraceurOnly
+              ? 'Calcul du besoin & Demandes tissu'
+              : 'Calcul du besoin'}
       </PageTitle>
-      {canSeeSortiesTissu && (
+      {canSeeSortiesTissu && !isMagasinOnly && (
         <Seg
           value={tab}
           onChange={setTab}
@@ -1302,7 +1309,7 @@ export default function Besoin() {
           ]}
         />
       )}
-      {canSeeSortiesTissu && tab === 'sorties' ? (
+      {(isMagasinOnly || (canSeeSortiesTissu && tab === 'sorties')) ? (
         <TissusASortirPanel canValidate={canValidateSortie} />
       ) : isTraceurOnly && tab === 'demandes' ? (
         <TraceurDemandesPanel commandes={commandes.data ?? []} />
