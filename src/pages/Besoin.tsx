@@ -1023,22 +1023,217 @@ function TissusASortirPanel({ canValidate }: { canValidate: boolean }) {
   );
 }
 
+function TraceurDemandesPanel({ commandes }: { commandes: Commande[] }) {
+  const { session } = useAuth();
+  const qc = useQueryClient();
+  const toast = useToast();
+
+  const [cmdId, setCmdId] = useState('');
+  const [tissuRef, setTissuRef] = useState('');
+  const [couleur, setCouleur] = useState('');
+  const [laize, setLaize] = useState('');
+  const [qteM, setQteM] = useState('');
+  const [note, setNote] = useState('');
+
+  const { data: demandes = [], isLoading } = useQuery({
+    queryKey: ['demandes_tissu', 'traceur_list'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('demandes_tissu')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (error) return [] as DemandeTissu[];
+      return (data ?? []) as DemandeTissu[];
+    },
+  });
+
+  const sendDemande = useMutation({
+    mutationFn: async () => {
+      const q = parseFloat(qteM.replace(',', '.'));
+      if (!tissuRef.trim()) throw new Error('Indiquez le type de tissu');
+      if (!Number.isFinite(q) || q <= 0) throw new Error('Indiquez la quantité de tissu nécessaire (m) > 0');
+      const selCmd = commandes.find((c) => c.id === cmdId);
+      const { error } = await supabase.from('demandes_tissu').insert({
+        commande_id: cmdId || null,
+        commande_ref: selCmd?.reference ?? '',
+        tissu_ref: tissuRef.trim(),
+        tissu_couleur: couleur.trim(),
+        laize_cm: laize !== '' ? Number(laize) : null,
+        quantite_m: q,
+        statut: 'a_preparer',
+        note: note.trim(),
+        created_by: session?.user.id ?? null,
+      });
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['demandes_tissu'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      setCmdId('');
+      setTissuRef('');
+      setCouleur('');
+      setLaize('');
+      setQteM('');
+      setNote('');
+      toast('Demande tissu envoyée au Magasin ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card className="flex flex-col gap-3 border-amber-300 bg-amber-50/40">
+        <div className="text-sm font-bold text-ink">
+          📤 Envoyer une demande de tissu au Magasin
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-700">Type de tissu *</label>
+            <Input
+              value={tissuRef}
+              onChange={(e) => setTissuRef(e.target.value)}
+              placeholder="Ex. Serge ABS, Gabardine, Coton…"
+              className="!min-h-[42px] w-full text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-700">Quantité nécessaire (m) *</label>
+            <Input
+              inputMode="decimal"
+              value={qteM}
+              onChange={(e) => setQteM(e.target.value)}
+              placeholder="Ex. 45"
+              className="!min-h-[42px] w-full text-sm font-bold"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-700">Couleur</label>
+            <Input
+              value={couleur}
+              onChange={(e) => setCouleur(e.target.value)}
+              placeholder="Ex. Bleu marine, Noir…"
+              className="!min-h-[42px] w-full text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-700">Laize (cm)</label>
+            <Input
+              inputMode="decimal"
+              value={laize}
+              onChange={(e) => setLaize(e.target.value)}
+              placeholder="Ex. 145"
+              className="!min-h-[42px] w-full text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-700">Commande (optionnel)</label>
+            <Select
+              value={cmdId}
+              onChange={(e) => setCmdId(e.target.value)}
+              className="!min-h-[42px] w-full text-sm"
+            >
+              <option value="">— Aucune / Générale —</option>
+              {commandes.map((c) => (
+                <option key={c.id} value={c.id}>{c.reference} · {c.clients?.nom}</option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-700">Note (optionnel)</label>
+            <Input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Précision pour le Magasin…"
+              className="!min-h-[42px] w-full text-sm"
+            />
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <Btn
+            type="button"
+            variant="orange"
+            disabled={sendDemande.isPending}
+            onClick={() => sendDemande.mutate()}
+            className="!min-h-[44px] px-5 text-sm font-bold"
+          >
+            {sendDemande.isPending ? 'Envoi…' : '📤 Envoyer au Magasin'}
+          </Btn>
+        </div>
+      </Card>
+
+      <div className="flex flex-col gap-2">
+        <h2 className="text-xs font-bold uppercase tracking-wide text-gray-600">
+          Mes demandes envoyées au Magasin ({demandes.length})
+        </h2>
+        {isLoading ? (
+          <Spinner />
+        ) : demandes.length === 0 ? (
+          <Empty text="Aucune demande tissu envoyée pour le moment." />
+        ) : (
+          demandes.map((dm) => (
+            <div
+              key={dm.id}
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white p-3 text-sm ${
+                dm.statut === 'livree' ? 'border-green-300' : 'border-amber-300'
+              }`}
+            >
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {dm.commande_ref && (
+                    <span className="rounded bg-ink px-2 py-0.5 font-mono text-xs font-bold text-white">
+                      {dm.commande_ref}
+                    </span>
+                  )}
+                  <strong>{dm.tissu_ref}</strong>
+                  {dm.tissu_couleur && <span className="text-gray-600">· {dm.tissu_couleur}</span>}
+                  <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-950">
+                    {dm.quantite_m} m
+                  </span>
+                  {dm.laize_cm != null && <span className="text-xs text-gray-500">Laize {dm.laize_cm} cm</span>}
+                </div>
+                <div className="mt-0.5 text-xs text-gray-500">
+                  Envoyée le {formatDateTime(dm.created_at)}
+                  {dm.note ? ` · « ${dm.note} »` : ''}
+                </div>
+              </div>
+              <span
+                className={`rounded-md px-2.5 py-1 text-xs font-bold ${
+                  dm.statut === 'livree'
+                    ? 'bg-green-100 text-green-800'
+                    : 'bg-amber-100 text-amber-950'
+                }`}
+              >
+                {dm.statut === 'livree' ? '✔ Livrée par Magasin' : '⏳ À préparer'}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Besoin() {
   const [params, setParams] = useSearchParams();
   const commandeId = params.get('commande') ?? '';
   const tabParam = params.get('tab');
   const { profile, hasAnyRole } = useAuth();
   const isStockOnly = profile?.role === 'responsable_stock';
-  const [tab, setTab] = useState<'calcul' | 'sorties'>(() =>
-    tabParam === 'sorties' || profile?.role === 'magasin' ? 'sorties' : 'calcul',
+  const isTraceurOnly = profile?.role === 'traceur';
+  const [tab, setTab] = useState<'calcul' | 'sorties' | 'demandes'>(() =>
+    isTraceurOnly
+      ? (tabParam === 'demandes' ? 'demandes' : 'calcul')
+      : (tabParam === 'sorties' || profile?.role === 'magasin' ? 'sorties' : 'calcul'),
   );
   useEffect(() => {
-    if (tabParam === 'sorties') setTab('sorties');
-  }, [tabParam]);
+    if (!isTraceurOnly && tabParam === 'sorties') setTab('sorties');
+    if (isTraceurOnly && tabParam === 'demandes') setTab('demandes');
+  }, [tabParam, isTraceurOnly]);
 
   const manager = !!profile && hasAnyRole(['admin', 'responsable', 'ordo', 'magasin', 'traceur']);
-  const canSeeSortiesTissu = !isStockOnly && !!profile && hasAnyRole(['admin', 'responsable', 'ordo', 'magasin', 'traceur']);
-  const canValidateSortie = !isStockOnly && !!profile && hasAnyRole(['magasin', 'admin', 'responsable', 'ordo']);
+  const canSeeSortiesTissu = !isStockOnly && !isTraceurOnly && !!profile && hasAnyRole(['admin', 'responsable', 'ordo', 'magasin']);
+  const canValidateSortie = !isStockOnly && !isTraceurOnly && !!profile && hasAnyRole(['magasin', 'admin', 'responsable', 'ordo']);
 
   const commandes = useQuery({
     queryKey: ['commandes', 'select'],
@@ -1080,7 +1275,13 @@ export default function Besoin() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle>{canSeeSortiesTissu ? 'Calcul du besoin & Sorties tissu' : 'Calcul du besoin'}</PageTitle>
+      <PageTitle>
+        {canSeeSortiesTissu
+          ? 'Calcul du besoin & Sorties tissu'
+          : isTraceurOnly
+            ? 'Calcul du besoin & Demandes tissu'
+            : 'Calcul du besoin'}
+      </PageTitle>
       {canSeeSortiesTissu && (
         <Seg
           value={tab}
@@ -1091,8 +1292,20 @@ export default function Besoin() {
           ]}
         />
       )}
+      {isTraceurOnly && (
+        <Seg
+          value={tab}
+          onChange={setTab}
+          options={[
+            { v: 'calcul', label: 'Calcul par commande' },
+            { v: 'demandes', label: 'Demandes tissu au Magasin' },
+          ]}
+        />
+      )}
       {canSeeSortiesTissu && tab === 'sorties' ? (
         <TissusASortirPanel canValidate={canValidateSortie} />
+      ) : isTraceurOnly && tab === 'demandes' ? (
+        <TraceurDemandesPanel commandes={commandes.data ?? []} />
       ) : (
         <>
           <Select value={commandeId} onChange={(e) => setParams(e.target.value ? { commande: e.target.value } : {})} aria-label="Commande">
