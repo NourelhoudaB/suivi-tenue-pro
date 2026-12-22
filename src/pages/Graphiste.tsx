@@ -172,7 +172,9 @@ export default function Graphiste() {
     });
   }
 
-  async function handleSendPending() {
+  async function handleSendPending(targetDest?: DestinationLogo) {
+    const dest = targetDest ?? destination;
+    if (targetDest && targetDest !== destination) setDestination(targetDest);
     if (!pendingFiles.length) {
       toast('Insérez d\'abord au moins une image de conception.', 'err');
       return;
@@ -207,7 +209,7 @@ export default function Graphiste() {
           titre: f.name.replace(/\.[^.]+$/, ''),
           emplacement: emplacement.trim(),
           notes: notes.trim(),
-          destination,
+          destination: dest,
           file_url: up.url,
           file_name: up.fileName,
           file_ext: up.fileExt,
@@ -223,7 +225,7 @@ export default function Graphiste() {
 
       const { error: notifErr } = await supabase.rpc('notifier_conceptions_logo', {
         p_commande_id: selectedCmdId,
-        p_destination: destination,
+        p_destination: dest,
         p_count: uploadedRows.length,
       });
       if (notifErr) console.warn('notifier_conceptions_logo:', notifErr.message);
@@ -231,7 +233,7 @@ export default function Graphiste() {
       qc.invalidateQueries({ queryKey: ['conceptions_logo'] });
       qc.invalidateQueries({ queryKey: ['notifications'] });
       toast(
-        `${uploadedRows.length} conception(s) envoyée(s) vers ${DESTINATION_LOGO_LABELS[destination]}`,
+        `${uploadedRows.length} conception(s) envoyée(s) vers ${DESTINATION_LOGO_LABELS[dest]}`,
         'ok',
       );
       clearPendingFiles();
@@ -526,7 +528,7 @@ export default function Graphiste() {
                 ))}
               </div>
 
-              <div className="flex flex-col gap-1.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-2 border-t border-gray-200 pt-2.5">
                 <div className="text-[11px] text-gray-600">
                   {!selectedCmdId ? (
                     <span className="font-semibold text-brand">
@@ -534,21 +536,55 @@ export default function Graphiste() {
                     </span>
                   ) : (
                     <span>
-                      Destinataire : <strong className="text-ink">{DESTINATION_LOGO_LABELS[destination]}</strong>
-                      {selectedCmd ? ` · ${selectedCmd.reference}` : ''}
+                      Choisissez où envoyer ces <strong>{pendingFiles.length}</strong> fichier{pendingFiles.length > 1 ? 's' : ''}
+                      {selectedCmd ? ` (${selectedCmd.reference})` : ''} :
                     </span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  disabled={!selectedCmdId || uploadingState !== null}
-                  onClick={handleSendPending}
-                  className="flex min-h-[40px] items-center justify-center gap-2 rounded-md bg-brand px-5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {uploadingState
-                    ? `Envoi en cours (${uploadingState.done}/${uploadingState.total})…`
-                    : `Envoyer (${pendingFiles.length}) vers ${DESTINATION_LOGO_LABELS[destination]}`}
-                </button>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    disabled={!selectedCmdId || uploadingState !== null}
+                    onClick={() => handleSendPending('broderie')}
+                    className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-4 text-xs font-bold shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      destination === 'broderie'
+                        ? 'bg-brand text-white hover:bg-brand-dark'
+                        : 'border-2 border-brand bg-white text-brand hover:bg-red-50'
+                    }`}
+                  >
+                    {uploadingState
+                      ? `Envoi (${uploadingState.done}/${uploadingState.total})…`
+                      : `🧵 Envoyer vers Broderie (${pendingFiles.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selectedCmdId || uploadingState !== null}
+                    onClick={() => handleSendPending('impression')}
+                    className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-4 text-xs font-bold shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      destination === 'impression'
+                        ? 'bg-ink text-white hover:bg-gray-800'
+                        : 'border-2 border-ink bg-white text-ink hover:bg-surface'
+                    }`}
+                  >
+                    {uploadingState
+                      ? `Envoi (${uploadingState.done}/${uploadingState.total})…`
+                      : `🖨 Envoyer vers DTF (${pendingFiles.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selectedCmdId || uploadingState !== null}
+                    onClick={() => handleSendPending('tous')}
+                    className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-4 text-xs font-bold shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      destination === 'tous'
+                        ? 'bg-purple-700 text-white hover:bg-purple-800'
+                        : 'border border-purple-300 bg-purple-50 text-purple-900 hover:bg-purple-100'
+                    }`}
+                  >
+                    {uploadingState
+                      ? `Envoi (${uploadingState.done}/${uploadingState.total})…`
+                      : `🧵 + 🖨 Broderie & DTF (${pendingFiles.length})`}
+                  </button>
+                </div>
               </div>
             </div>
           )}

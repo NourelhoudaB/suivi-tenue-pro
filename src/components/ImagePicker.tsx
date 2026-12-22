@@ -127,6 +127,22 @@ export async function downloadLogoFile(url: string, fileName: string) {
   }
 }
 
+/** Télécharge tous les fichiers d'une conception en conservant leur nom d'origine. */
+export async function downloadAllLogoFiles(
+  files: Array<{ file_url: string; file_name: string }>,
+  onProgress?: (done: number, total: number) => void,
+) {
+  const total = files.length;
+  for (let i = 0; i < total; i++) {
+    const f = files[i];
+    await downloadLogoFile(f.file_url, f.file_name);
+    onProgress?.(i + 1, total);
+    if (i < total - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 260));
+    }
+  }
+}
+
 /** Visionneuse plein écran au clic sur une miniature. */
 export function ImageLightbox({ url, titre, produitUrl, onClose }: {
   url: string; titre?: string; produitUrl?: string | null; onClose: () => void;
