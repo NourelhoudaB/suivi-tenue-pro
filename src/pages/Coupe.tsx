@@ -245,7 +245,7 @@ function FicheCoupeCard({ task, userId, cmdImages }: { task: TacheJour; userId: 
       {d && (d.tissu_ref || d.tissu_couleur || d.laize_cm != null || d.nb_plis != null || task.instructions) && (
         <div className="flex flex-wrap gap-x-3 gap-y-1 rounded bg-surface/60 px-3 py-2 text-xs text-gray-700">
           {d.tissu_ref && <span>Tissu : <strong>{d.tissu_ref} {d.tissu_couleur}</strong></span>}
-          {d.laize_cm != null && <span>Laize : <strong>{d.laize_cm} cm</strong></span>}
+          {d.laize_cm != null && <span>Laise : <strong>{d.laize_cm} cm</strong></span>}
           {d.nb_plis != null && <span>Plis : <strong>{d.nb_plis}</strong></span>}
           {task.instructions && <span className="w-full text-ink">📝 {task.instructions}</span>}
         </div>

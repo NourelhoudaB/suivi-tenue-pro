@@ -1239,7 +1239,7 @@ export default function PlanDuJour() {
                       <Input type="number" step="0.1" placeholder="Ex: 50" value={form.tissu_dispo_m} onChange={(e) => setForm({ ...form, tissu_dispo_m: e.target.value })} className="w-full" />
                     </div>
                     <div>
-                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laize (cm)</label>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laise (cm)</label>
                       <Input type="number" step="0.5" placeholder="Ex: 150" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} className="w-full" />
                     </div>
                     <div>
@@ -1271,7 +1271,7 @@ export default function PlanDuJour() {
                       <Input type="number" step="0.1" placeholder="Ex: 50" value={form.tissu_dispo_m} onChange={(e) => setForm({ ...form, tissu_dispo_m: e.target.value })} className="w-full" />
                     </div>
                     <div>
-                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laize (cm)</label>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laise (cm)</label>
                       <Input type="number" step="0.5" placeholder="Ex: 150" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} className="w-full" />
                     </div>
                     <div>
@@ -1303,7 +1303,7 @@ export default function PlanDuJour() {
                       <Input type="number" placeholder="Ex: 20" value={form.nb_plis} onChange={(e) => setForm({ ...form, nb_plis: e.target.value })} className="w-full" />
                     </div>
                     <div>
-                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laize (cm)</label>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laise (cm)</label>
                       <Input type="number" step="0.5" placeholder="Ex: 150" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} className="w-full" />
                     </div>
                     <div>
@@ -1343,7 +1343,7 @@ export default function PlanDuJour() {
                       <Input placeholder="Ex: Noir, Bleu marine…" value={form.tissu_couleur} onChange={(e) => setForm({ ...form, tissu_couleur: e.target.value })} className="w-full" />
                     </div>
                     <div>
-                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laize (cm)</label>
+                      <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Laise (cm)</label>
                       <Input type="number" step="0.5" placeholder="Ex: 150" value={form.laize_cm} onChange={(e) => setForm({ ...form, laize_cm: e.target.value })} className="w-full" />
                     </div>
                     <div>
@@ -1773,7 +1773,7 @@ export default function PlanDuJour() {
                     {d && (d.tissu_ref || d.laize_cm || d.nb_plis || d.fournisseur || ex.conso_estimee || ex.rendement) && (
                       <div className="flex flex-wrap gap-2 text-gray-600">
                         {d.tissu_ref && <span>Tissu : <strong>{d.tissu_ref} {d.tissu_couleur}</strong></span>}
-                        {d.laize_cm != null && <span>Laize : <strong>{d.laize_cm} cm</strong></span>}
+                        {d.laize_cm != null && <span>Laise : <strong>{d.laize_cm} cm</strong></span>}
                         {d.nb_plis != null && <span>Plis : <strong>{d.nb_plis}</strong></span>}
                         {d.fournisseur && <span>Fourn. : <strong>{d.fournisseur}</strong></span>}
                         {ex.conso_estimee && <span>Qté estimée : <strong>{ex.conso_estimee} m</strong></span>}

@@ -183,7 +183,7 @@ function DetailsDrawer({
       {/* Informations complémentaires techniques */}
       {d && (d.laize_cm != null || d.tissu_dispo_m != null || d.longueur_matelas != null || d.fournisseur || d.lot) && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-white px-3 py-2 text-xs text-gray-700">
-          {d.laize_cm != null && <span>Laize : <strong>{d.laize_cm} cm</strong></span>}
+          {d.laize_cm != null && <span>Laise : <strong>{d.laize_cm} cm</strong></span>}
           {d.tissu_dispo_m != null && <span>Dispo : <strong>{d.tissu_dispo_m} m</strong></span>}
           {d.longueur_matelas != null && <span>Matelas : <strong>{d.longueur_matelas} m</strong></span>}
           {d.fournisseur && <span>Fournisseur : <strong>{d.fournisseur}</strong></span>}
@@ -248,7 +248,7 @@ function EnCoursTaskCard({
   const sizes = formatTailles(d?.tailles);
   const nbPlis = getNbPlis(task);
   const fabric = getFabricLabel(task);
-  const widthLabel = d?.laize_cm != null ? `Laize ${d.laize_cm} cm` : null;
+  const widthLabel = d?.laize_cm != null ? `Laise ${d.laize_cm} cm` : null;
   const startTime = formatWorkshopTime(task.started_at);
   const elapsedMin = useMemo(
     () => calcDurationMinutes(task.started_at, null),
@@ -316,7 +316,7 @@ function EnCoursTaskCard({
           </div>
         </div>
         <div className="sm:col-span-2">
-          <span className="text-xs font-semibold uppercase text-gray-500">Tissu &amp; laize</span>
+          <span className="text-xs font-semibold uppercase text-gray-500">Tissu &amp; laise</span>
           <div className="font-bold text-ink">
             {[fabric, widthLabel].filter(Boolean).join(' · ') || '—'}
           </div>

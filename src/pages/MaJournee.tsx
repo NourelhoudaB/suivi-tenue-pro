@@ -50,7 +50,7 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
     : [
         d?.quantite_prevue ? `${d.quantite_prevue} pcs` : null,
         d?.tissu_ref ? `${d.tissu_ref}${d.tissu_couleur ? ` ${d.tissu_couleur}` : ''}` : null,
-        d?.laize_cm != null ? `Laize ${d.laize_cm} cm` : null,
+        d?.laize_cm != null ? `Laise ${d.laize_cm} cm` : null,
         nbPlisVal != null && !isNaN(nbPlisVal) ? `${nbPlisVal} plis` : null,
       ].filter(Boolean).join(' · ');
 
