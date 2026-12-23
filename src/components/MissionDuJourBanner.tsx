@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { shiftDate, todayDateStr, useCatalogueProduits, useCommandeImages } from '../lib/planJour';
+import { shiftDate, todayDateStr, useCommandeImages } from '../lib/planJour';
 import {
   generateBonCommandePdf,
   printBonCommandePdf,
@@ -257,7 +257,15 @@ function useMissionsEnriched(missions: MissionJour[]) {
     () => Object.values(cmdLookup?.byId ?? {}).some((c) => (c.commande_lignes?.length ?? 0) > 0),
     [cmdLookup],
   );
-  const { data: catalogue = [] } = useCatalogueProduits('', hasAnyLines);
+  const { data: catalogue = [] } = useQuery({
+    queryKey: ['catalogue_produits', ''],
+    enabled: hasAnyLines,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('catalogue_produits').select('*').order('titre').limit(500);
+      if (error) return [] as CatalogueProduit[];
+      return (data ?? []) as CatalogueProduit[];
+    },
+  });
 
   return useMemo(() => {
     const byMissionId: Record<
