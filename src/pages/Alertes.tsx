@@ -13,7 +13,7 @@ import type { Notif } from '../lib/types';
 const ICON: Record<string, string> = {
   etape: '➡️', assignation: '👤', stock: '📉', retard: '⏰',
   blocage: '🚨', auto_tache: '⚡', rapport: '📊', reclamation: '🔁',
-  finition: '🏭', fournisseur: '📞',
+  finition: '🏭', fournisseur: '📞', priorite: '🎯',
 };
 
 export default function Alertes() {

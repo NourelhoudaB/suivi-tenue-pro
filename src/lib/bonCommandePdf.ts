@@ -11,6 +11,11 @@ export interface BonCommandePdfRow {
   marquage?: string | null;
 }
 
+export interface BonCommandePdfImage {
+  url: string;
+  titre?: string | null;
+}
+
 export interface BonCommandePdfData {
   reference: string;
   client: string;
@@ -20,6 +25,7 @@ export interface BonCommandePdfData {
   dateLivraison?: string | null;
   notes?: string | null;
   rows: BonCommandePdfRow[];
+  images?: BonCommandePdfImage[];
 }
 
 function cleanPdfText(s: string): string {
@@ -83,8 +89,79 @@ export function resolveTypeMarquageLabel(
   return typeLabel;
 }
 
+interface LoadedPdfImage {
+  dataUrl: string;
+  width: number;
+  height: number;
+  titre: string;
+}
+
+/** Charge une image distante (JPEG/PNG/WebP) et la convertit en JPEG DataURL compatible jsPDF. */
+async function loadPdfImage(item: BonCommandePdfImage): Promise<LoadedPdfImage | null> {
+  const url = (item.url ?? '').trim();
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (!blob.type.startsWith('image/')) return null;
+
+    if (typeof createImageBitmap === 'function' && typeof document !== 'undefined') {
+      const bitmap = await createImageBitmap(blob);
+      try {
+        const maxSide = 700;
+        const ratio = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height, 1));
+        const w = Math.max(1, Math.round(bitmap.width * ratio));
+        const h = Math.max(1, Math.round(bitmap.height * ratio));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(bitmap, 0, 0, w, h);
+        return {
+          dataUrl: canvas.toDataURL('image/jpeg', 0.85),
+          width: w,
+          height: h,
+          titre: cleanPdfText(item.titre || ''),
+        };
+      } finally {
+        bitmap.close();
+      }
+    }
+
+    const dataUrl = await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+    if (!dataUrl) return null;
+    return { dataUrl, width: 1, height: 1, titre: cleanPdfText(item.titre || '') };
+  } catch {
+    return null;
+  }
+}
+
 async function buildBonCommandeDoc(data: BonCommandePdfData) {
-  const [{ jsPDF }, logoDataUrl] = await Promise.all([import('jspdf'), getTenueProLogoDataUrl()]);
+  const uniqueImgs: BonCommandePdfImage[] = [];
+  const seenImgUrl = new Set<string>();
+  for (const im of data.images ?? []) {
+    const u = (im?.url ?? '').trim();
+    if (!u || seenImgUrl.has(u)) continue;
+    seenImgUrl.add(u);
+    uniqueImgs.push(im);
+    if (uniqueImgs.length >= 12) break;
+  }
+
+  const [{ jsPDF }, logoDataUrl, loadedImagesRaw] = await Promise.all([
+    import('jspdf'),
+    getTenueProLogoDataUrl(),
+    Promise.all(uniqueImgs.map((im) => loadPdfImage(im))),
+  ]);
+  const loadedImages = loadedImagesRaw.filter((x): x is LoadedPdfImage => x !== null);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageW = 210;
   const pageH = 297;
@@ -208,6 +285,10 @@ async function buildBonCommandeDoc(data: BonCommandePdfData) {
 
   // Ligne Total
   y += 4;
+  if (y + 18 > pageH - 14) {
+    doc.addPage();
+    y = 20;
+  }
   doc.setFillColor(254, 242, 242);
   doc.setDrawColor(224, 32, 39);
   doc.roundedRect(margin + contentW - 64, y, 64, 10, 1.5, 1.5, 'FD');
@@ -215,9 +296,75 @@ async function buildBonCommandeDoc(data: BonCommandePdfData) {
   doc.setFontSize(10);
   doc.setTextColor(224, 32, 39);
   doc.text(`TOTAL : ${totalPcs} pièce(s)`, margin + contentW - 32, y + 6.6, { align: 'center' });
+  y += 14;
+
+  // Galerie Photos des articles commandés
+  if (loadedImages.length > 0) {
+    const cols = 4;
+    const gap = 4;
+    const cardW = (contentW - gap * (cols - 1)) / cols;
+    const imgBoxH = 34;
+    const cardH = imgBoxH + 7;
+
+    if (y + 10 + cardH > pageH - 16) {
+      doc.addPage();
+      y = 18;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(31, 41, 55);
+    doc.text(`PHOTOS DES ARTICLES (${loadedImages.length})`, margin, y + 4);
+    y += 7;
+
+    loadedImages.forEach((im, idx) => {
+      const col = idx % cols;
+      if (col === 0 && idx > 0) {
+        y += cardH + gap;
+      }
+      if (col === 0 && y + cardH > pageH - 16) {
+        doc.addPage();
+        y = 18;
+      }
+      const x = margin + col * (cardW + gap);
+      doc.setFillColor(250, 250, 250);
+      doc.setDrawColor(220, 220, 225);
+      doc.roundedRect(x, y, cardW, cardH, 1.5, 1.5, 'FD');
+
+      const pad = 1.5;
+      const availW = cardW - pad * 2;
+      const availH = imgBoxH - pad * 2;
+      const aspect = im.width / Math.max(im.height, 1);
+      let drawW = availW;
+      let drawH = drawW / Math.max(aspect, 0.01);
+      if (drawH > availH) {
+        drawH = availH;
+        drawW = drawH * aspect;
+      }
+      const imgX = x + pad + (availW - drawW) / 2;
+      const imgY = y + pad + (availH - drawH) / 2;
+      try {
+        doc.addImage(im.dataUrl, 'JPEG', imgX, imgY, drawW, drawH);
+      } catch {
+        // ignore single bad image
+      }
+
+      if (im.titre) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(55, 65, 81);
+        doc.text(im.titre.slice(0, 24), x + cardW / 2, y + imgBoxH + 4.5, { align: 'center' });
+      }
+    });
+    y += cardH + 6;
+  }
 
   // Cadres Signatures
-  const sigY = Math.max(y + 22, pageH - 50);
+  if (y + 34 > pageH - 14) {
+    doc.addPage();
+    y = 20;
+  }
+  const sigY = Math.min(Math.max(y + 4, pageH - 46), pageH - 42);
   const boxW = (contentW - 10) / 2;
   doc.setDrawColor(200, 200, 205);
   doc.setFillColor(255, 255, 255);
@@ -375,6 +522,10 @@ async function buildBonLivraisonDoc(data: BonCommandePdfData) {
 
   // Ligne Total livré
   y += 4;
+  if (y + 62 > pageH - 14) {
+    doc.addPage();
+    y = 20;
+  }
   doc.setFillColor(240, 253, 250);
   doc.setDrawColor(15, 118, 110);
   doc.roundedRect(margin + contentW - 78, y, 78, 10, 1.5, 1.5, 'FD');
@@ -389,7 +540,7 @@ async function buildBonLivraisonDoc(data: BonCommandePdfData) {
   );
 
   // Encadré de réception + Signatures
-  const recY = Math.max(y + 18, pageH - 64);
+  const recY = Math.min(Math.max(y + 16, pageH - 60), pageH - 58);
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
   doc.roundedRect(margin, recY, contentW, 12, 1.5, 1.5, 'FD');
@@ -442,8 +593,14 @@ export async function printBonCommandePdf(data: BonCommandePdfData) {
   iframe.style.width = '0';
   iframe.style.height = '0';
   iframe.style.border = '0';
-  iframe.src = blobUrl;
-  document.body.appendChild(iframe);
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    iframe.remove();
+    URL.revokeObjectURL(blobUrl);
+  };
+  const fallbackTimer = setTimeout(cleanup, 90_000);
   iframe.onload = () => {
     try {
       iframe.contentWindow?.focus();
@@ -452,10 +609,16 @@ export async function printBonCommandePdf(data: BonCommandePdfData) {
       window.open(blobUrl, '_blank');
     }
     setTimeout(() => {
-      iframe.remove();
-      URL.revokeObjectURL(blobUrl);
+      clearTimeout(fallbackTimer);
+      cleanup();
     }, 60_000);
   };
+  iframe.onerror = () => {
+    clearTimeout(fallbackTimer);
+    cleanup();
+  };
+  iframe.src = blobUrl;
+  document.body.appendChild(iframe);
 }
 
 export async function generateBonLivraisonPdf(data: BonCommandePdfData) {

@@ -5,6 +5,7 @@ import { updateRow } from '../lib/offline';
 import { Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
 import { ToggleExpedie, type EtatExpedition } from '../components/ToggleExpedie';
 import { generateBonLivraisonPdf, printBonCommandePdf, resolveTypeMarquageLabel } from '../lib/bonCommandePdf';
+import { useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime } from '../lib/format';
 import { useToast } from '../components/Toast';
 
@@ -78,6 +79,9 @@ export default function AExpedier() {
       return (data ?? []) as unknown as DeliveredRow[];
     },
   });
+
+  const allCmdIds = useMemo(() => [...new Set(data.map((r) => r.commande_id))], [data]);
+  const { data: imagesByCmd = {} } = useCommandeImages(allCmdIds);
 
   const kpis = useMemo(() => {
     const cmdSet = new Set<string>();
@@ -168,6 +172,7 @@ export default function AExpedier() {
           qte_livree: r.qte_livree,
           type_ligne: r.type_ligne,
         })),
+        images: (imagesByCmd[ls[0].commande_id] ?? []).map((im) => ({ url: im.url, titre: im.titre })),
       };
       if (kind === 'commande') {
         await printBonCommandePdf(payload);

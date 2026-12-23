@@ -9,6 +9,7 @@ import {
   getTaskBlockingMotif,
   isCommandeEnAttenteOrdo,
   isTaskBlockedWithMotif,
+  todayDateStr,
   useCommandeImages,
   type BranchStatus,
 } from '../lib/planJour';
@@ -405,7 +406,7 @@ export function CommandesStatusTable({
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'suivi'],
     refetchOnMount: 'always',
-    refetchInterval: 20_000,
+    refetchInterval: 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
@@ -423,7 +424,7 @@ export function CommandesStatusTable({
   const { data: allTasks = [], isLoading: loadingTasks } = useQuery({
     queryKey: ['taches_jour', 'suivi_commandes'],
     refetchOnMount: 'always',
-    refetchInterval: 20_000,
+    refetchInterval: 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('taches_jour')
@@ -439,7 +440,7 @@ export function CommandesStatusTable({
   const { data: allManquesOrdo = [] } = useQuery({
     queryKey: ['demandes_manque_ordo', 'suivi_commandes'],
     refetchOnMount: 'always',
-    refetchInterval: 20_000,
+    refetchInterval: 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('demandes_manque_ordo')
@@ -473,7 +474,7 @@ export function CommandesStatusTable({
     return map;
   }, [allTasks]);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayDateStr();
 
   const enriched = useMemo(() => {
     return commandes.map((c) => {
@@ -1104,7 +1105,9 @@ export function CommandesStatusTable({
                                 quantite: l.quantite,
                                 type_ligne: l.type_ligne,
                               })),
+                              images: cmdImgs.map((im) => ({ url: im.url, titre: im.titre })),
                             }).then(() => toast(`Bon de commande BC-${cmd.reference}.pdf téléchargé ✔`, 'ok'))
+                              .catch((e: Error) => toast(e?.message || 'Erreur lors de la génération du PDF', 'err'))
                           }
                           className="min-h-[32px] rounded-md bg-ink px-2.5 text-xs font-semibold text-white transition-colors hover:bg-gray-800"
                         >
