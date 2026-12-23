@@ -207,17 +207,47 @@ export default function NouvelleCommande() {
       const commName = commercialNom.trim();
       localStorage.setItem(LAST_COMMERCIAL_KEY, commName);
 
-      // 1. Client (existant ou nouveau)
-      let clientId = clients.find((c) => c.nom.toLowerCase() === clientNom.trim().toLowerCase())?.id;
+      // 1. Client (existant ou nouveau — vérifie aussi en base pour éviter l'erreur de doublon clients_nom_key)
+      const cleanClientNom = clientNom.trim();
+      let clientId = clients.find((c) => c.nom.trim().toLowerCase() === cleanClientNom.toLowerCase())?.id;
+      if (!clientId) {
+        const { data: existingClient } = await supabase
+          .from('clients')
+          .select('id')
+          .ilike('nom', cleanClientNom)
+          .limit(1)
+          .maybeSingle();
+        if (existingClient?.id) {
+          clientId = existingClient.id;
+        }
+      }
       if (!clientId) {
         const { data: cIns, error: cErr } = await supabase
           .from('clients')
-          .insert({ nom: clientNom.trim(), telephone: clientTel.trim() || null })
+          .insert({ nom: cleanClientNom, telephone: clientTel.trim() || null })
           .select('id')
           .single();
-        if (cErr) throw cErr;
-        clientId = cIns.id;
-      } else if (clientTel.trim()) {
+        if (cErr) {
+          if (cErr.code === '23505') {
+            const { data: retryClient } = await supabase
+              .from('clients')
+              .select('id')
+              .ilike('nom', cleanClientNom)
+              .limit(1)
+              .maybeSingle();
+            if (retryClient?.id) {
+              clientId = retryClient.id;
+            } else {
+              throw cErr;
+            }
+          } else {
+            throw cErr;
+          }
+        } else {
+          clientId = cIns.id;
+        }
+      }
+      if (clientId && clientTel.trim()) {
         await supabase.from('clients').update({ telephone: clientTel.trim() }).eq('id', clientId);
       }
 
@@ -297,8 +327,20 @@ export default function NouvelleCommande() {
             .insert({ code, nom: nomArticle })
             .select('id')
             .single();
-          if (mErr) throw mErr;
-          modeleId = mIns.id;
+          if (mErr) {
+            if (mErr.code === '23505') {
+              const { data: retryMod } = await supabase.from('modeles').select('id').eq('code', code).maybeSingle();
+              if (retryMod?.id) {
+                modeleId = retryMod.id;
+              } else {
+                throw mErr;
+              }
+            } else {
+              throw mErr;
+            }
+          } else {
+            modeleId = mIns.id;
+          }
         }
 
         const { data: insertedLignes, error: lErr } = await supabase
