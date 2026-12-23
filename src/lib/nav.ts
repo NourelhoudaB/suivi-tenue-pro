@@ -21,7 +21,7 @@ export const NAV: Record<AppRole, NavItem[]> = {
   etiquetage: [A, { to: '/etape/etiquetage', label: 'Étiquetage', icon: 'layers' }, { to: '/etape/semi_fini', label: 'Semi-fini', icon: 'stock' }, { to: '/sortie-chaine', label: 'Sortie chaîne', icon: 'truck' }, { to: '/reclamations', label: 'Réclam.', icon: 'report' }],
   semi_fini: [A, { to: '/etape/semi_fini', label: 'Stock SF', icon: 'stock' }, MA_JOURNEE, ALERTES],
   magasin: [A, { to: '/besoin', label: 'Sorties tissu', icon: 'truck' }, ALERTES],
-  responsable_stock: [A, { to: '/suivi-commandes', label: 'Commandes', icon: 'chart' }, { to: '/reservations', label: 'Réserv.', icon: 'stock' }, { to: '/a-expedier', label: 'Livraison', icon: 'truck' }, ALERTES],
+  responsable_stock: [A, { to: '/suivi-commandes', label: 'Commandes', icon: 'chart' }, { to: '/reservations', label: 'Réserv.', icon: 'stock' }, { to: '/etape/semi_fini', label: 'Semi-fini', icon: 'layers' }, { to: '/a-expedier', label: 'Livraison', icon: 'truck' }],
   responsable_impression: [A, { to: '/etape/impression', label: 'Impression', icon: 'layers' }, MA_JOURNEE, ALERTES],
   responsable_picage: [A, { to: '/etape/picage', label: 'Picage', icon: 'layers' }, MA_JOURNEE, ALERTES],
   responsable_broderie: [A, { to: '/etape/broderie', label: 'Broderie', icon: 'layers' }, MA_JOURNEE, ALERTES],

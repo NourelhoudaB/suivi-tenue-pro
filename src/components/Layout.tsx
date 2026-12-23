@@ -6,6 +6,7 @@ import { ROLE_LABELS, T } from '../lib/constants';
 import { useLateAlerts, useNotifications, useOfflineSync, useOnline, useRealtimeSync } from '../lib/hooks';
 import { usePendingOps } from '../lib/offline';
 import { forceAppRefresh } from '../lib/pwa';
+import { useTheme } from '../lib/theme';
 import {
   IconBell, IconBox, IconCalc, IconCalendar, IconChart, IconCheck, IconHome,
   IconLayers, IconLogOut, IconQr, IconReport, IconStock, IconTruck,
@@ -21,6 +22,7 @@ const ICONS: Record<NavIcon, typeof IconHome> = {
 
 export default function Layout() {
   const { profile, signOut } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const [refreshing, setRefreshing] = useState(false);
   const online = useOnline();
   const pending = usePendingOps().length;
@@ -36,11 +38,21 @@ export default function Layout() {
       <header className="sticky top-0 z-40 shadow-[0_1px_3px_rgba(17,17,17,0.05)]">
         <div className="bg-brand py-1 text-center font-serif text-[11px] font-bold tracking-[0.18em] text-white uppercase">{T.topBar}</div>
         <div className="border-b border-gray-200/90 bg-white/95 backdrop-blur">
-          <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-2 sm:px-6">
-            <Link to="/" className="flex items-center gap-2">
-              <img src="/logo.png" alt="TP Tenue Pro" className="-my-2 h-12 w-12 object-contain sm:h-14 sm:w-14" />
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
+            <Link to="/" className="flex shrink-0 items-center gap-2">
+              <img src="/logo.png" alt="TP Tenue Pro" className="-my-2 h-11 w-11 object-contain sm:h-14 sm:w-14" />
             </Link>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-gray-200 bg-white px-2 text-xs font-semibold text-ink transition-colors hover:border-brand hover:text-brand sm:min-h-[38px] sm:gap-1 sm:px-2.5"
+                aria-label={isDark ? 'Passer en mode clair' : 'Passer en mode sombre'}
+                title={isDark ? 'Mode clair' : 'Mode sombre'}
+              >
+                <span>{isDark ? '☀' : '🌙'}</span>
+                <span className="hidden md:inline">{isDark ? 'Clair' : 'Sombre'}</span>
+              </button>
               <button
                 type="button"
                 disabled={refreshing}
@@ -48,7 +60,7 @@ export default function Layout() {
                   setRefreshing(true);
                   void forceAppRefresh();
                 }}
-                className="flex min-h-[38px] items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-semibold text-ink transition-colors hover:border-brand hover:text-brand disabled:opacity-50"
+                className="flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-lg border border-gray-200 bg-white px-2 text-xs font-semibold text-ink transition-colors hover:border-brand hover:text-brand disabled:opacity-50 sm:min-h-[38px] sm:px-2.5"
                 aria-label="Actualiser la mise à jour"
                 title="Charger la dernière version et actualiser les données"
               >
@@ -58,7 +70,7 @@ export default function Layout() {
               {profile && (
                 <Link
                   to="/alertes"
-                  className="relative flex min-h-[38px] items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-semibold text-ink transition-colors hover:border-gray-400"
+                  className="relative flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 text-xs font-semibold text-ink transition-colors hover:border-gray-400 sm:min-h-[38px] sm:px-2.5"
                   aria-label="Alertes"
                   title="Alertes"
                 >
@@ -72,13 +84,13 @@ export default function Layout() {
                 </Link>
               )}
               {profile && (
-                <span className="rounded-lg bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink">
+                <span className="hidden max-w-[140px] truncate rounded-lg bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink sm:inline-block">
                   {ROLE_LABELS[profile.role]}
                 </span>
               )}
               <button
                 onClick={signOut}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-medium text-gray-600 transition-colors hover:border-brand hover:text-brand"
+                className="flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 text-xs font-medium text-gray-600 transition-colors hover:border-brand hover:text-brand sm:min-h-[38px] sm:px-2.5"
                 aria-label={T.signOut}
               >
                 <IconLogOut width={15} height={15} />

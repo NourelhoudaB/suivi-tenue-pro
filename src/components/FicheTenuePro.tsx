@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ImageLightbox } from './ImagePicker';
+import { mergeTaskAndCommandeImages, useCommandeImages } from '../lib/planJour';
 import type { TailleQte, TaskImage } from '../lib/types';
 
 export interface FicheMatelassageRow {
@@ -49,7 +50,7 @@ export function parseFicheRows(raw: string | undefined, fallbackTailles?: Taille
  * Bloc « Commande | QUANTITÉ | PHOTO » fidèle aux fiches Tenue Pro (Impression / Broderie).
  */
 export function FicheCommandeCard({
-  client, telephone, typeMarquage, emplacements, dateMax, modele, tailles, images,
+  client, telephone, typeMarquage, emplacements, dateMax, modele, tailles, images, commandeId,
 }: {
   client: string;
   telephone?: string;
@@ -59,8 +60,11 @@ export function FicheCommandeCard({
   modele: string;
   tailles?: TailleQte[];
   images?: TaskImage[];
+  commandeId?: string | null;
 }) {
   const [zoom, setZoom] = useState<TaskImage | null>(null);
+  const { data: fallbackByCmd } = useCommandeImages(commandeId && (!images || images.length === 0) ? [commandeId] : []);
+  const displayImages = mergeTaskAndCommandeImages(images, commandeId ? fallbackByCmd?.[commandeId] : undefined);
   return (
     <div className="overflow-hidden rounded border border-gray-300 bg-white">
       {/* Bandeau beige/gris clair identique à la fiche papier */}
@@ -107,11 +111,17 @@ export function FicheCommandeCard({
 
         <div className="p-3">
           <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-brand">Photo</div>
-          {images?.length ? (
+          {displayImages.length ? (
             <div className="flex flex-wrap gap-2">
-              {images.map((im) => (
+              {displayImages.map((im) => (
                 <button key={im.id} type="button" onClick={() => setZoom(im)}>
-                  <img src={im.url} alt={im.titre} className="h-20 w-20 rounded border object-cover" />
+                  <img
+                    src={im.url}
+                    alt={im.titre}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="h-20 w-20 rounded border bg-white object-cover"
+                  />
                 </button>
               ))}
             </div>

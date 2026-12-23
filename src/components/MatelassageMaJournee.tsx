@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { updateRow, usePatched } from '../lib/offline';
-import { formatTailles, parsePltFiles, todayDateStr } from '../lib/planJour';
+import { formatTailles, mergeTaskAndCommandeImages, parsePltFiles, todayDateStr, useCommandeImages } from '../lib/planJour';
 import {
   formatWorkshopTime,
   getTaskPlannedDate,
@@ -18,7 +18,7 @@ import {
   formatMinutes,
   matchesOrderSearch,
 } from '../lib/format';
-import type { StatutTacheJour, TacheJour } from '../lib/types';
+import type { StatutTacheJour, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Empty, Input, PageTitle, Spinner } from './ui';
 import { ImageLightbox, ImageThumbs } from './ImagePicker';
 import { HighlightedNotesBlock, LastUpdateBadge } from './CommandeNotesAndUpdate';
@@ -98,10 +98,12 @@ function useNotesCountMap(tasks: TacheJour[]) {
 
 function DetailsDrawer({
   task,
+  cmdImages,
   onOpenCr,
   onZoomImage,
 }: {
   task: TacheJour;
+  cmdImages?: TaskImage[];
   onOpenCr: (task: TacheJour, targetStatut: StatutTacheJour) => void;
   onZoomImage: (url: string) => void;
 }) {
@@ -110,7 +112,7 @@ function DetailsDrawer({
   const isDone = task.statut === 'termine';
   const pltFiles = parsePltFiles(ex);
   const traceUrl = ex.fichier_trace_url;
-  const images = task.task_images ?? [];
+  const images = mergeTaskAndCommandeImages(task.task_images, cmdImages);
 
   return (
     <div className="mt-3 flex flex-col gap-3 rounded-xl border border-gray-200 bg-surface p-3 text-sm text-gray-800">
@@ -164,7 +166,7 @@ function DetailsDrawer({
                 onClick={() => onZoomImage(im.url)}
                 className="overflow-hidden rounded-lg border border-gray-200 bg-white"
               >
-                <img src={im.url} alt={im.titre || task.titre} className="h-20 w-20 object-cover" />
+                <img src={im.url} alt={im.titre || task.titre} loading="lazy" referrerPolicy="no-referrer" className="h-20 w-20 object-cover" />
               </button>
             ))}
           </div>
@@ -230,11 +232,13 @@ function DetailsDrawer({
 /** Carte "En cours" (zone fixe en haut) : infos opérationnelles complètes + temps écoulé + PLT + Terminer */
 function EnCoursTaskCard({
   rawTask,
+  cmdImages,
   notesCount,
   nowTick,
   onOpenCr,
 }: {
   rawTask: TacheJour;
+  cmdImages?: TaskImage[];
   notesCount: number;
   nowTick: number;
   onOpenCr: (task: TacheJour, targetStatut: StatutTacheJour) => void;
@@ -359,6 +363,7 @@ function EnCoursTaskCard({
         {showDetails && (
           <DetailsDrawer
             task={task}
+            cmdImages={cmdImages}
             onOpenCr={onOpenCr}
             onZoomImage={(url) => setZoomUrl(url)}
           />
@@ -376,12 +381,14 @@ function EnCoursTaskCard({
 function CompactMatelassageCard({
   rawTask,
   userId,
+  cmdImages,
   notesCount,
   showPlannedDate = false,
   onOpenCr,
 }: {
   rawTask: TacheJour;
   userId: string;
+  cmdImages?: TaskImage[];
   notesCount: number;
   showPlannedDate?: boolean;
   onOpenCr: (task: TacheJour, targetStatut: StatutTacheJour) => void;
@@ -529,6 +536,7 @@ function CompactMatelassageCard({
       {showDetails && (
         <DetailsDrawer
           task={task}
+          cmdImages={cmdImages}
           onOpenCr={onOpenCr}
           onZoomImage={(url) => setZoomUrl(url)}
         />
@@ -625,6 +633,11 @@ export function MatelassageMaJournee({
     [grouped],
   );
   const notesCountMap = useNotesCountMap(visibleTasks);
+  const visibleCmdIds = useMemo(
+    () => visibleTasks.map((t) => t.commande_id).filter(Boolean) as string[],
+    [visibleTasks],
+  );
+  const { data: imagesByCmd } = useCommandeImages(visibleCmdIds);
 
   const isViewingToday =
     (dp.mode === 'jour' && dp.date === today) ||
@@ -706,6 +719,7 @@ export function MatelassageMaJournee({
                     key={t.id}
                     rawTask={t}
                     userId={userId}
+                    cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
                     notesCount={notesCountMap.get(t.id) ?? 0}
                     onOpenCr={onOpenCr}
                   />
@@ -738,6 +752,7 @@ export function MatelassageMaJournee({
                   <EnCoursTaskCard
                     key={t.id}
                     rawTask={t}
+                    cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
                     notesCount={notesCountMap.get(t.id) ?? 0}
                     nowTick={nowTick}
                     onOpenCr={onOpenCr}
@@ -790,6 +805,7 @@ export function MatelassageMaJournee({
                       key={t.id}
                       rawTask={t}
                       userId={userId}
+                      cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
                       notesCount={notesCountMap.get(t.id) ?? 0}
                       showPlannedDate
                       onOpenCr={onOpenCr}

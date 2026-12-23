@@ -600,6 +600,7 @@ function FicheBroderieCard({
               modele={modele}
               tailles={d?.tailles}
               images={task.task_images}
+              commandeId={task.commande_id}
             />
             <LastUpdateBadge
               at={task.last_update_at}

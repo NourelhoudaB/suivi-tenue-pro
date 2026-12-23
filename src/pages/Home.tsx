@@ -432,6 +432,7 @@ export default function Home() {
 
           <Section title="2 · Stock & Réservations">
             <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Réserver et préparer les produits finis existants en stock" badge={stockKpis.data?.reservationsActives} />
+            <RowLink to="/etape/semi_fini" icon={<IconLayers />} title="Stock Semi-fini" sub="Consulter le stock coupé / prêt à couture et les sorties chaîne" />
           </Section>
 
           <Section title="3 · Quotidien & Alertes">

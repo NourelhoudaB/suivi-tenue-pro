@@ -175,6 +175,7 @@ export function ImageLightbox({ url, titre, produitUrl, onClose }: {
       </div>
       <img
         src={url} alt={titre || ''}
+        referrerPolicy="no-referrer"
         className="max-h-[82vh] max-w-full rounded object-contain"
         onClick={(e) => e.stopPropagation()}
       />
@@ -551,7 +552,7 @@ export default function ImagePicker({
                           className="flex flex-col overflow-hidden rounded border border-gray-200 bg-white text-left hover:border-brand"
                         >
                           {imgUrl ? (
-                            <img src={imgUrl} alt={label} className="h-24 w-full object-cover" loading="lazy" />
+                            <img src={imgUrl} alt={label} referrerPolicy="no-referrer" className="h-24 w-full object-cover" loading="lazy" />
                           ) : (
                             <div className="flex h-24 items-center justify-center bg-gray-100 text-xs text-gray-400">Sans image</div>
                           )}

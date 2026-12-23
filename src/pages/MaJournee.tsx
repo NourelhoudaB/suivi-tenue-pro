@@ -5,23 +5,25 @@ import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { insertRow, updateRow, usePatched } from '../lib/offline';
 import {
-  formatTailles, parsePltFiles, requiresCompteRendu, useTachesJourOuPeriode,
+  formatTailles, mergeTaskAndCommandeImages, parsePltFiles, requiresCompteRendu,
+  useCommandeImages, useTachesJourOuPeriode,
 } from '../lib/planJour';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import {
   DESTINATION_LABELS, RAISONS_BLOCAGE, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS,
 } from '../lib/constants';
 import { formatTaskDuration } from '../lib/format';
-import type { StatutTacheJour, TacheJour } from '../lib/types';
+import type { StatutTacheJour, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageLightbox, ImageThumbs, uploadToTaskImages } from '../components/ImagePicker';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { MatelassageMaJournee } from '../components/MatelassageMaJournee';
 import { useToast } from '../components/Toast';
 
-function TaskCard({ rawTask, userId, onOpenCr }: {
+function TaskCard({ rawTask, userId, cmdImages, onOpenCr }: {
   rawTask: TacheJour;
   userId: string;
+  cmdImages?: TaskImage[];
   onOpenCr: (task: TacheJour, targetStatut: StatutTacheJour) => void;
 }) {
   const qc = useQueryClient();
@@ -33,6 +35,7 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
 
   const d = task.tache_details;
   const ex = d?.extras ?? {};
+  const mergedImgs = mergeTaskAndCommandeImages(task.task_images, cmdImages);
   const isDone = task.statut === 'termine';
   const isBlocked = task.statut === 'bloque' || task.statut === 'non_fait';
 
@@ -60,7 +63,7 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
         d?.tailles?.length ||
         ex.consignes_transfert ||
         ex.etiquetage_destination ||
-        (task.task_images?.length ?? 0) > 1,
+        (mergedImgs.length ?? 0) > 1,
       )
     : Boolean(
         task.instructions ||
@@ -72,7 +75,7 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
         d?.tailles?.length ||
         ex.fichier_trace_url ||
         parsePltFiles(ex).length > 0 ||
-        (task.task_images?.length ?? 0) > 1,
+        (mergedImgs.length ?? 0) > 1,
       );
 
   async function setStatus(next: StatutTacheJour) {
@@ -106,9 +109,9 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
         legacyNote={task.instructions}
       />
       <div className="flex items-start gap-3">
-        {task.task_images?.[0] && (
-          <button type="button" onClick={() => setZoomUrl(task.task_images![0].url)} className="shrink-0">
-            <img src={task.task_images[0].url} alt={task.titre} className="h-14 w-14 rounded border object-cover" />
+        {mergedImgs[0] && (
+          <button type="button" onClick={() => setZoomUrl(mergedImgs[0].url)} className="shrink-0">
+            <img src={mergedImgs[0].url} alt={task.titre} loading="lazy" referrerPolicy="no-referrer" className="h-14 w-14 rounded border bg-white object-cover" />
           </button>
         )}
         <div className="min-w-0 flex-1">
@@ -210,8 +213,8 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
                   )}
                 </>
               )}
-              {(task.task_images?.length ?? 0) > 1 && (
-                <ImageThumbs images={task.task_images!.map((i) => ({ source: i.source, url: i.url, titre: i.titre, produit_url: i.produit_url }))} />
+              {mergedImgs.length > 1 && (
+                <ImageThumbs images={mergedImgs.map((i) => ({ source: i.source, url: i.url, titre: i.titre, produit_url: i.produit_url }))} />
               )}
             </div>
           )}
@@ -295,6 +298,12 @@ export default function MaJournee() {
       return hay.includes(q);
     });
   }, [allTasks, profile, uid, hasRole, hasAnyRole, searchCmd]);
+
+  const myCmdIds = useMemo(
+    () => myTasks.map((t) => t.commande_id).filter(Boolean) as string[],
+    [myTasks],
+  );
+  const { data: imagesByCmd } = useCommandeImages(myCmdIds);
 
   const doneCount = myTasks.filter((t) => t.statut === 'termine').length;
   const pct = myTasks.length ? Math.round((doneCount / myTasks.length) * 100) : 0;
@@ -428,7 +437,13 @@ export default function MaJournee() {
           ) : (
             <div className="flex flex-col gap-3">
               {myTasks.map((t) => (
-                <TaskCard key={t.id} rawTask={t} userId={uid} onOpenCr={openCr} />
+                <TaskCard
+                  key={t.id}
+                  rawTask={t}
+                  userId={uid}
+                  cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
+                  onOpenCr={openCr}
+                />
               ))}
             </div>
           )}

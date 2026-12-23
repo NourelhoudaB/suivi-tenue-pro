@@ -1465,7 +1465,7 @@ export default function Traceur() {
           const artKey = t.commande_id && t.modele ? `${t.commande_id}|${t.modele.trim().toLowerCase()}` : '';
           const matchedArtImgs = artKey ? articleImgsByKey[artKey] : undefined;
           const cmdAll = t.commande_id ? imagesByCmd?.[t.commande_id] : undefined;
-          return matchedArtImgs ?? (cmdAll && cmdAll.length === 1 ? cmdAll : undefined);
+          return matchedArtImgs ?? (cmdAll && cmdAll.length > 0 ? cmdAll : undefined);
         };
         const handleAddTraceForCmd = (prefill: { commandeId: string; commandeRef: string; clientNom: string; clientTel: string }) => {
           setNewCmdId(prefill.commandeId);

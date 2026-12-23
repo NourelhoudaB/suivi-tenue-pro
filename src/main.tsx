@@ -5,6 +5,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister';
 import { initPwaAutoUpdate } from './lib/pwa';
+import { initTheme } from './lib/theme';
 import App from './App';
 import { AuthProvider } from './lib/auth';
 import { ToastProvider } from './components/Toast';
@@ -19,6 +20,7 @@ const queryClient = new QueryClient({
 });
 const persister = createSyncStoragePersister({ storage: window.localStorage, key: 'stp_query_cache' });
 
+initTheme();
 initPwaAutoUpdate();
 
 // Si un nouveau déploiement remplace les chunks lazy-loadés, recharger automatiquement au lieu d'afficher un écran blanc
