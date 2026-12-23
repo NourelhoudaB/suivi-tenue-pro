@@ -14,6 +14,50 @@ export interface BonCommandePdfRow {
 export interface BonCommandePdfImage {
   url: string;
   titre?: string | null;
+  source?: string | null;
+}
+
+function normMatchText(s?: string | null): string {
+  return (s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const MATCH_STOP_WORDS = new Set(['avec', 'sans', 'pour', 'dans', 'standard', 'personnalise', 'article', 'modele', 'tenue']);
+
+/**
+ * Filtre les images catalogue qui ne correspondent à aucun article commandé
+ * (ex: ligne supprimée ou déjà expédiée), tout en conservant les photos uploadées.
+ */
+export function filterImagesForOrderedArticles<T extends { url: string; titre?: string | null; source?: string | null }>(
+  images: T[],
+  orderedArticles: string[],
+): T[] {
+  const normArticles = orderedArticles.map((a) => normMatchText(a)).filter(Boolean);
+  if (normArticles.length === 0) return images;
+
+  const articleTokenSets = normArticles.map(
+    (a) => new Set(a.split(' ').filter((w) => w.length >= 4 && !MATCH_STOP_WORDS.has(w))),
+  );
+
+  return images.filter((im) => {
+    if (im.source !== 'catalogue') return true;
+    const rawTitle = (im.titre ?? '').trim();
+    if (!rawTitle) return true;
+    const basePart = rawTitle.split(/\s*[—–·-]\s*/)[0] ?? rawTitle;
+    const normTitle = normMatchText(basePart);
+    if (!normTitle) return true;
+
+    const titleTokens = normTitle.split(' ').filter((w) => w.length >= 4 && !MATCH_STOP_WORDS.has(w));
+    return normArticles.some((art, idx) => {
+      if (art.includes(normTitle) || normTitle.includes(art)) return true;
+      const artTokens = articleTokenSets[idx];
+      return titleTokens.some((tok) => artTokens.has(tok));
+    });
+  });
 }
 
 export interface BonCommandePdfData {
@@ -146,9 +190,11 @@ async function loadPdfImage(item: BonCommandePdfImage): Promise<LoadedPdfImage |
 }
 
 async function buildBonCommandeDoc(data: BonCommandePdfData) {
+  const orderedArticleNames = data.rows.map((r) => r.article).filter(Boolean);
+  const matchingImgs = filterImagesForOrderedArticles(data.images ?? [], orderedArticleNames);
   const uniqueImgs: BonCommandePdfImage[] = [];
   const seenImgUrl = new Set<string>();
-  for (const im of data.images ?? []) {
+  for (const im of matchingImgs) {
     const u = (im?.url ?? '').trim();
     if (!u || seenImgUrl.has(u)) continue;
     seenImgUrl.add(u);

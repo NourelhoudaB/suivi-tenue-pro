@@ -1105,7 +1105,7 @@ export function CommandesStatusTable({
                                 quantite: l.quantite,
                                 type_ligne: l.type_ligne,
                               })),
-                              images: cmdImgs.map((im) => ({ url: im.url, titre: im.titre })),
+                              images: cmdImgs.map((im) => ({ url: im.url, titre: im.titre, source: im.source })),
                             }).then(() => toast(`Bon de commande BC-${cmd.reference}.pdf téléchargé ✔`, 'ok'))
                               .catch((e: Error) => toast(e?.message || 'Erreur lors de la génération du PDF', 'err'))
                           }

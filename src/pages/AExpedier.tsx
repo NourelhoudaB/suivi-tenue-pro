@@ -172,7 +172,7 @@ export default function AExpedier() {
           qte_livree: r.qte_livree,
           type_ligne: r.type_ligne,
         })),
-        images: (imagesByCmd[ls[0].commande_id] ?? []).map((im) => ({ url: im.url, titre: im.titre })),
+        images: (imagesByCmd[ls[0].commande_id] ?? []).map((im) => ({ url: im.url, titre: im.titre, source: im.source })),
       };
       if (kind === 'commande') {
         await printBonCommandePdf(payload);

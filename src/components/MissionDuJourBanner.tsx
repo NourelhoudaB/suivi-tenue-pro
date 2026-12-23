@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { shiftDate, todayDateStr, useCommandeImages } from '../lib/planJour';
 import {
+  filterImagesForOrderedArticles,
   generateBonCommandePdf,
   printBonCommandePdf,
   resolveTypeMarquageLabel,
@@ -69,7 +70,11 @@ export function resolveMissionArticleImages(
   const out: PickedImage[] = [];
   const seen = new Set<string>();
 
-  for (const im of cmdImages ?? []) {
+  const lignes = cmd?.commande_lignes ?? [];
+  const orderedArticles = lignes.map((l) => l.modeles?.nom ?? '').filter(Boolean);
+  const filteredCmdImages = filterImagesForOrderedArticles(cmdImages ?? [], orderedArticles);
+
+  for (const im of filteredCmdImages) {
     if (!im?.url || seen.has(im.url)) continue;
     seen.add(im.url);
     out.push({
@@ -80,7 +85,6 @@ export function resolveMissionArticleImages(
     });
   }
 
-  const lignes = cmd?.commande_lignes ?? [];
   if (lignes.length > 0 && catalogue && catalogue.length > 0) {
     const existingNormTitles = new Set(out.map((i) => normText(i.titre)).filter(Boolean));
     const seenArticleColor = new Set<string>();
@@ -157,7 +161,7 @@ export function buildMissionBonCommandeData(
       quantite: l.quantite,
       type_ligne: l.type_ligne ?? null,
     })),
-    images: images.map((im) => ({ url: im.url, titre: im.titre })),
+    images: images.map((im) => ({ url: im.url, titre: im.titre, source: im.source })),
   };
 }
 

@@ -5,6 +5,7 @@ import {
   resolveMissionArticleImages,
   type MissionCommandeDetail,
 } from './MissionDuJourBanner';
+import { filterImagesForOrderedArticles } from '../lib/bonCommandePdf';
 import type { CatalogueProduit, TaskImage } from '../lib/types';
 
 const sampleCmd: MissionCommandeDetail = {
@@ -109,8 +110,18 @@ describe('MissionDuJourBanner helpers', () => {
       { article: 'Blouse Médicale', taille: 'M', couleur: 'Blanc', quantite: 15, type_ligne: 'standard' },
     ]);
     expect(data.images).toEqual([
-      { url: 'https://tenuepro.tn/img/polo-bleu.jpg', titre: 'Polo Piqué · Bleu Marine' },
-      { url: 'https://tenuepro.tn/img/blouse-blanc.jpg', titre: 'Blouse Médicale · Blanc' },
+      { url: 'https://tenuepro.tn/img/polo-bleu.jpg', titre: 'Polo Piqué · Bleu Marine', source: 'catalogue' },
+      { url: 'https://tenuepro.tn/img/blouse-blanc.jpg', titre: 'Blouse Médicale · Blanc', source: 'catalogue' },
     ]);
+  });
+
+  it('excludes unrelated catalogue images from removed or other articles while keeping uploaded photos', () => {
+    const imgs = [
+      { url: 'https://cdn.shopify.com/gilet.webp', titre: 'Gilet industriel — Gris', source: 'catalogue' },
+      { url: 'https://storage.example/noir-devant.jpg', titre: 'Noir-devant', source: 'upload' },
+      { url: 'https://cdn.shopify.com/blouse.webp', titre: 'Blouse Médicale — Noir', source: 'catalogue' },
+    ];
+    const filtered = filterImagesForOrderedArticles(imgs, ['BLOUSE NOIR col chemise']);
+    expect(filtered.map((i) => i.titre)).toEqual(['Noir-devant', 'Blouse Médicale — Noir']);
   });
 });
