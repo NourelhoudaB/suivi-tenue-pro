@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
-import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
+import { updateRow } from '../lib/offline';
+import { Card, Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
 import { ToggleExpedie, type EtatExpedition } from '../components/ToggleExpedie';
 import { generateBonLivraisonPdf, printBonCommandePdf, resolveTypeMarquageLabel } from '../lib/bonCommandePdf';
-import { formatDate } from '../lib/format';
+import { formatDate, formatDateTime } from '../lib/format';
 import { useToast } from '../components/Toast';
 
 interface Row {
@@ -25,11 +26,28 @@ interface Row {
   commande_notes?: string | null;
 }
 
-/** Liste live des lignes non expédiées (Realtime sur commande_lignes). */
+interface DeliveredRow {
+  id: string;
+  commande_id: string;
+  taille: string;
+  couleur: string;
+  quantite: number;
+  expedie: boolean;
+  expedie_at: string | null;
+  etat_expedition?: EtatExpedition | null;
+  qte_livree?: number | null;
+  modeles?: { code: string; nom: string } | null;
+  commandes?: { reference: string; clients?: { nom: string } | null } | null;
+}
+
+/** Liste live des lignes non expédiées (Realtime sur commande_lignes) + annulation des livraisons récentes. */
 export default function AExpedier() {
+  const qc = useQueryClient();
   const toast = useToast();
+  const [tab, setTab] = useState<'a_expedier' | 'livrees'>('a_expedier');
   const [q, setQ] = useState('');
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
+  const [undoBusy, setUndoBusy] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['a_expedier', 'liste'],
@@ -42,6 +60,39 @@ export default function AExpedier() {
       return data as Row[];
     },
   });
+
+  const { data: delivered = [], isLoading: loadingDelivered } = useQuery({
+    queryKey: ['a_expedier', 'livrees_recentes'],
+    enabled: tab === 'livrees',
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('commande_lignes')
+        .select('id, commande_id, taille, couleur, quantite, expedie, expedie_at, etat_expedition, qte_livree, modeles(code, nom), commandes(reference, clients(nom))')
+        .eq('expedie', true)
+        .order('expedie_at', { ascending: false, nullsFirst: false })
+        .limit(80);
+      if (error) throw error;
+      return (data ?? []) as unknown as DeliveredRow[];
+    },
+  });
+
+  async function undoDelivered(row: DeliveredRow) {
+    setUndoBusy(row.id);
+    try {
+      await updateRow('commande_lignes', row.id, {
+        expedie: false,
+        expedie_at: null,
+        etat_expedition: 'non_pret',
+        qte_livree: 0,
+      });
+      qc.invalidateQueries({ predicate: (qr) => ['commandes', 'a_expedier'].includes(String(qr.queryKey[0])) });
+      toast('Livraison annulée — la pièce est revenue dans « À expédier » ✔', 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur', 'err');
+    } finally {
+      setUndoBusy(null);
+    }
+  }
 
   const list = (data ?? []).filter(
     (r) => !q || `${r.client} ${r.reference} ${r.modele_code} ${r.modele_nom}`.toLowerCase().includes(q.toLowerCase()),
@@ -93,6 +144,15 @@ export default function AExpedier() {
         À expédier / Livraison
       </PageTitle>
 
+      <Seg
+        value={tab}
+        onChange={setTab}
+        options={[
+          { v: 'a_expedier', label: `À expédier (${data?.length ?? 0})` },
+          { v: 'livrees', label: '✔ Livrées récemment (Annuler)' },
+        ]}
+      />
+
       <Input
         type="search"
         placeholder="Rechercher client, commande, modèle…"
@@ -101,7 +161,59 @@ export default function AExpedier() {
         aria-label="Rechercher"
       />
 
-      {isLoading ? (
+      {tab === 'livrees' ? (
+        loadingDelivered ? (
+          <Spinner />
+        ) : (() => {
+          const filteredDel = delivered.filter(
+            (r) =>
+              !q ||
+              `${r.commandes?.clients?.nom ?? ''} ${r.commandes?.reference ?? ''} ${r.modeles?.nom ?? ''} ${r.modeles?.code ?? ''} ${r.couleur} ${r.taille}`
+                .toLowerCase()
+                .includes(q.toLowerCase()),
+          );
+          if (!filteredDel.length) return <Empty text="Aucune ligne livrée récemment." />;
+          return (
+            <div className="flex flex-col gap-2">
+              {filteredDel.map((r) => (
+                <Card key={r.id} className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {r.commandes?.reference && (
+                        <span className="rounded bg-ink px-2 py-0.5 font-mono text-xs font-bold text-white">
+                          {r.commandes.reference}
+                        </span>
+                      )}
+                      {r.commandes?.clients?.nom && (
+                        <span className="font-serif text-sm font-bold text-ink">{r.commandes.clients.nom}</span>
+                      )}
+                    </div>
+                    <div className="mt-1 font-semibold text-ink">
+                      {r.modeles?.nom || r.modeles?.code || 'Article'} · {r.taille} · {r.couleur || '—'} ·{' '}
+                      <span className="text-brand">{r.quantite} pcs</span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-gray-500">
+                      ✔ Marquée livrée {r.expedie_at ? `le ${formatDateTime(r.expedie_at)}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={undoBusy === r.id}
+                    onClick={() => {
+                      if (confirm('Annuler le statut « Livrée » et remettre cette pièce dans À expédier ?')) {
+                        void undoDelivered(r);
+                      }
+                    }}
+                    className="min-h-[38px] shrink-0 rounded-lg border border-amber-400 bg-amber-50 px-3 text-xs font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-40"
+                  >
+                    {undoBusy === r.id ? '…' : '↩ Annuler livrée'}
+                  </button>
+                </Card>
+              ))}
+            </div>
+          );
+        })()
+      ) : isLoading ? (
         <Spinner />
       ) : groups.size === 0 ? (
         <Empty text="Tout est expédié" />
