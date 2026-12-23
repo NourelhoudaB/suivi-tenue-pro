@@ -6,8 +6,10 @@ import {
   computeBilanStats,
   computeCommandeProgress,
   computeNextChainedTask,
+  parsePltFiles,
   parseTaillesInput,
   requiresCompteRendu,
+  serializePltFiles,
   sortTachesJour,
 } from './planJour';
 import { calcDurationMinutes, formatTaskDuration } from './format';
@@ -130,6 +132,32 @@ describe('Compte rendu obligatoire & tri', () => {
     const auto = makeTask({ id: 'a1', origine: 'automatique', statut: 'a_faire', ordre_affichage: 5 });
     const sorted = sortTachesJour([manual, auto]);
     expect(sorted[0].id).toBe('a1');
+  });
+
+  it('organise les tâches par statut : À faire en haut, En cours au milieu, Terminé en bas', () => {
+    const tDone = makeTask({ id: 'done', statut: 'termine', ordre_affichage: 1 });
+    const tEnCours = makeTask({ id: 'encours', statut: 'en_cours', ordre_affichage: 2 });
+    const tAFaire = makeTask({ id: 'afaire', statut: 'a_faire', ordre_affichage: 3 });
+    const tBloque = makeTask({ id: 'bloque', statut: 'bloque', ordre_affichage: 0 });
+    const sorted = sortTachesJour([tDone, tEnCours, tAFaire, tBloque]);
+    expect(sorted.map((t) => t.id)).toEqual(['afaire', 'encours', 'bloque', 'done']);
+  });
+
+  it('gère plusieurs fichiers .plt / .hpgl avec rétrocompatibilité', () => {
+    const serialized = serializePltFiles([
+      { url: 'https://example.com/a.plt', nom: 'dos.plt' },
+      { url: 'https://example.com/b.hpgl', nom: 'devant.hpgl' },
+    ]);
+    expect(serialized.fichier_plt_url).toBe('https://example.com/a.plt');
+    expect(serialized.fichier_plt_nom).toBe('dos.plt');
+    const parsed = parsePltFiles(serialized);
+    expect(parsed).toEqual([
+      { url: 'https://example.com/a.plt', nom: 'dos.plt' },
+      { url: 'https://example.com/b.hpgl', nom: 'devant.hpgl' },
+    ]);
+    expect(parsePltFiles({ fichier_plt_url: 'https://example.com/old.plt', fichier_plt_nom: 'old.plt' })).toEqual([
+      { url: 'https://example.com/old.plt', nom: 'old.plt' },
+    ]);
   });
 });
 

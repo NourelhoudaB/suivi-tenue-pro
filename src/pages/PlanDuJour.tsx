@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useProfiles } from '../lib/queries';
 import {
-  formatTailles, mergeTaskAndCommandeImages, parseTaillesInput, shiftDate, todayDateStr,
+  formatTailles, mergeTaskAndCommandeImages, parsePltFiles, parseTaillesInput, shiftDate, todayDateStr,
   useCommandeImages, useTacheModeles, useTachesJourOuPeriode,
 } from '../lib/planJour';
+import { PlanCalendar } from '../components/PlanCalendar';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import {
   DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE, EMPLACEMENTS_PERSO, isRdOrExpress, OPERATEURS_ETIQUETAGE, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
@@ -19,6 +20,7 @@ import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../com
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { OrdoManquesPanel } from '../components/OrdoManquesPanel';
+import { MissionDuJourPanel } from '../components/MissionDuJourBanner';
 import { useToast } from '../components/Toast';
 
 interface ComboOption {
@@ -107,6 +109,7 @@ function ComboField({
 
 interface FormState {
   id?: string;
+  task_date: string;
   role_cible: ProductionRole;
   assigne_a: string;
   commande_id: string;
@@ -151,7 +154,8 @@ interface FormState {
   images: PickedImage[];
 }
 
-const emptyForm = (role: ProductionRole = 'modeliste'): FormState => ({
+const emptyForm = (role: ProductionRole = 'modeliste', taskDate?: string): FormState => ({
+  task_date: taskDate || todayDateStr(),
   role_cible: role === 'responsable_stock' ? 'modeliste' : role, assigne_a: '', commande_id: '', commande_ref: '', ordre_id: '', of_numero: '', modele: '',
   titre: '', instructions: '', priorite: 'normale', type_travail: 'fabrication', echeance: '',
   tissu_ref: '', tissu_couleur: '', tissu_dispo_m: '', laize_cm: '', nb_plis: '',
@@ -177,6 +181,7 @@ function taskToForm(t: TacheJour): FormState {
   const emp = parseEmplacements(ex.emplacements);
   return {
     id: t.id,
+    task_date: t.date || todayDateStr(),
     role_cible: (PRODUCTION_ROLES.includes(t.role_cible as ProductionRole) ? t.role_cible : 'modeliste') as ProductionRole,
     assigne_a: t.assigne_a ?? '',
     commande_id: t.commande_id ?? '',
@@ -232,6 +237,7 @@ export default function PlanDuJour() {
   const [personFilter, setPersonFilter] = useState<string>('all');
   const [searchCmd, setSearchCmd] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [showCalendar, setShowCalendar] = useState(false);
   const [showTech, setShowTech] = useState(false);
   const [showExtra, setShowExtra] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -588,8 +594,9 @@ export default function PlanDuJour() {
         throw new Error('Veuillez sélectionner un modéliste spécifique pour accorder cette tâche');
       }
 
+      const targetDate = f.task_date || date;
       const payload = {
-        date,
+        date: targetDate,
         role_cible: f.role_cible as AppRole,
         assigne_a: f.assigne_a || null,
         commande_id: f.commande_id || null,
@@ -721,7 +728,7 @@ export default function PlanDuJour() {
           p_destination: f.etiquetage_destination || '',
           p_operateur: f.etiquetage_operateur.trim() || '',
           p_note: `Remis à Étiquetage (${f.titre.trim()})`,
-          p_date: date,
+          p_date: targetDate,
         });
         if (dedErr) {
           if (!f.id && tacheId) {
@@ -751,16 +758,22 @@ export default function PlanDuJour() {
         if (imgErr) throw imgErr;
       }
     },
-    onSuccess: () => {
+    onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['commandes'] });
       qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
       qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
-      toast(form.id ? 'Tâche mise à jour (ouvrier notifié ✔)' : 'Tâche ajoutée', 'ok');
+      const planned = vars.task_date || date;
+      toast(
+        vars.id
+          ? `Tâche mise à jour (${formatDate(planned)}) ✔`
+          : `Tâche planifiée pour le ${formatDate(planned)} ✔`,
+        'ok',
+      );
       setShowForm(false);
       setShowTech(false);
       setShowExtra(false);
-      setForm(emptyForm(roleTab === 'all' ? 'modeliste' : roleTab));
+      setForm(emptyForm(roleTab === 'all' ? 'modeliste' : roleTab, date));
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -883,13 +896,16 @@ export default function PlanDuJour() {
     <div className="flex flex-col gap-4">
       <PageTitle
         right={
-          <Btn onClick={() => { setForm(emptyForm(roleTab === 'all' ? 'modeliste' : roleTab)); setShowForm((s) => !s); }}>
+          <Btn onClick={() => { setForm(emptyForm(roleTab === 'all' ? 'modeliste' : roleTab, date)); setShowForm((s) => !s); }}>
             {showForm ? 'Fermer' : '+ Tâche'}
           </Btn>
         }
       >
         Plan du jour
       </PageTitle>
+
+      {/* Mission du jour : commandes prioritaires à livrer en premier (visible par tous les comptes) */}
+      <MissionDuJourPanel initialDate={date} />
 
       {/* Manques stock signalés par Responsable Stock -> Arbitrage Ordo */}
       <OrdoManquesPanel />
@@ -914,15 +930,46 @@ export default function PlanDuJour() {
             <button type="button" onClick={() => setDate((d) => shiftDate(d, 1))} className="h-9 w-9 rounded border border-gray-200 font-bold" aria-label="Jour suivant">▶</button>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowCalendar((v) => !v)}
+            className={`min-h-[44px] rounded border px-3 text-xs font-semibold transition-colors ${
+              showCalendar ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink hover:border-brand'
+            }`}
+          >
+            📅 {showCalendar ? 'Masquer calendrier' : 'Calendrier'}
+          </button>
           <button type="button" disabled={duplicateYesterday.isPending} onClick={() => duplicateYesterday.mutate()} className="min-h-[44px] rounded border border-gray-200 px-3 text-xs font-semibold text-ink hover:border-brand">
             ↻ Copier hier
           </button>
+          <Link to="/echanges-commandes" className="flex min-h-[44px] items-center rounded border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-900 hover:border-blue-500">
+            💬 Commercial / Graphiste
+          </Link>
           <Link to="/workflow" className="flex min-h-[44px] items-center rounded border border-gray-200 px-3 text-xs font-semibold text-gray-600 hover:border-brand">
             ⚙ Règles
           </Link>
         </div>
       </div>
+
+      {showCalendar && (
+        <PlanCalendar
+          selectedDate={date}
+          onSelectDate={(d) => {
+            dp.setMode('jour');
+            setDate(d);
+          }}
+          onQuickAddForDate={(d) => {
+            dp.setMode('jour');
+            setDate(d);
+            setForm(emptyForm(roleTab === 'all' ? 'modeliste' : roleTab, d));
+            setShowForm(true);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          roleFilter={roleTab}
+          personFilter={personFilter}
+        />
+      )}
 
       {/* Formulaire Nouvelle tâche — organisé en sections claires */}
       {showForm && (
@@ -997,6 +1044,44 @@ export default function PlanDuJour() {
                       {ROLE_LABELS[r]}
                     </button>
                   ))}
+                </div>
+
+                {/* Date planifiée (Aujourd'hui, Demain ou date spécifique) */}
+                <div className="flex flex-col gap-1.5 rounded-lg border border-blue-200 bg-blue-50/40 p-2.5">
+                  <label className="text-[11px] font-bold text-blue-950">
+                    📅 Date planifiée (aujourd&apos;hui, demain ou autre jour)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, task_date: todayDateStr() }))}
+                      className={`min-h-[36px] rounded border px-3 text-xs font-semibold ${
+                        form.task_date === todayDateStr()
+                          ? 'border-brand bg-brand text-white'
+                          : 'border-gray-300 bg-white text-ink hover:border-brand'
+                      }`}
+                    >
+                      Aujourd&apos;hui
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, task_date: shiftDate(todayDateStr(), 1) }))}
+                      className={`min-h-[36px] rounded border px-3 text-xs font-semibold ${
+                        form.task_date === shiftDate(todayDateStr(), 1)
+                          ? 'border-blue-700 bg-blue-700 text-white'
+                          : 'border-gray-300 bg-white text-ink hover:border-blue-600'
+                      }`}
+                    >
+                      Demain ({formatDate(shiftDate(todayDateStr(), 1))})
+                    </button>
+                    <Input
+                      type="date"
+                      value={form.task_date}
+                      onChange={(e) => setForm((f) => ({ ...f, task_date: e.target.value }))}
+                      className="!min-h-[36px] bg-white text-xs font-semibold"
+                      aria-label="Date planifiée de la tâche"
+                    />
+                  </div>
                 </div>
 
                 {/* Sélection du travailleur */}
@@ -1845,13 +1930,13 @@ export default function PlanDuJour() {
                         </label>
                       </div>
                     )}
-                    {(ex.fichier_plt_url || ex.fichier_trace_url) && (
+                    {(parsePltFiles(ex).length > 0 || ex.fichier_trace_url) && (
                       <div className="flex flex-wrap gap-3">
-                        {ex.fichier_plt_url && (
-                          <a href={ex.fichier_plt_url} target="_blank" rel="noreferrer" download={ex.fichier_plt_nom || undefined} className="font-semibold text-blue-700 underline">
-                            📎 {ex.fichier_plt_nom || 'Fichier .plt (Modéliste)'}
+                        {parsePltFiles(ex).map((pf) => (
+                          <a key={pf.url} href={pf.url} target="_blank" rel="noreferrer" download={pf.nom || undefined} className="font-semibold text-blue-700 underline">
+                            📎 {pf.nom || 'Fichier .plt (Modéliste)'}
                           </a>
-                        )}
+                        ))}
                         {ex.fichier_trace_url && (
                           <a href={ex.fichier_trace_url} target="_blank" rel="noreferrer" download={ex.fichier_trace_nom || undefined} className="font-semibold text-brand underline">
                             📎 {ex.fichier_trace_nom || 'Fichier tracé (Traceur)'}

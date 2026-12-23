@@ -56,4 +56,5 @@ export const ROUTE_ROLES: Record<string, AppRole[]> = {
   broderie: ['responsable', 'ordo', 'responsable_broderie'],
   rdExpress: ['responsable', 'ordo', 'responsable_rd_express'],
   chefChaine: ['chef_chaine_1', 'chef_chaine_2', 'ordo', 'responsable', 'admin'],
+  echangesCommandes: ['ordo', 'responsable', 'commercial', 'graphiste', 'admin'],
 };

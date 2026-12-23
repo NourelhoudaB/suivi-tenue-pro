@@ -33,20 +33,21 @@ export async function compressImage(file: File, maxDim = 2000): Promise<Blob> {
   });
 }
 
-/** Upload un fichier (image compressée, PDF ou fichier .plt) dans le bucket task-images. */
+/** Upload un fichier (image compressée, PDF ou fichier .plt / .hpgl) dans le bucket task-images. */
 export async function uploadToTaskImages(file: File, folder = 'tasks'): Promise<string> {
   const lowerName = file.name.toLowerCase();
   const isImage = file.type.startsWith('image/');
   const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
   const isPlt = lowerName.endsWith('.plt');
+  const isHpgl = lowerName.endsWith('.hpgl');
   const payload = isImage ? await compressImage(file, 2000) : file;
   const rawExt = lowerName.includes('.') ? lowerName.split('.').pop()?.replace(/[^a-z0-9]/g, '') : '';
-  const ext = isImage ? 'jpg' : isPdf ? 'pdf' : isPlt ? 'plt' : (rawExt || 'bin');
+  const ext = isImage ? 'jpg' : isPdf ? 'pdf' : isPlt ? 'plt' : isHpgl ? 'hpgl' : (rawExt || 'bin');
   const contentType = isImage
     ? 'image/jpeg'
     : isPdf
       ? 'application/pdf'
-      : isPlt
+      : isPlt || isHpgl
         ? 'application/octet-stream'
         : (file.type || 'application/octet-stream');
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;

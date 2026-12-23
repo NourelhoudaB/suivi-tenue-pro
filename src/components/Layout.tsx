@@ -11,6 +11,7 @@ import {
   IconLayers, IconLogOut, IconQr, IconReport, IconStock, IconTruck,
 } from './Icons';
 import InternalMessengerBubble from './InternalMessengerBubble';
+import { MissionDuJourStrip } from './MissionDuJourBanner';
 
 const ICONS: Record<NavIcon, typeof IconHome> = {
   home: IconHome, box: IconBox, layers: IconLayers, chart: IconChart, bell: IconBell,
@@ -90,6 +91,7 @@ export default function Layout() {
         {online && pending > 0 && (
           <div className="bg-orange-500 px-4 py-1 text-center text-xs font-medium text-white">{pending} modification(s) {T.pending}</div>
         )}
+        {profile && <MissionDuJourStrip />}
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 pb-28 pt-5 sm:px-6 sm:pt-6"><Outlet /></main>

@@ -486,8 +486,20 @@ export interface StockReceptionHistorique {
   auteur?: { full_name: string } | null;
 }
 
+export type DemandeManqueStatut =
+  | 'en_attente'
+  | 'fournisseur'
+  | 'reassort_traceur'
+  | 'envoye_modeliste'
+  | 'autre'
+  | 'resolu_production'
+  | 'resolu_fournisseur'
+  | 'resolu_stock'
+  | 'resolu_autre';
+
 export interface DemandeManqueOrdo {
   id: string;
+  groupe_id?: string | null;
   commande_id: string | null;
   commande_ligne_id: string | null;
   commande_ref: string;
@@ -498,7 +510,7 @@ export interface DemandeManqueOrdo {
   qte_commandee: number;
   qte_reservee: number;
   qte_manquante: number;
-  statut: 'en_attente' | 'fournisseur' | 'reassort_traceur' | 'envoye_modeliste' | 'autre';
+  statut: DemandeManqueStatut;
   qte_decision: number | null;
   decision_note: string;
   assigned_modeliste_id: string | null;
@@ -557,4 +569,36 @@ export interface ChaineReception {
   received_at: string;
   note: string;
   auteur?: { full_name: string } | null;
+}
+
+export interface CommandeEchange {
+  id: string;
+  commande_id: string;
+  commande_ref: string;
+  client_nom: string;
+  destinataire_id: string | null;
+  destinataire_nom: string;
+  destinataire_role: string;
+  message: string;
+  is_note: boolean;
+  lu: boolean;
+  created_by: string | null;
+  auteur_nom: string;
+  auteur_role: string;
+  created_at: string;
+}
+
+export interface MissionJour {
+  id: string;
+  date: string;
+  commande_id: string | null;
+  commande_ref: string;
+  client_nom: string;
+  priorite_rang: number;
+  objectif: string;
+  statut: 'en_cours' | 'livree';
+  created_by: string | null;
+  created_by_nom: string;
+  created_at: string;
+  updated_at: string;
 }

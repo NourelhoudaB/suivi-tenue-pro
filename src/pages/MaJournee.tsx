@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { insertRow, updateRow, usePatched } from '../lib/offline';
 import {
-  formatTailles, requiresCompteRendu, useTachesJourOuPeriode,
+  formatTailles, parsePltFiles, requiresCompteRendu, useTachesJourOuPeriode,
 } from '../lib/planJour';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import {
@@ -71,7 +71,7 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
         d?.tissu_dispo_m != null ||
         d?.tailles?.length ||
         ex.fichier_trace_url ||
-        ex.fichier_plt_url ||
+        parsePltFiles(ex).length > 0 ||
         (task.task_images?.length ?? 0) > 1,
       );
 
@@ -198,11 +198,11 @@ function TaskCard({ rawTask, userId, onOpenCr }: {
                       {!!d.tailles?.length && <span>Tailles : <strong>{formatTailles(d.tailles)}</strong></span>}
                     </div>
                   )}
-                  {ex.fichier_plt_url && (
-                    <a href={ex.fichier_plt_url} target="_blank" rel="noreferrer" download={ex.fichier_plt_nom || undefined} className="font-semibold text-blue-700 underline">
-                      📎 {ex.fichier_plt_nom || 'Télécharger le fichier .plt (Modéliste)'}
+                  {parsePltFiles(ex).map((pf) => (
+                    <a key={pf.url} href={pf.url} target="_blank" rel="noreferrer" download={pf.nom || undefined} className="font-semibold text-blue-700 underline">
+                      📎 {pf.nom || 'Télécharger le fichier .plt (Modéliste)'}
                     </a>
-                  )}
+                  ))}
                   {ex.fichier_trace_url && (
                     <a href={ex.fichier_trace_url} target="_blank" rel="noreferrer" download={ex.fichier_trace_nom || undefined} className="font-semibold text-brand underline">
                       📎 {ex.fichier_trace_nom || 'Ouvrir le fichier de tracé'}

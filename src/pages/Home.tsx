@@ -11,6 +11,7 @@ import {
   IconBell, IconCalc, IconCalendar, IconChart, IconCheck, IconChevron,
   IconLayers, IconReport, IconSettings, IconStock, IconTruck, IconUpload, IconUsers,
 } from '../components/Icons';
+import { MissionDuJourPanel } from '../components/MissionDuJourBanner';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -88,11 +89,26 @@ function useStockDashboardKpis(enabled: boolean) {
 }
 
 export default function Home() {
-  const { profile } = useAuth();
+  const { session, profile } = useAuth();
   const toShip = useToShipCount();
   const { data: notifs } = useNotifications();
   const [showMore, setShowMore] = useState(false);
   const stockKpis = useStockDashboardKpis(profile?.role === 'responsable_stock');
+  const canSeeEchanges = !!profile && ['ordo', 'responsable', 'commercial', 'graphiste', 'admin'].includes(profile.role);
+  const { data: unreadEchanges = 0 } = useQuery({
+    queryKey: ['commande_echanges', 'unread_count', session?.user.id],
+    enabled: canSeeEchanges && Boolean(session?.user.id),
+    queryFn: async () => {
+      const uid = session!.user.id;
+      const { data, error } = await supabase
+        .from('commande_echanges')
+        .select('id, created_by, destinataire_id')
+        .eq('lu', false)
+        .limit(100);
+      if (error) return 0;
+      return (data ?? []).filter((r) => r.created_by !== uid && (r.destinataire_id === uid || ['ordo', 'responsable'].includes(profile!.role))).length;
+    },
+  });
   if (!profile) return null;
   const r = profile.role;
   const worker = (STAGES as string[]).includes(r);
@@ -104,6 +120,9 @@ export default function Home() {
         <h1 className="font-serif text-2xl font-bold text-ink">{ROLE_LABELS[r]}</h1>
         <p className="text-xs text-gray-500">Suivi de commande et de production · Tenue Pro</p>
       </div>
+
+      {/* Mission du jour : commandes prioritaires à livrer en premier (visible par TOUS les comptes) */}
+      <MissionDuJourPanel />
 
       {r === 'rd' && (
         <>
@@ -134,6 +153,7 @@ export default function Home() {
             <IconChevron width={22} height={22} />
           </Link>
           <Section title="Commandes & Messagerie">
+            <RowLink to="/echanges-commandes" icon={<IconBell />} title="Échanges Ordo / Manager (par commande)" sub="Messages et notes directs sur vos commandes" badge={unreadEchanges} />
             <RowLink to="/nouvelle-commande" icon={<IconUpload />} title="Nouvelle commande" sub="Créer et enregistrer une nouvelle commande" />
             <RowLink to="/suivi-commandes" icon={<IconChart />} title="Liste des commandes" sub="Consulter toutes les commandes et leur suivi" />
             <RowLink to="/alertes" icon={<IconBell />} title="Messagerie interne & Alertes" sub="Envoyer et recevoir des messages avec toute l'équipe" badge={unreadNotifs} />
@@ -271,6 +291,13 @@ export default function Home() {
 
           <Section title="Suivi & retours">
             <RowLink
+              to="/echanges-commandes"
+              icon={<IconUsers />}
+              title="Échanges Commercial & Graphiste"
+              sub="Communiquer et envoyer des notes ciblées sur une commande précise"
+              badge={unreadEchanges}
+            />
+            <RowLink
               to="/suivi-commandes"
               icon={<IconChart />}
               title="Suivi des commandes"
@@ -353,6 +380,7 @@ export default function Home() {
           </Link>
 
           <Section title="Suivi commandes">
+            <RowLink to="/echanges-commandes" icon={<IconBell />} title="Échanges Ordo / Manager (par commande)" sub="Messages et notes directs sur vos commandes" badge={unreadEchanges} />
             <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Consulter, modifier ou supprimer les commandes non livrées" />
             <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes restantes en temps réel" badge={toShip.data} />
             <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Importer le sheet commercial" />

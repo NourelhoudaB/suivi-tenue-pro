@@ -28,9 +28,21 @@ export function shiftDate(iso: string, deltaDays: number): string {
 /** Ordre de priorité pour le tri des tâches. */
 export const PRIO_ORDER: Record<Priorite, number> = { haute: 1, normale: 2, basse: 3 };
 
-/** Trie les tâches : auto-créées en haut, puis priorité, puis ordre_affichage. */
+/** Ordre de statut : À faire en haut, En cours au milieu, Bloqué/Non fait ensuite, Terminé en bas. */
+export const STATUT_JOUR_SORT_ORDER: Record<StatutTacheJour, number> = {
+  a_faire: 0,
+  en_cours: 1,
+  bloque: 2,
+  non_fait: 2,
+  termine: 3,
+};
+
+/** Trie les tâches : À faire en haut (auto en premier), En cours au milieu, Terminé en bas. */
 export function sortTachesJour(list: TacheJour[]): TacheJour[] {
   return [...list].sort((a, b) => {
+    const aStat = STATUT_JOUR_SORT_ORDER[a.statut] ?? 2;
+    const bStat = STATUT_JOUR_SORT_ORDER[b.statut] ?? 2;
+    if (aStat !== bStat) return aStat - bStat;
     const aAuto = a.origine === 'automatique' && a.statut === 'a_faire' ? 0 : 1;
     const bAuto = b.origine === 'automatique' && b.statut === 'a_faire' ? 0 : 1;
     if (aAuto !== bAuto) return aAuto - bAuto;
@@ -38,6 +50,63 @@ export function sortTachesJour(list: TacheJour[]): TacheJour[] {
     if (PRIO_ORDER[a.priorite] !== PRIO_ORDER[b.priorite]) return PRIO_ORDER[a.priorite] - PRIO_ORDER[b.priorite];
     return a.created_at.localeCompare(b.created_at);
   });
+}
+
+export interface PltFileItem {
+  url: string;
+  nom: string;
+}
+
+/** Lit la liste de fichiers .plt / .hpgl depuis tache_details.extras (rétrocompatible avec fichier_plt_url unique). */
+export function parsePltFiles(extras?: Record<string, string> | null): PltFileItem[] {
+  if (!extras) return [];
+  const out: PltFileItem[] = [];
+  const seen = new Set<string>();
+  const add = (url?: string, nom?: string) => {
+    const cleanUrl = (url ?? '').trim();
+    if (!cleanUrl || seen.has(cleanUrl)) return;
+    seen.add(cleanUrl);
+    out.push({ url: cleanUrl, nom: (nom ?? '').trim() || 'fichier.plt' });
+  };
+  if (extras.fichiers_plt) {
+    try {
+      const parsed = JSON.parse(extras.fichiers_plt);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item === 'object' && typeof item.url === 'string') {
+            add(item.url, typeof item.nom === 'string' ? item.nom : undefined);
+          }
+        }
+      }
+    } catch {
+      // ignore invalid JSON and fallback below
+    }
+  }
+  if (extras.fichier_plt_url) {
+    add(extras.fichier_plt_url, extras.fichier_plt_nom);
+  }
+  return out;
+}
+
+/** Sérialise la liste de fichiers .plt / .hpgl pour tache_details.extras (maintient aussi fichier_plt_url/nom). */
+export function serializePltFiles(files: PltFileItem[]): {
+  fichiers_plt: string;
+  fichier_plt_url: string;
+  fichier_plt_nom: string;
+} {
+  const clean: PltFileItem[] = [];
+  const seen = new Set<string>();
+  for (const f of files) {
+    const url = (f.url ?? '').trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    clean.push({ url, nom: (f.nom ?? '').trim() || 'fichier.plt' });
+  }
+  return {
+    fichiers_plt: clean.length > 0 ? JSON.stringify(clean) : '',
+    fichier_plt_url: clean[0]?.url ?? '',
+    fichier_plt_nom: clean[0]?.nom ?? '',
+  };
 }
 
 /**

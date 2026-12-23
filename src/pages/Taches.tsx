@@ -6,10 +6,20 @@ import { STAGES, STAGE_LABELS, STATUT_CLASSES, STATUT_ICONS, STATUT_LABELS } fro
 import type { Statut } from '../lib/types';
 import { formatDate, formatDateTime, isLate } from '../lib/format';
 
+const LEGACY_STATUT_ORDER: Record<Statut, number> = {
+  a_faire: 0,
+  en_cours: 1,
+  bloque: 2,
+  termine: 3,
+};
+
 export default function Taches() {
   const { profile } = useAuth();
   const { data, isLoading } = useMyTaches();
   const manager = !!profile && ['admin', 'responsable'].includes(profile.role);
+  const sorted = data
+    ? [...data].sort((a, b) => (LEGACY_STATUT_ORDER[a.status] ?? 2) - (LEGACY_STATUT_ORDER[b.status] ?? 2))
+    : [];
   return (
     <div className="flex flex-col gap-4">
       <PageTitle right={<span className="rounded-full bg-ink px-3 py-1 text-sm font-bold text-white">{data?.length ?? 0}</span>}>Mes tâches</PageTitle>
@@ -27,9 +37,9 @@ export default function Taches() {
           return n > 0 && <span key={s} className="rounded bg-surface px-2 py-1"><b>{STAGE_LABELS[s]}</b> : {n}</span>;
         })}
       </div>
-      {isLoading ? <Spinner /> : !data?.length ? <Empty text="Aucune tâche assignée" /> : (
+      {isLoading ? <Spinner /> : !sorted.length ? <Empty text="Aucune tâche assignée" /> : (
         <ul className="flex flex-col gap-2">
-          {data.map((t) => {
+          {sorted.map((t) => {
             const o = t.ordres_production;
             const target = manager || profile?.role === t.stage ? `/etape/${t.stage}` : '#';
             return (

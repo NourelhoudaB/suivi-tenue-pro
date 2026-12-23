@@ -4,7 +4,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { formatTailles, parseTaillesInput, todayDateStr, useCommandeImages, useTachesHistorique, useTachesRoleJourOuPeriode } from '../lib/planJour';
+import {
+  formatTailles, parsePltFiles, parseTaillesInput, todayDateStr,
+  useCommandeImages, useTachesHistorique, useTachesRoleJourOuPeriode,
+} from '../lib/planJour';
 import { getTaskPlannedDate, groupMatelassageTasks } from '../lib/matelassageJournee';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { formatDate, formatDateTime, formatTaskDuration, num } from '../lib/format';
@@ -17,6 +20,18 @@ import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../com
 import ImagePicker, { uploadToTaskImages, type PickedImage } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
 
+interface RelatedCmdTraceRow {
+  id: string;
+  commande_id: string | null;
+  role_cible: string;
+  statut: string;
+  date: string;
+  titre: string;
+  modele: string;
+  tache_details?: { extras?: Record<string, string> | null } | null;
+  assigne?: { full_name: string } | null;
+}
+
 function FicheTraceurCard({
   task,
   userId,
@@ -24,6 +39,7 @@ function FicheTraceurCard({
   refTraces,
   fallbackImages,
   matelassagePlis,
+  relatedCmdTraces,
   onAddTraceForCmd,
 }: {
   task: TacheJour;
@@ -32,6 +48,7 @@ function FicheTraceurCard({
   refTraces: TacheJour[];
   fallbackImages?: TaskImage[];
   matelassagePlis?: number | null;
+  relatedCmdTraces?: RelatedCmdTraceRow[];
   onAddTraceForCmd: (prefill: { commandeId: string; commandeRef: string; clientNom: string; clientTel: string }) => void;
 }) {
   const qc = useQueryClient();
@@ -364,8 +381,8 @@ function FicheTraceurCard({
         legacyNote={task.instructions}
       />
 
-      {/* Fichier .plt, logiciel & travail transmis directement par le Modéliste */}
-      {(ex.fichier_plt_url || ex.travail_modeliste || ex.modeliste_nom || ex.logiciel_trace) && (
+      {/* Fichiers .plt / .hpgl, logiciel & travail transmis directement par le Modéliste */}
+      {(parsePltFiles(ex).length > 0 || ex.travail_modeliste || ex.modeliste_nom || ex.logiciel_trace) && (
         <div className="flex flex-col gap-1.5 rounded border border-blue-200 bg-blue-50/70 p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-bold text-blue-900">
@@ -378,19 +395,103 @@ function FicheTraceurCard({
             )}
           </div>
           {ex.travail_modeliste && <p className="text-ink">{ex.travail_modeliste}</p>}
-          {ex.fichier_plt_url && (
-            <a
-              href={ex.fichier_plt_url}
-              target="_blank"
-              rel="noreferrer"
-              download={ex.fichier_plt_nom || undefined}
-              className="w-fit rounded border border-blue-300 bg-white px-2.5 py-1 font-semibold text-blue-800 hover:border-brand hover:text-brand"
-            >
-              ⬇ Télécharger {ex.fichier_plt_nom || 'fichier .plt'}
-            </a>
+          {parsePltFiles(ex).length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {parsePltFiles(ex).map((pf) => (
+                <a
+                  key={pf.url}
+                  href={pf.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  download={pf.nom || undefined}
+                  className="w-fit rounded border border-blue-300 bg-white px-2.5 py-1 font-semibold text-blue-800 hover:border-brand hover:text-brand"
+                >
+                  ⬇ Télécharger {pf.nom || 'fichier .plt'}
+                </a>
+              ))}
+            </div>
           )}
         </div>
       )}
+
+      {/* Tous les autres tracés & fichiers Modélistes liés à la même commande (même si différents modélistes) */}
+      {(() => {
+        const others = (relatedCmdTraces ?? []).filter((rt) => rt.id !== task.id);
+        if (others.length === 0) return null;
+        return (
+          <div className="flex flex-col gap-2 rounded border border-indigo-200 bg-indigo-50/60 p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <span className="font-bold text-indigo-950">
+                🔗 Autres tracés &amp; fichiers de la commande {commandeRef} ({others.length})
+              </span>
+              <span className="text-[10px] font-semibold text-indigo-700">
+                Tous modélistes confondus
+              </span>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {others.map((rt) => {
+                const rex = rt.tache_details?.extras ?? {};
+                const rFiles = parsePltFiles(rex);
+                const modNom = rex.modeliste_nom || (rt.role_cible === 'modeliste' ? rt.assigne?.full_name : '') || '';
+                const stCls = STATUT_JOUR_CLASSES[rt.statut as keyof typeof STATUT_JOUR_CLASSES] ?? 'bg-gray-100 text-gray-700 border-gray-300';
+                const stLbl = STATUT_JOUR_LABELS[rt.statut as keyof typeof STATUT_JOUR_LABELS] ?? rt.statut;
+                return (
+                  <div key={rt.id} className="flex flex-col gap-1 rounded border border-indigo-100 bg-white px-2.5 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-900">
+                          {rt.role_cible === 'modeliste' ? '✂ Modéliste' : '📐 Traceur'}
+                        </span>
+                        <span className="font-bold text-ink">{rt.modele || rt.titre}</span>
+                        {modNom && (
+                          <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800">
+                            👤 {modNom}
+                          </span>
+                        )}
+                        {rex.logiciel_trace && (
+                          <span className="rounded bg-blue-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            {rex.logiciel_trace}
+                          </span>
+                        )}
+                      </div>
+                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${stCls}`}>
+                        {stLbl}
+                      </span>
+                    </div>
+                    {(rFiles.length > 0 || rex.fichier_trace_url) && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {rFiles.map((pf) => (
+                          <a
+                            key={pf.url}
+                            href={pf.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            download={pf.nom || undefined}
+                            className="rounded border border-blue-200 bg-blue-50/70 px-2 py-0.5 text-[11px] font-semibold text-blue-900 hover:border-brand hover:text-brand"
+                          >
+                            ⬇ {pf.nom}
+                          </a>
+                        ))}
+                        {rex.fichier_trace_url && (
+                          <a
+                            href={rex.fichier_trace_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            download={rex.fichier_trace_nom || undefined}
+                            className="rounded border border-red-200 bg-red-50/70 px-2 py-0.5 text-[11px] font-semibold text-brand hover:underline"
+                          >
+                            📐 {rex.fichier_trace_nom || 'Fichier tracé'}
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Bloc Commande | Quantité | Photo propre à CET article (ou fallback si aucune image propre) */}
       <FicheCommandeCard
@@ -688,8 +789,8 @@ function FicheTraceurCard({
         )}
         {!traceurReadOnly && (
           <label className="cursor-pointer rounded border border-dashed border-gray-400 px-3 py-2 text-xs font-semibold text-ink hover:border-brand">
-            {uploading ? 'Envoi…' : fichierUrl ? 'Remplacer fichier tracé' : '📎 Joindre fichier de tracé (.plt / PDF / Image)'}
-            <input type="file" accept=".plt,.PLT,application/pdf,image/*" className="hidden" disabled={uploading} onChange={handleTraceUpload} />
+            {uploading ? 'Envoi…' : fichierUrl ? 'Remplacer fichier tracé' : '📎 Joindre fichier de tracé (.plt / .hpgl / PDF / Image)'}
+            <input type="file" accept=".plt,.PLT,.hpgl,.HPGL,application/pdf,image/*" className="hidden" disabled={uploading} onChange={handleTraceUpload} />
           </label>
         )}
       </div>
@@ -739,6 +840,7 @@ function CompactTraceurRow({
   refTraces,
   fallbackImages,
   matelassagePlis,
+  relatedCmdTraces,
   showPlannedDate = false,
   onAddTraceForCmd,
 }: {
@@ -748,6 +850,7 @@ function CompactTraceurRow({
   refTraces: TacheJour[];
   fallbackImages?: TaskImage[];
   matelassagePlis?: number | null;
+  relatedCmdTraces?: RelatedCmdTraceRow[];
   showPlannedDate?: boolean;
   onAddTraceForCmd: (prefill: { commandeId: string; commandeRef: string; clientNom: string; clientTel: string }) => void;
 }) {
@@ -803,6 +906,7 @@ function CompactTraceurRow({
           refTraces={refTraces}
           fallbackImages={fallbackImages}
           matelassagePlis={matelassagePlis}
+          relatedCmdTraces={relatedCmdTraces}
           onAddTraceForCmd={onAddTraceForCmd}
         />
       </div>
@@ -835,6 +939,16 @@ function CompactTraceurRow({
           {ex.date_max && (
             <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
               📅 {ex.date_max}
+            </span>
+          )}
+          {ex.modeliste_nom && (
+            <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-800">
+              👤 {ex.modeliste_nom}
+            </span>
+          )}
+          {(relatedCmdTraces?.length ?? 0) > 1 && (
+            <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-bold text-indigo-900">
+              🔗 {relatedCmdTraces!.length} tracés / modélistes sur cette cmd
             </span>
           )}
         </div>
@@ -1102,6 +1216,29 @@ export default function Traceur() {
     },
   });
 
+  // Récupérer TOUS les tracés & tâches Modéliste liés aux mêmes commandes (même si provenant de différents modélistes ou d'autres dates)
+  const { data: relatedByCmdId = {} } = useQuery({
+    queryKey: ['traceur_related_by_cmd', traceCmdIds.join(',')],
+    enabled: traceCmdIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('taches_jour')
+        .select('id, commande_id, role_cible, statut, date, titre, modele, tache_details(extras), assigne:profiles!taches_jour_assigne_a_fkey(full_name)')
+        .in('commande_id', traceCmdIds)
+        .in('role_cible', ['traceur', 'modeliste'])
+        .order('created_at', { ascending: true });
+      if (error) return {} as Record<string, RelatedCmdTraceRow[]>;
+      const map: Record<string, RelatedCmdTraceRow[]> = {};
+      for (const row of (data ?? []) as unknown as RelatedCmdTraceRow[]) {
+        if (!row.commande_id) continue;
+        const arr = map[row.commande_id] ?? [];
+        arr.push(row);
+        map[row.commande_id] = arr;
+      }
+      return map;
+    },
+  });
+
   // Associer les images par (commande_id + modele) depuis TOUTES les tâches de ces commandes (objet plain JSON-safe pour le cache React Query)
   const { data: articleImgsByKey = {} } = useQuery({
     queryKey: ['traceur_article_images', traceCmdIds.join(',')],
@@ -1345,42 +1482,7 @@ export default function Traceur() {
 
         return (
           <div className="flex flex-col gap-5 pb-8">
-            {/* 1. EN COURS : Fiche complète prête à remplir */}
-            <section
-              aria-label="Tracé en cours"
-              className="rounded-2xl border-2 border-orange-300 bg-orange-50/70 p-3 sm:p-4 print:border-0 print:bg-transparent print:p-0"
-            >
-              <div className="no-print mb-3 flex items-center justify-between gap-2">
-                <h2 className="font-serif text-lg font-extrabold text-orange-950">
-                  ▶ En cours
-                </h2>
-                <span className="rounded-full bg-orange-600 px-3 py-0.5 text-sm font-extrabold text-white">
-                  {grouped.enCours.length}
-                </span>
-              </div>
-              {grouped.enCours.length === 0 ? (
-                <p className="no-print rounded-xl border border-dashed border-orange-300 bg-white/80 px-4 py-3 text-sm text-orange-900">
-                  Aucun tracé en cours. Appuyez sur <strong>▶ Démarrer</strong> ci-dessous pour ouvrir la fiche.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-4 print:block">
-                  {grouped.enCours.map((t) => (
-                    <FicheTraceurCard
-                      key={t.id}
-                      task={t}
-                      userId={session?.user.id ?? ''}
-                      isTraceur={isTraceur}
-                      refTraces={refTraces.filter((r) => r.id !== t.id)}
-                      fallbackImages={getFallbackImgs(t)}
-                      matelassagePlis={matPlisByTraceId[t.id] ?? null}
-                      onAddTraceForCmd={handleAddTraceForCmd}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {/* 2. À FAIRE AUJOURD'HUI : cartes compactes */}
+            {/* 1. À FAIRE AUJOURD'HUI : en haut */}
             <section aria-label={todoTitle} className="flex flex-col gap-3 print:block">
               <div className="no-print flex items-center justify-between gap-2">
                 <h2 className="font-serif text-lg font-extrabold text-ink">{todoTitle}</h2>
@@ -1403,6 +1505,43 @@ export default function Traceur() {
                       refTraces={refTraces.filter((r) => r.id !== t.id)}
                       fallbackImages={getFallbackImgs(t)}
                       matelassagePlis={matPlisByTraceId[t.id] ?? null}
+                      relatedCmdTraces={t.commande_id ? relatedByCmdId[t.commande_id] : undefined}
+                      onAddTraceForCmd={handleAddTraceForCmd}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* 2. EN COURS : au milieu (Fiche complète prête à remplir) */}
+            <section
+              aria-label="Tracé en cours"
+              className="rounded-2xl border-2 border-orange-300 bg-orange-50/70 p-3 sm:p-4 print:border-0 print:bg-transparent print:p-0"
+            >
+              <div className="no-print mb-3 flex items-center justify-between gap-2">
+                <h2 className="font-serif text-lg font-extrabold text-orange-950">
+                  ▶ En cours
+                </h2>
+                <span className="rounded-full bg-orange-600 px-3 py-0.5 text-sm font-extrabold text-white">
+                  {grouped.enCours.length}
+                </span>
+              </div>
+              {grouped.enCours.length === 0 ? (
+                <p className="no-print rounded-xl border border-dashed border-orange-300 bg-white/80 px-4 py-3 text-sm text-orange-900">
+                  Aucun tracé en cours. Appuyez sur <strong>▶ Démarrer</strong> ci-dessus pour ouvrir la fiche.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-4 print:block">
+                  {grouped.enCours.map((t) => (
+                    <FicheTraceurCard
+                      key={t.id}
+                      task={t}
+                      userId={session?.user.id ?? ''}
+                      isTraceur={isTraceur}
+                      refTraces={refTraces.filter((r) => r.id !== t.id)}
+                      fallbackImages={getFallbackImgs(t)}
+                      matelassagePlis={matPlisByTraceId[t.id] ?? null}
+                      relatedCmdTraces={t.commande_id ? relatedByCmdId[t.commande_id] : undefined}
                       onAddTraceForCmd={handleAddTraceForCmd}
                     />
                   ))}
@@ -1441,6 +1580,7 @@ export default function Traceur() {
                         refTraces={refTraces.filter((r) => r.id !== t.id)}
                         fallbackImages={getFallbackImgs(t)}
                         matelassagePlis={matPlisByTraceId[t.id] ?? null}
+                        relatedCmdTraces={t.commande_id ? relatedByCmdId[t.commande_id] : undefined}
                         showPlannedDate
                         onAddTraceForCmd={handleAddTraceForCmd}
                       />
@@ -1450,7 +1590,7 @@ export default function Traceur() {
               )}
             </section>
 
-            {/* 4. TERMINÉES AUJOURD'HUI (replié par défaut) */}
+            {/* 4. TERMINÉES AUJOURD'HUI (en bas, replié par défaut) */}
             <section aria-label={doneTitle} className="rounded-2xl border border-green-200 bg-green-50/40 print:border-0 print:bg-transparent">
               <button
                 type="button"
@@ -1481,6 +1621,7 @@ export default function Traceur() {
                         refTraces={refTraces.filter((r) => r.id !== t.id)}
                         fallbackImages={getFallbackImgs(t)}
                         matelassagePlis={matPlisByTraceId[t.id] ?? null}
+                        relatedCmdTraces={t.commande_id ? relatedByCmdId[t.commande_id] : undefined}
                         onAddTraceForCmd={handleAddTraceForCmd}
                       />
                     ))

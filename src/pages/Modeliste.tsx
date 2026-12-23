@@ -3,7 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { mergeTaskAndCommandeImages, todayDateStr, useCommandeImages, useTachesHistorique, useTachesJourOuPeriode } from '../lib/planJour';
+import {
+  mergeTaskAndCommandeImages, parsePltFiles, serializePltFiles, todayDateStr,
+  useCommandeImages, useTachesHistorique, useTachesJourOuPeriode, type PltFileItem,
+} from '../lib/planJour';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { formatDateTime, formatTaskDuration } from '../lib/format';
 import { LOGICIELS_TRACE, MODELE_BASE_LABELS, MODELE_BASE_TYPES, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
@@ -52,8 +55,7 @@ function FicheModelisteCard({
   const [besoinM, setBesoinM] = useState(ex.besoin_tissu_m ?? '');
   const [besoinNote, setBesoinNote] = useState(ex.besoin_tissu_note ?? '');
   const [nbEmplacements, setNbEmplacements] = useState(ex.nb_emplacements_perso ?? '');
-  const [pltUrl, setPltUrl] = useState(ex.fichier_plt_url ?? '');
-  const [pltNom, setPltNom] = useState(ex.fichier_plt_nom ?? '');
+  const [pltFiles, setPltFiles] = useState<PltFileItem[]>(() => parsePltFiles(ex));
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -83,8 +85,7 @@ function FicheModelisteCard({
         besoin_tissu_note: besoinNote.trim(),
         nb_emplacements_perso: nbEmplacements.trim(),
         ...(hasTechUpdate ? { tech_details_by_role: 'Modéliste', tech_details_by_name: userName || 'Modéliste' } : {}),
-        fichier_plt_url: pltUrl,
-        fichier_plt_nom: pltNom,
+        ...serializePltFiles(pltFiles),
         modeliste_nom: userName || auteurNom || 'Modéliste',
         modeliste_id: userId,
       };
@@ -145,16 +146,24 @@ function FicheModelisteCard({
   }
 
   async function handlePltUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
     setUploading(true);
     try {
-      const url = await uploadToTaskImages(file, 'modeliste-plt');
-      setPltUrl(url);
-      setPltNom(file.name);
-      toast(`Fichier ${file.name} joint ✔`, 'ok');
+      const uploaded: PltFileItem[] = [];
+      for (const file of files) {
+        const url = await uploadToTaskImages(file, 'modeliste-plt');
+        uploaded.push({ url, nom: file.name });
+      }
+      setPltFiles((prev) => [...prev, ...uploaded]);
+      toast(
+        uploaded.length === 1
+          ? `Fichier ${uploaded[0].nom} joint ✔`
+          : `${uploaded.length} fichiers joints ✔`,
+        'ok',
+      );
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Erreur upload fichier .plt', 'err');
+      toast(err instanceof Error ? err.message : 'Erreur upload fichier .plt / .hpgl', 'err');
     } finally {
       setUploading(false);
       e.target.value = '';
@@ -339,20 +348,54 @@ function FicheModelisteCard({
         </div>
       </div>
 
-      {/* Fichier .plt joint (transmis directement au Traceur) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-dashed border-gray-300 bg-white px-3 py-2.5">
-        {pltUrl ? (
-          <a href={pltUrl} target="_blank" rel="noreferrer" download={pltNom || undefined} className="text-xs font-semibold text-brand underline">
-            📎 {pltNom || 'Télécharger le fichier .plt'}
-          </a>
+      {/* Fichiers .plt / .hpgl joints (transmis directement au Traceur) */}
+      <div className="flex flex-col gap-2 rounded border border-dashed border-gray-300 bg-white px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold text-ink">
+            📎 Fichiers .plt / .hpgl ({pltFiles.length})
+          </span>
+          {!readOnly && (
+            <label className="cursor-pointer rounded border border-brand bg-red-50/40 px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand hover:text-white">
+              {uploading ? 'Envoi…' : '+ Joindre fichier(s) .plt / .hpgl'}
+              <input
+                type="file"
+                multiple
+                accept=".plt,.PLT,.hpgl,.HPGL,application/pdf,image/*"
+                className="hidden"
+                disabled={uploading}
+                onChange={handlePltUpload}
+              />
+            </label>
+          )}
+        </div>
+        {pltFiles.length === 0 ? (
+          <span className="text-xs text-gray-400">Aucun fichier .plt / .hpgl joint</span>
         ) : (
-          <span className="text-xs text-gray-400">Aucun fichier .plt joint</span>
-        )}
-        {!readOnly && (
-          <label className="cursor-pointer rounded border border-brand bg-red-50/40 px-3 py-2 text-xs font-semibold text-brand hover:bg-brand hover:text-white">
-            {uploading ? 'Envoi…' : pltUrl ? 'Remplacer fichier .plt' : '📎 Joindre fichier .plt'}
-            <input type="file" accept=".plt,.PLT,application/pdf,image/*" className="hidden" disabled={uploading} onChange={handlePltUpload} />
-          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {pltFiles.map((f, idx) => (
+              <div key={f.url} className="inline-flex items-center gap-1.5 rounded border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-xs">
+                <a
+                  href={f.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  download={f.nom || undefined}
+                  className="font-semibold text-brand underline"
+                >
+                  📎 {f.nom || `Fichier #${idx + 1}`}
+                </a>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => setPltFiles((prev) => prev.filter((x) => x.url !== f.url))}
+                    className="ml-1 rounded px-1 text-[11px] font-bold text-gray-500 hover:bg-red-100 hover:text-brand"
+                    aria-label={`Retirer ${f.nom}`}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         )}
       </div>
 
@@ -434,7 +477,7 @@ export default function Modeliste() {
         t.ordres_production?.numero,
         ex.nt_ref,
         ex.travail_modeliste,
-        ex.fichier_plt_nom,
+        ...parsePltFiles(ex).map((f) => f.nom),
       ].filter(Boolean).join(' ').toLowerCase();
       return hay.includes(q);
     });
@@ -561,18 +604,23 @@ export default function Modeliste() {
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                    {ex.fichier_plt_url ? (
-                      <a
-                        href={ex.fichier_plt_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        download={ex.fichier_plt_nom || undefined}
-                        className="font-semibold text-brand underline"
-                      >
-                        📎 {ex.fichier_plt_nom || 'Télécharger fichier .plt'}
-                      </a>
+                    {parsePltFiles(ex).length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {parsePltFiles(ex).map((pf) => (
+                          <a
+                            key={pf.url}
+                            href={pf.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            download={pf.nom || undefined}
+                            className="font-semibold text-brand underline"
+                          >
+                            📎 {pf.nom || 'Télécharger fichier .plt'}
+                          </a>
+                        ))}
+                      </div>
                     ) : (
-                      <span className="text-gray-400">Sans fichier .plt</span>
+                      <span className="text-gray-400">Sans fichier .plt / .hpgl</span>
                     )}
                     <span className="text-[11px] font-medium text-blue-700">→ Transmis au Traceur</span>
                   </div>

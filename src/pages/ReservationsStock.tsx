@@ -7,6 +7,7 @@ import { STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
 import { formatDate } from '../lib/format';
 import type { ProduitFiniStock, ReservationStock, StatutLigne, StatutReservation } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
+import { recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { useToast } from '../components/Toast';
 
 const STATUT_RES_LABELS: Record<StatutReservation, string> = {
@@ -196,6 +197,10 @@ export function ReservationsStockPanel({
   const [statutFilter, setStatutFilter] = useState<'all' | StatutReservation>('all');
   const [partialLineId, setPartialLineId] = useState<string | null>(null);
   const [partialDispo, setPartialDispo] = useState('');
+  const [editRuptureLineId, setEditRuptureLineId] = useState<string | null>(null);
+  const [ruptureAction, setRuptureAction] = useState<'resolu_production' | 'resolu_fournisseur' | 'resolu_stock' | 'partiel' | 'remettre_a_verifier'>('resolu_production');
+  const [ruptureQteDispo, setRuptureQteDispo] = useState('');
+  const [ruptureNote, setRuptureNote] = useState('');
   const [commandeId, setCommandeId] = useState('');
   const [resItems, setResItems] = useState<ReservationItemDraft[]>(() => [createEmptyResItem()]);
 
@@ -478,6 +483,123 @@ export function ReservationsStockPanel({
       } else {
         toast(`⚠ Rupture confirmée (${res.qteManq} pcs) → Manque envoyé au service Ordo ✔`, 'ok');
       }
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  // Permet au Responsable Stock de modifier l'état d'une rupture après l'avoir notée (pièces reçues de production, fournisseur, stock, ou maj partielle)
+  const modifierEtatRupture = useMutation({
+    mutationFn: async ({
+      ln,
+      action,
+      qteDispo,
+      note,
+    }: {
+      ln: CommandeLigneStockRow;
+      action: 'resolu_production' | 'resolu_fournisseur' | 'resolu_stock' | 'partiel' | 'remettre_a_verifier';
+      qteDispo?: number;
+      note: string;
+    }) => {
+      const cleanNote = note.trim();
+      const artNom = ln.modeles?.nom ?? 'Article';
+
+      if (action === 'resolu_production' || action === 'resolu_fournisseur' || action === 'resolu_stock') {
+        const sourceLbl =
+          action === 'resolu_production'
+            ? 'Reçu de production'
+            : action === 'resolu_fournisseur'
+              ? 'Reçu du fournisseur'
+              : 'Disponible en stock';
+        const { error: upErr } = await supabase
+          .from('commande_lignes')
+          .update({
+            statut_ligne: 'reserve',
+            qte_reservee: ln.quantite,
+            qte_manquante: 0,
+          })
+          .eq('id', ln.id);
+        if (upErr) throw new Error(upErr.message);
+
+        await supabase
+          .from('demandes_manque_ordo')
+          .update({
+            statut: action,
+            qte_reservee: ln.quantite,
+            decision_note: [sourceLbl, cleanNote].filter(Boolean).join(' — '),
+            decided_at: new Date().toISOString(),
+          })
+          .eq('commande_ligne_id', ln.id);
+
+        await recordLastUpdate(
+          ln.commande_id,
+          null,
+          `Stock : rupture résolue (${sourceLbl}) pour ${artNom}${ln.taille ? ` T.${ln.taille}` : ''} (${ln.quantite} pcs)${cleanNote ? ` · ${cleanNote}` : ''}`,
+        );
+        return `✔ Rupture résolue (${sourceLbl}) pour « ${artNom} »`;
+      }
+
+      if (action === 'partiel') {
+        const qRes = Math.max(0, Math.min(ln.quantite - 1, qteDispo ?? 0));
+        const qManq = Math.max(1, ln.quantite - qRes);
+        const { error: upErr } = await supabase
+          .from('commande_lignes')
+          .update({
+            statut_ligne: 'en_rupture',
+            qte_reservee: qRes,
+            qte_manquante: qManq,
+          })
+          .eq('id', ln.id);
+        if (upErr) throw new Error(upErr.message);
+
+        await supabase
+          .from('demandes_manque_ordo')
+          .update({
+            qte_reservee: qRes,
+            qte_manquante: qManq,
+            decision_note: cleanNote || `Maj Stock : ${qRes} pcs dispo, reste ${qManq} manquantes`,
+          })
+          .eq('commande_ligne_id', ln.id)
+          .eq('statut', 'en_attente');
+
+        await recordLastUpdate(
+          ln.commande_id,
+          null,
+          `Stock : rupture mise à jour (${qRes} dispo, manque ${qManq} pcs) pour ${artNom}${cleanNote ? ` · ${cleanNote}` : ''}`,
+        );
+        return `⚡ État mis à jour : ${qRes} réservé(s), manque ${qManq} pcs`;
+      }
+
+      // action === 'remettre_a_verifier'
+      const { error: upErr } = await supabase
+        .from('commande_lignes')
+        .update({
+          statut_ligne: 'a_reserver',
+          qte_reservee: 0,
+          qte_manquante: 0,
+        })
+        .eq('id', ln.id);
+      if (upErr) throw new Error(upErr.message);
+
+      await supabase
+        .from('demandes_manque_ordo')
+        .update({
+          statut: 'resolu_autre',
+          decision_note: cleanNote || 'Remis à vérifier par Responsable Stock',
+          decided_at: new Date().toISOString(),
+        })
+        .eq('commande_ligne_id', ln.id)
+        .eq('statut', 'en_attente');
+
+      return `↩ Ligne « ${artNom} » remise à vérifier`;
+    },
+    onSuccess: (msg) => {
+      qc.invalidateQueries({ queryKey: ['commande_lignes'] });
+      qc.invalidateQueries({ queryKey: ['demandes_manque_ordo'] });
+      qc.invalidateQueries({ queryKey: ['reservations_stock'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      setEditRuptureLineId(null);
+      setRuptureNote('');
+      toast(msg, 'ok');
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -1143,23 +1265,109 @@ export function ReservationsStockPanel({
                                           </button>
                                         )}
                                         {(ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours' || ln.qte_manquante > 0) && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              openSupplierAlertFor(
-                                                `${ln.modeles?.nom ?? 'Article'}${ln.couleur ? ` ${ln.couleur}` : ''}${ln.taille ? ` T.${ln.taille}` : ''}`,
-                                                ln.qte_manquante || ln.quantite,
-                                                ln.commandes?.reference,
-                                              )
-                                            }
-                                            className="min-h-[28px] rounded border border-brand bg-red-50 px-2 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white"
-                                          >
-                                            📞 Fournisseur
-                                          </button>
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                const opening = editRuptureLineId !== ln.id;
+                                                setEditRuptureLineId(opening ? ln.id : null);
+                                                if (opening) {
+                                                  setRuptureAction('resolu_production');
+                                                  setRuptureQteDispo(String(Math.min(ln.quantite - 1, Math.max(1, ln.qte_reservee || 1))));
+                                                  setRuptureNote('');
+                                                }
+                                              }}
+                                              className="min-h-[28px] rounded border border-emerald-500 bg-emerald-50 px-2 text-[11px] font-bold text-emerald-900 hover:bg-emerald-600 hover:text-white"
+                                            >
+                                              {editRuptureLineId === ln.id ? 'Fermer' : '✏ Modifier rupture'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                openSupplierAlertFor(
+                                                  `${ln.modeles?.nom ?? 'Article'}${ln.couleur ? ` ${ln.couleur}` : ''}${ln.taille ? ` T.${ln.taille}` : ''}`,
+                                                  ln.qte_manquante || ln.quantite,
+                                                  ln.commandes?.reference,
+                                                )
+                                              }
+                                              className="min-h-[28px] rounded border border-brand bg-red-50 px-2 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white"
+                                            >
+                                              📞 Fournisseur
+                                            </button>
+                                          </>
                                         )}
                                       </div>
                                     )}
                                   </div>
+
+                                  {editRuptureLineId === ln.id && (
+                                    <div className="flex flex-col gap-2 rounded-lg border border-emerald-300 bg-emerald-50/50 p-2.5 text-xs">
+                                      <div className="font-bold text-emerald-950">
+                                        ✏ Modifier l&apos;état de rupture (pièces reçues de production, fournisseur, stock…)
+                                      </div>
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {([
+                                          ['resolu_production', '✔ Reçu de production'],
+                                          ['resolu_fournisseur', '✔ Reçu du fournisseur'],
+                                          ['resolu_stock', '✔ Disponible en stock'],
+                                          ...(ln.quantite > 1 ? [['partiel', '⚡ Maj partielle'] as const] : []),
+                                          ['remettre_a_verifier', '↩ Remettre à vérifier'],
+                                        ] as const).map(([v, lbl]) => (
+                                          <button
+                                            key={v}
+                                            type="button"
+                                            onClick={() => setRuptureAction(v)}
+                                            className={`min-h-[30px] rounded-full border px-2.5 text-[11px] font-bold transition-colors ${
+                                              ruptureAction === v
+                                                ? 'border-emerald-700 bg-emerald-700 text-white'
+                                                : 'border-gray-300 bg-white text-ink hover:border-emerald-600'
+                                            }`}
+                                          >
+                                            {lbl}
+                                          </button>
+                                        ))}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {ruptureAction === 'partiel' && (
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="text-[11px] font-semibold text-ink">Qté dispo :</span>
+                                            <Input
+                                              type="number"
+                                              min={0}
+                                              max={ln.quantite - 1}
+                                              value={ruptureQteDispo}
+                                              onChange={(e) => setRuptureQteDispo(e.target.value)}
+                                              className="!min-h-[32px] w-20 bg-white text-center text-xs font-bold"
+                                            />
+                                            <span className="text-[11px] font-bold text-brand">
+                                              (manque {Math.max(1, ln.quantite - (parseInt(ruptureQteDispo, 10) || 0))})
+                                            </span>
+                                          </div>
+                                        )}
+                                        <Input
+                                          placeholder="Note (ex: Reçu Chaîne 1, Livraison fournisseur…)"
+                                          value={ruptureNote}
+                                          onChange={(e) => setRuptureNote(e.target.value)}
+                                          className="!min-h-[32px] flex-1 bg-white text-xs"
+                                        />
+                                        <button
+                                          type="button"
+                                          disabled={modifierEtatRupture.isPending}
+                                          onClick={() =>
+                                            modifierEtatRupture.mutate({
+                                              ln,
+                                              action: ruptureAction,
+                                              qteDispo: parseInt(ruptureQteDispo, 10) || 0,
+                                              note: ruptureNote,
+                                            })
+                                          }
+                                          className="min-h-[32px] rounded bg-emerald-600 px-3 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
+                                        >
+                                          {modifierEtatRupture.isPending ? '…' : '✔ Valider'}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
 
                                   {isPartialOpen && (
                                     <div className="flex flex-wrap items-center gap-2 rounded border border-orange-300 bg-orange-50/40 p-2">
@@ -1440,6 +1648,17 @@ export function ReservationsStockPanel({
                         ⚠ N&apos;existe pas / Rupture
                       </button>
                     </>
+                  )}
+                  {canConfirmStock && r.confirmation_stock === 'rupture' && (
+                    <button
+                      type="button"
+                      disabled={confirmReservationArticle.isPending}
+                      onClick={() => confirmReservationArticle.mutate({ r, decision: 'existe' })}
+                      className="min-h-[34px] rounded bg-emerald-600 px-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
+                      title="Modifier l'état de rupture (pièces reçues de production ou fournisseur)"
+                    >
+                      ✔ Pièces reçues (Disponible)
+                    </button>
                   )}
                   {r.statut === 'reservee' && r.confirmation_stock !== 'en_attente' && (
                     <button

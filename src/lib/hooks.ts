@@ -32,6 +32,9 @@ const MAP: Record<string, string[]> = {
   conceptions_logo: ['conceptions_logo'],
   rd_collections: ['rd_collections'],
   rd_collection_versions: ['rd_collections'],
+  commande_echanges: ['commande_echanges'],
+  missions_jour: ['missions_jour'],
+  demandes_manque_ordo: ['demandes_manque_ordo'],
 };
 
 /** Realtime : toute modification invalide les requêtes concernées (listes et tableau de bord vivants). */

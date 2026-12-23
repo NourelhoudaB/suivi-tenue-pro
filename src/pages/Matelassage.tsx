@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
 import {
-  formatTailles, mergeTaskAndCommandeImages, todayDateStr, useCommandeImages,
+  formatTailles, mergeTaskAndCommandeImages, parsePltFiles, todayDateStr, useCommandeImages,
 } from '../lib/planJour';
 import {
   formatWorkshopTime, getTaskPlannedDate, groupMatelassageTasks, useMatelassageMaJourneeTasks,
@@ -240,17 +240,18 @@ function FicheMatelassageEditor({
             <span className="text-gray-500">Besoin :</span> <strong>{pex.besoin_tissu_m} m</strong>
           </span>
         )}
-        {ex.fichier_plt_url && (
+        {parsePltFiles(ex).map((pf) => (
           <a
-            href={ex.fichier_plt_url}
+            key={pf.url}
+            href={pf.url}
             target="_blank"
             rel="noreferrer"
-            download={ex.fichier_plt_nom || undefined}
+            download={pf.nom || undefined}
             className="no-print font-bold text-blue-700 underline"
           >
-            📄 {ex.fichier_plt_nom || 'Fichier .PLT'}
+            📄 {pf.nom || 'Fichier .PLT'}
           </a>
-        )}
+        ))}
       </div>
 
       {/* Fiche papier Tenue Pro (le cœur de la page Poste : directement prête à remplir) */}
