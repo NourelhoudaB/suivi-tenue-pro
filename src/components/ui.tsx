@@ -48,13 +48,13 @@ export function Btn({ variant = 'primary', block, className = '', ...rest }: Btn
 }
 
 export function Card({ id, children, className = '' }: { id?: string; children: ReactNode; className?: string }) {
-  return <div id={id} className={`rounded-xl border border-gray-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(17,17,17,0.04)] sm:p-5 ${className}`}>{children}</div>;
+  return <div id={id} className={`rounded-2xl border border-gray-300/85 bg-white p-4 shadow-[0_2px_8px_rgba(15,23,42,0.06)] sm:p-5 ${className}`}>{children}</div>;
 }
 
 export function PageTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-3 border-b border-gray-200/80 pb-3">
-      <h1 className="font-serif text-xl font-bold text-ink sm:text-2xl">{children}</h1>
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-3 border-b-2 border-gray-300/80 pb-3.5">
+      <h1 className="font-serif text-xl font-extrabold text-ink sm:text-2xl">{children}</h1>
       {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
     </div>
   );
@@ -81,7 +81,7 @@ export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       {...props}
-      className={`min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink transition-colors hover:border-gray-400 focus:border-ink focus:outline-none ${props.className ?? ''}`}
+      className={`min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-ink transition-colors hover:border-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15 ${props.className ?? ''}`}
     />
   );
 }
@@ -90,7 +90,7 @@ export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       {...props}
-      className={`min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink transition-colors placeholder:text-gray-400 hover:border-gray-400 focus:border-ink focus:outline-none ${props.className ?? ''}`}
+      className={`min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-ink transition-colors placeholder:text-gray-400 hover:border-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15 ${props.className ?? ''}`}
     />
   );
 }
@@ -131,15 +131,15 @@ export function Seg<T extends string>({ value, options, onChange, disabled }: {
   value: T; options: { v: T; label: string; cls?: string }[]; onChange: (v: T) => void; disabled?: boolean;
 }) {
   return (
-    <div className="flex flex-wrap gap-1 rounded-xl border border-gray-200/80 bg-gray-100/80 p-1">
+    <div className="flex flex-wrap gap-1.5 rounded-xl border border-gray-300/80 bg-white/90 p-1.5 shadow-sm">
       {options.map((o) => (
         <button
           key={o.v} type="button" disabled={disabled} onClick={() => onChange(o.v)}
           aria-pressed={o.v === value}
-          className={`min-h-[40px] flex-1 rounded-lg px-3 text-xs font-semibold transition-all sm:text-sm ${
+          className={`min-h-[40px] flex-1 rounded-lg px-3.5 text-xs font-bold transition-all sm:text-sm ${
             o.v === value
               ? (o.cls ?? 'bg-brand text-white shadow-sm')
-              : 'bg-transparent text-gray-600 hover:bg-white/70 hover:text-ink'
+              : 'bg-surface/70 text-gray-700 hover:bg-surface hover:text-ink'
           } disabled:opacity-50`}
         >{o.label}</button>
       ))}

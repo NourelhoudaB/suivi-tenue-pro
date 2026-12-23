@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { updateRow } from '../lib/offline';
-import { Card, Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
+import { Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
 import { ToggleExpedie, type EtatExpedition } from '../components/ToggleExpedie';
 import { generateBonLivraisonPdf, printBonCommandePdf, resolveTypeMarquageLabel } from '../lib/bonCommandePdf';
 import { formatDate, formatDateTime } from '../lib/format';
@@ -40,16 +40,19 @@ interface DeliveredRow {
   commandes?: { reference: string; clients?: { nom: string } | null } | null;
 }
 
-/** Liste live des lignes non expédiées (Realtime sur commande_lignes) + annulation des livraisons récentes. */
+type StatusFilter = 'all' | 'retard' | 'pret' | 'non_pret';
+
+/** Liste live des lignes non expédiées, segmentée clairement par commande + annulation des livraisons récentes. */
 export default function AExpedier() {
   const qc = useQueryClient();
   const toast = useToast();
   const [tab, setTab] = useState<'a_expedier' | 'livrees'>('a_expedier');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [q, setQ] = useState('');
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
   const [undoBusy, setUndoBusy] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data = [], isLoading } = useQuery({
     queryKey: ['a_expedier', 'liste'],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -57,7 +60,7 @@ export default function AExpedier() {
         .select('*')
         .order('date_livraison', { ascending: true, nullsFirst: false });
       if (error) throw error;
-      return data as Row[];
+      return (data ?? []) as Row[];
     },
   });
 
@@ -76,6 +79,60 @@ export default function AExpedier() {
     },
   });
 
+  const kpis = useMemo(() => {
+    const cmdSet = new Set<string>();
+    const lateCmds = new Set<string>();
+    let totalPcs = 0;
+    let readyLines = 0;
+    for (const r of data) {
+      cmdSet.add(r.commande_id);
+      if (r.en_retard) lateCmds.add(r.commande_id);
+      totalPcs += r.quantite;
+      if (r.etat_expedition === 'pret') readyLines += 1;
+    }
+    return {
+      commandes: cmdSet.size,
+      lignes: data.length,
+      pieces: totalPcs,
+      enRetard: lateCmds.size,
+      pretes: readyLines,
+    };
+  }, [data]);
+
+  const groups = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    const filtered = data.filter((r) => {
+      if (statusFilter === 'retard' && !r.en_retard) return false;
+      if (statusFilter === 'pret' && r.etat_expedition !== 'pret') return false;
+      if (statusFilter === 'non_pret' && r.etat_expedition === 'pret') return false;
+      if (!query) return true;
+      return `${r.client} ${r.reference} ${r.modele_code} ${r.modele_nom} ${r.couleur} ${r.taille}`
+        .toLowerCase()
+        .includes(query);
+    });
+    const map = new Map<string, Row[]>();
+    for (const r of filtered) {
+      map.set(r.commande_id, [...(map.get(r.commande_id) ?? []), r]);
+    }
+    return [...map.values()];
+  }, [data, q, statusFilter]);
+
+  const deliveredGroups = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    const filtered = delivered.filter(
+      (r) =>
+        !query ||
+        `${r.commandes?.clients?.nom ?? ''} ${r.commandes?.reference ?? ''} ${r.modeles?.nom ?? ''} ${r.modeles?.code ?? ''} ${r.couleur} ${r.taille}`
+          .toLowerCase()
+          .includes(query),
+    );
+    const map = new Map<string, DeliveredRow[]>();
+    for (const r of filtered) {
+      map.set(r.commande_id, [...(map.get(r.commande_id) ?? []), r]);
+    }
+    return [...map.values()];
+  }, [delivered, q]);
+
   async function undoDelivered(row: DeliveredRow) {
     setUndoBusy(row.id);
     try {
@@ -93,12 +150,6 @@ export default function AExpedier() {
       setUndoBusy(null);
     }
   }
-
-  const list = (data ?? []).filter(
-    (r) => !q || `${r.client} ${r.reference} ${r.modele_code} ${r.modele_nom}`.toLowerCase().includes(q.toLowerCase()),
-  );
-  const groups = new Map<string, Row[]>();
-  list.forEach((r) => groups.set(r.commande_id, [...(groups.get(r.commande_id) ?? []), r]));
 
   async function handlePdf(ls: Row[], kind: 'commande' | 'livraison') {
     const key = `${ls[0].commande_id}-${kind}`;
@@ -133,175 +184,300 @@ export default function AExpedier() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <PageTitle
         right={
-          <span className="rounded-full bg-brand px-3 py-1 text-xs font-bold text-white">
-            {data?.length ?? 0} ligne(s)
+          <span className="rounded-full bg-brand px-3.5 py-1 text-xs font-extrabold text-white shadow-sm">
+            {kpis.commandes} cmd · {kpis.pieces} pcs
           </span>
         }
       >
         À expédier / Livraison
       </PageTitle>
 
+      {/* Bandeau KPI synthétique */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div className="rounded-xl border border-gray-300/90 bg-white p-3 shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Commandes</div>
+          <div className="mt-0.5 text-2xl font-extrabold text-ink">{kpis.commandes}</div>
+        </div>
+        <div className="rounded-xl border border-gray-300/90 bg-white p-3 shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Pièces à livrer</div>
+          <div className="mt-0.5 text-2xl font-extrabold text-ink">{kpis.pieces}</div>
+        </div>
+        <div className={`rounded-xl border p-3 shadow-sm ${kpis.enRetard > 0 ? 'border-red-300 bg-red-50' : 'border-gray-300/90 bg-white'}`}>
+          <div className={`text-[11px] font-bold uppercase tracking-wide ${kpis.enRetard > 0 ? 'text-brand' : 'text-gray-500'}`}>
+            En retard
+          </div>
+          <div className={`mt-0.5 text-2xl font-extrabold ${kpis.enRetard > 0 ? 'text-brand' : 'text-ink'}`}>
+            {kpis.enRetard}
+          </div>
+        </div>
+        <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wide text-blue-900">Lignes prêtes</div>
+          <div className="mt-0.5 text-2xl font-extrabold text-blue-900">{kpis.pretes}</div>
+        </div>
+      </div>
+
+      {/* Onglets principaux */}
       <Seg
         value={tab}
         onChange={setTab}
         options={[
-          { v: 'a_expedier', label: `À expédier (${data?.length ?? 0})` },
+          { v: 'a_expedier', label: `📦 À expédier (${kpis.lignes})` },
           { v: 'livrees', label: '✔ Livrées récemment (Annuler)' },
         ]}
       />
 
-      <Input
-        type="search"
-        placeholder="Rechercher client, commande, modèle…"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        aria-label="Rechercher"
-      />
+      {/* Recherche + filtres rapides */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <Input
+          type="search"
+          placeholder="Rechercher client, N° commande, article, couleur, taille…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="Rechercher"
+          className="flex-1"
+        />
+        {tab === 'a_expedier' && (
+          <div className="flex flex-wrap gap-1.5">
+            {([
+              ['all', 'Toutes'],
+              ['retard', `🚨 Retard (${kpis.enRetard})`],
+              ['pret', `✔ Prêtes (${kpis.pretes})`],
+              ['non_pret', '⏳ Non prêtes'],
+            ] as const).map(([v, lbl]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setStatusFilter(v)}
+                className={`min-h-[38px] rounded-full border px-3 text-xs font-bold transition-colors ${
+                  statusFilter === v
+                    ? 'border-ink bg-ink text-white shadow-sm'
+                    : 'border-gray-300 bg-white text-ink hover:border-brand'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {tab === 'livrees' ? (
         loadingDelivered ? (
           <Spinner />
-        ) : (() => {
-          const filteredDel = delivered.filter(
-            (r) =>
-              !q ||
-              `${r.commandes?.clients?.nom ?? ''} ${r.commandes?.reference ?? ''} ${r.modeles?.nom ?? ''} ${r.modeles?.code ?? ''} ${r.couleur} ${r.taille}`
-                .toLowerCase()
-                .includes(q.toLowerCase()),
-          );
-          if (!filteredDel.length) return <Empty text="Aucune ligne livrée récemment." />;
-          return (
-            <div className="flex flex-col gap-2">
-              {filteredDel.map((r) => (
-                <Card key={r.id} className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {r.commandes?.reference && (
-                        <span className="rounded bg-ink px-2 py-0.5 font-mono text-xs font-bold text-white">
-                          {r.commandes.reference}
+        ) : deliveredGroups.length === 0 ? (
+          <Empty text="Aucune ligne livrée récemment." />
+        ) : (
+          <div className="flex flex-col gap-5">
+            {deliveredGroups.map((ls) => {
+              const first = ls[0];
+              const totalPcs = ls.reduce((s, r) => s + r.quantite, 0);
+              return (
+                <article
+                  key={first.commande_id}
+                  className="overflow-hidden rounded-2xl border-2 border-green-300 bg-white shadow-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-green-200 bg-green-50/80 px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {first.commandes?.reference && (
+                        <span className="rounded-md bg-ink px-2.5 py-1 font-mono text-xs font-extrabold text-white">
+                          {first.commandes.reference}
                         </span>
                       )}
-                      {r.commandes?.clients?.nom && (
-                        <span className="font-serif text-sm font-bold text-ink">{r.commandes.clients.nom}</span>
-                      )}
+                      <span className="font-serif text-base font-extrabold text-ink">
+                        {first.commandes?.clients?.nom || 'Client'}
+                      </span>
                     </div>
-                    <div className="mt-1 font-semibold text-ink">
-                      {r.modeles?.nom || r.modeles?.code || 'Article'} · {r.taille} · {r.couleur || '—'} ·{' '}
-                      <span className="text-brand">{r.quantite} pcs</span>
-                    </div>
-                    <div className="mt-0.5 text-xs text-gray-500">
-                      ✔ Marquée livrée {r.expedie_at ? `le ${formatDateTime(r.expedie_at)}` : ''}
-                    </div>
+                    <span className="rounded-full bg-green-600 px-3 py-0.5 text-xs font-bold text-white">
+                      ✔ {ls.length} ligne(s) · {totalPcs} pcs livrées
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    disabled={undoBusy === r.id}
-                    onClick={() => {
-                      if (confirm('Annuler le statut « Livrée » et remettre cette pièce dans À expédier ?')) {
-                        void undoDelivered(r);
-                      }
-                    }}
-                    className="min-h-[38px] shrink-0 rounded-lg border border-amber-400 bg-amber-50 px-3 text-xs font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-40"
-                  >
-                    {undoBusy === r.id ? '…' : '↩ Annuler livrée'}
-                  </button>
-                </Card>
-              ))}
-            </div>
-          );
-        })()
+                  <div className="divide-y divide-gray-200">
+                    {ls.map((r) => (
+                      <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-bold text-ink">
+                            {r.modeles?.nom || r.modeles?.code || 'Article'}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="rounded bg-surface px-2 py-0.5 font-bold text-ink">T. {r.taille}</span>
+                            <span className="rounded bg-surface px-2 py-0.5 font-semibold text-gray-700">{r.couleur || '—'}</span>
+                            <span className="rounded bg-brand/10 px-2 py-0.5 font-extrabold text-brand">{r.quantite} pcs</span>
+                            {r.expedie_at && (
+                              <span className="text-gray-500">· Livrée le {formatDateTime(r.expedie_at)}</span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={undoBusy === r.id}
+                          onClick={() => {
+                            if (confirm('Annuler le statut « Livrée » et remettre cette pièce dans À expédier ?')) {
+                              void undoDelivered(r);
+                            }
+                          }}
+                          className="min-h-[40px] shrink-0 rounded-lg border border-amber-400 bg-amber-50 px-3.5 text-xs font-extrabold text-amber-950 shadow-sm hover:bg-amber-100 disabled:opacity-40"
+                        >
+                          {undoBusy === r.id ? '…' : '↩ Annuler livrée'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )
       ) : isLoading ? (
         <Spinner />
-      ) : groups.size === 0 ? (
-        <Empty text="Tout est expédié" />
+      ) : groups.length === 0 ? (
+        <Empty text="Tout est expédié pour ce filtre." />
       ) : (
-        [...groups.values()].map((ls) => {
-          const cmdId = ls[0].commande_id;
-          const totalPcs = ls.reduce((s, r) => s + r.quantite, 0);
-          return (
-            <section key={cmdId} className="flex flex-col gap-2">
-              {/* Bandeau clair commande + impression Bon de commande / Bon de livraison */}
-              <div
-                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
-                  ls[0].en_retard
-                    ? 'border-red-300 border-l-4 border-l-brand bg-red-50/50'
-                    : 'border-gray-200 bg-white'
+        <div className="flex flex-col gap-6">
+          {groups.map((ls) => {
+            const first = ls[0];
+            const cmdId = first.commande_id;
+            const totalPcs = ls.reduce((s, r) => s + r.quantite, 0);
+            const readyCount = ls.filter((r) => r.etat_expedition === 'pret').length;
+            const isLate = first.en_retard;
+
+            return (
+              <article
+                key={cmdId}
+                className={`overflow-hidden rounded-2xl border-2 bg-white shadow-[0_4px_14px_rgba(15,23,42,0.08)] ${
+                  isLate ? 'border-brand' : 'border-gray-300'
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-ink px-2 py-0.5 font-mono text-xs font-bold text-white">
-                      {ls[0].reference}
-                    </span>
-                    <span className="font-serif text-sm font-bold text-ink">{ls[0].client}</span>
-                    <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-gray-700">
-                      {totalPcs} pcs
-                    </span>
-                  </div>
-                  <div className={`mt-0.5 text-xs font-medium ${ls[0].en_retard ? 'text-brand' : 'text-gray-500'}`}>
-                    {ls[0].en_retard ? 'En retard · ' : 'Livraison prévue : '}
-                    {formatDate(ls[0].date_livraison)}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={pdfBusy === `${cmdId}-commande`}
-                    onClick={() => handlePdf(ls, 'commande')}
-                    className="min-h-[36px] rounded-lg bg-ink px-3 text-xs font-semibold text-white transition-colors hover:bg-gray-800 disabled:opacity-50"
-                  >
-                    {pdfBusy === `${cmdId}-commande` ? 'PDF…' : 'Imprimer Bon de commande'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pdfBusy === `${cmdId}-livraison`}
-                    onClick={() => handlePdf(ls, 'livraison')}
-                    className="min-h-[36px] rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-ink transition-colors hover:border-brand hover:text-brand disabled:opacity-50"
-                  >
-                    {pdfBusy === `${cmdId}-livraison` ? 'PDF…' : 'Bon de livraison (PDF)'}
-                  </button>
-                </div>
-              </div>
-
-              {ls.map((r) => {
-                const typeMarquage = resolveTypeMarquageLabel(
-                  { article: r.modele_nom || r.modele_code, type_ligne: r.type_ligne },
-                  r.commande_notes,
-                );
-                return (
-                  <Card key={r.id} className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-ink">
-                        {r.modele_nom || r.modele_code} · {r.taille} · {r.couleur || '—'}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-gray-600">
-                        <span>
-                          Quantité : <strong className="text-ink">{r.quantite}</strong>
+                {/* ZONE 1 : EN-TÊTE COMMANDE (identité claire de la commande) */}
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 ${
+                    isLate ? 'bg-red-50/90' : 'bg-surface/90'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-md bg-ink px-2.5 py-1 font-mono text-xs font-extrabold tracking-wide text-white shadow-sm">
+                        {first.reference}
+                      </span>
+                      <h2 className="font-serif text-lg font-extrabold text-ink">
+                        {first.client}
+                      </h2>
+                      {isLate && (
+                        <span className="rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-extrabold uppercase text-white">
+                          🚨 En retard
                         </span>
-                        <span className="rounded bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">
-                          {typeMarquage}
-                        </span>
-                      </div>
+                      )}
                     </div>
-                    <ToggleExpedie
-                      ligne={{
-                        id: r.id,
-                        expedie: false,
-                        quantite: r.quantite,
-                        etat_expedition: r.etat_expedition,
-                        qte_livree: r.qte_livree,
-                      }}
-                    />
-                  </Card>
-                );
-              })}
-            </section>
-          );
-        })
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-gray-600">
+                      <span>
+                        📅 {isLate ? 'Prévue le' : 'Livraison prévue :'} <strong className={isLate ? 'text-brand' : 'text-ink'}>{formatDate(first.date_livraison)}</strong>
+                      </span>
+                      <span>·</span>
+                      <span>
+                        📦 <strong className="text-ink">{ls.length}</strong> article{ls.length > 1 ? 's' : ''} (<strong className="text-brand">{totalPcs} pcs</strong>)
+                      </span>
+                      <span>·</span>
+                      <span className={readyCount === ls.length ? 'font-bold text-blue-800' : ''}>
+                        ✔ <strong className="text-ink">{readyCount}/{ls.length}</strong> prête{readyCount > 1 ? 's' : ''}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* ZONE 2 : BARRE DOCUMENTS DÉDIÉE À CETTE COMMANDE (segmentée visuellement) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-y border-gray-200 bg-gray-50 px-4 py-2.5">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-gray-600">
+                    📄 Documents — {first.reference}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={pdfBusy === `${cmdId}-commande`}
+                      onClick={() => handlePdf(ls, 'commande')}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-ink px-3.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-gray-800 disabled:opacity-50"
+                    >
+                      🖨 {pdfBusy === `${cmdId}-commande` ? 'Génération…' : 'Imprimer Bon de commande'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pdfBusy === `${cmdId}-livraison`}
+                      onClick={() => handlePdf(ls, 'livraison')}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border-2 border-gray-300 bg-white px-3.5 text-xs font-bold text-ink transition-colors hover:border-brand hover:text-brand disabled:opacity-50"
+                    >
+                      📄 {pdfBusy === `${cmdId}-livraison` ? 'Génération…' : 'Bon de livraison (PDF)'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Notes commande si présentes (très visibles) */}
+                {first.commande_notes && first.commande_notes.trim() && (
+                  <div className="border-b border-amber-200 bg-amber-50/85 px-4 py-2.5 text-xs">
+                    <span className="font-extrabold uppercase tracking-wide text-amber-950">📝 Note commande : </span>
+                    <span className="font-medium text-ink">{first.commande_notes}</span>
+                  </div>
+                )}
+
+                {/* ZONE 3 : ARTICLES APPARTENANT SPÉCIFIQUEMENT À CETTE COMMANDE */}
+                <div className="divide-y divide-gray-200 bg-white">
+                  {ls.map((r, idx) => {
+                    const typeMarquage = resolveTypeMarquageLabel(
+                      { article: r.modele_nom || r.modele_code, type_ligne: r.type_ligne },
+                      r.commande_notes,
+                    );
+                    const isReady = r.etat_expedition === 'pret';
+                    return (
+                      <div
+                        key={r.id}
+                        className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition-colors ${
+                          isReady ? 'bg-blue-50/35' : idx % 2 === 1 ? 'bg-surface/35' : 'bg-white'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface text-xs font-extrabold text-gray-600">
+                              {idx + 1}
+                            </span>
+                            <span className="text-sm font-extrabold text-ink">
+                              {r.modele_nom || r.modele_code}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-8 text-xs">
+                            <span className="rounded-md bg-surface px-2.5 py-0.5 font-bold text-ink">
+                              Taille : {r.taille}
+                            </span>
+                            <span className="rounded-md bg-surface px-2.5 py-0.5 font-semibold text-gray-700">
+                              🎨 {r.couleur || 'Standard'}
+                            </span>
+                            <span className="rounded-md bg-brand/10 px-2.5 py-0.5 font-extrabold text-brand">
+                              Qté : {r.quantite} pcs
+                            </span>
+                            <span className="rounded-md border border-gray-200 bg-white px-2 py-0.5 font-semibold text-gray-700">
+                              🧵 {typeMarquage}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0">
+                          <ToggleExpedie
+                            ligne={{
+                              id: r.id,
+                              expedie: false,
+                              quantite: r.quantite,
+                              etat_expedition: r.etat_expedition,
+                              qte_livree: r.qte_livree,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
     </div>
   );
