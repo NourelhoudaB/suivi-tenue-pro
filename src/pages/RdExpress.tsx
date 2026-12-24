@@ -427,6 +427,7 @@ function CommandeRdCard({
   };
 
   const markAllDone = () => {
+    if (!window.confirm(`Marquer les ${totalPcs} pièces comme FINIES / PRODUITES pour ${commande.reference} ?`)) return;
     const next: Record<string, LineDraft> = {};
     for (const l of lines) {
       const cur = drafts[l.id] ?? { recue: 0, faite: 0, finition: 0 };
@@ -437,9 +438,20 @@ function CommandeRdCard({
   };
 
   const markAllFinition = () => {
+    if (!window.confirm(`Descendre toutes les ${totalPcs} pièces à la FINITION pour ${commande.reference} (Ordo sera notifié) ?`)) return;
     const next: Record<string, LineDraft> = {};
     for (const l of lines) {
       next[l.id] = { recue: Math.max(drafts[l.id]?.recue ?? 0, l.quantite), faite: l.quantite, finition: l.quantite };
+    }
+    setDrafts(next);
+    saveProgress.mutate(next);
+  };
+
+  const resetAllToZero = () => {
+    if (!window.confirm(`Remettre à 0 toutes les quantités (reçu, fini, finition) de ${commande.reference} ?`)) return;
+    const next: Record<string, LineDraft> = {};
+    for (const l of lines) {
+      next[l.id] = { recue: 0, faite: 0, finition: 0 };
     }
     setDrafts(next);
     saveProgress.mutate(next);
@@ -973,6 +985,17 @@ function CommandeRdCard({
             >
               ✔ Tout descendre en finition
             </button>
+            {(recPcs > 0 || donePcs > 0 || finPcs > 0) && (
+              <button
+                type="button"
+                disabled={saveProgress.isPending}
+                onClick={resetAllToZero}
+                className="min-h-[34px] rounded border border-red-200 bg-red-50 px-2.5 text-xs font-semibold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
+                title="Annuler une erreur de saisie et remettre les quantités à 0"
+              >
+                ↺ Remettre à 0
+              </button>
+            )}
           </div>
 
           {dirty ? (
