@@ -15,6 +15,7 @@ import {
 } from '../lib/planJour';
 import type { Etape, Statut } from '../lib/types';
 import { formatDate, todayTN } from '../lib/format';
+import { formatTnd } from '../lib/devisPdf';
 
 interface OrdreLite {
   id: string;
@@ -85,6 +86,88 @@ export default function Tableau() {
         if (c.date_livraison && c.date_livraison < today) enRetard++;
       }
       return { enProduction, attenteOrdo, enRetard, terminees };
+    },
+  });
+
+  const extraKpis = useQuery({
+    queryKey: ['dashboard', 'extra_kpis', dateFrom, dateTo],
+    queryFn: async () => {
+      const from = dateFrom <= dateTo ? dateFrom : dateTo;
+      const to = dateFrom <= dateTo ? dateTo : dateFrom;
+      const [
+        pausesRes,
+        devisRes,
+        manquesRes,
+        reclamRes,
+        missionsRes,
+        missionBlocksRes,
+        rdRes,
+        stockLowRes,
+      ] = await Promise.all([
+        supabase
+          .from('commande_lignes')
+          .select('rd_express_qte_recue, rd_express_qte_faite')
+          .eq('rd_express_en_pause', true),
+        supabase
+          .from('commandes_devis')
+          .select('total_ttc, date_devis')
+          .gte('date_devis', from)
+          .lte('date_devis', to),
+        supabase
+          .from('demandes_manque_ordo')
+          .select('qte_manquante, statut')
+          .in('statut', ['en_attente', 'fournisseur', 'reassort_traceur', 'envoye_modeliste']),
+        supabase
+          .from('reclamations')
+          .select('id', { count: 'exact', head: true })
+          .neq('statut', 'cloturee'),
+        supabase
+          .from('missions_jour')
+          .select('id', { count: 'exact', head: true })
+          .eq('statut', 'en_cours'),
+        supabase
+          .from('missions_jour_reponses')
+          .select('id', { count: 'exact', head: true })
+          .eq('statut', 'non')
+          .eq('resolu', false),
+        supabase
+          .from('rd_collections')
+          .select('statut'),
+        supabase
+          .from('stock_matieres')
+          .select('stock_dispo, seuil_alerte'),
+      ]);
+
+      const pausedRows = pausesRes.data ?? [];
+      const pausedResteCoupe = pausedRows.reduce(
+        (s, r) => s + Math.max(0, Number(r.rd_express_qte_recue ?? 0) - Number(r.rd_express_qte_faite ?? 0)),
+        0,
+      );
+      const devisRows = devisRes.data ?? [];
+      const devisTotalTtc = devisRows.reduce((s, d) => s + (Number(d.total_ttc) || 0), 0);
+      const manqueRows = manquesRes.data ?? [];
+      const manqueTotalPcs = manqueRows.reduce((s, m) => s + (Number(m.qte_manquante) || 0), 0);
+      const rdRows = rdRes.data ?? [];
+      const rdEnCours = rdRows.filter((r) => r.statut !== 'tete_de_serie').length;
+      const rdValidees = rdRows.filter((r) => r.statut === 'tete_de_serie').length;
+      const lowMatieres = (stockLowRes.data ?? []).filter(
+        (m) => Number(m.stock_dispo) <= Number(m.seuil_alerte),
+      ).length;
+
+      return {
+        pausesExpress: pausedRows.length,
+        pausedResteCoupe,
+        devisCount: devisRows.length,
+        devisTotalTtc,
+        manquesOuverts: manqueRows.length,
+        manqueTotalPcs,
+        reclamationsOuvertes: reclamRes.count ?? 0,
+        prioritesActives: missionsRes.count ?? 0,
+        prioritesBloquees: missionBlocksRes.count ?? 0,
+        rdEnCours,
+        rdValidees,
+        lowMatieres,
+      };
     },
   });
 
@@ -253,6 +336,109 @@ export default function Tableau() {
             {periodStats.enCours} tâche(s) en cours
           </div>
         </div>
+      </div>
+
+      {/* KPIs complémentaires Direction : Express, Devis, Ruptures, Priorités, Réclamations, R&D */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <Link
+          to="/suivi-commandes"
+          className={`rounded-xl border p-3.5 shadow-sm transition-colors hover:border-ink ${
+            (extraKpis.data?.pausesExpress ?? 0) > 0 ? 'border-amber-300 bg-amber-50/50' : 'border-gray-200 bg-white'
+          }`}
+        >
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">⏸ Chaîne Express</div>
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className={`text-2xl font-extrabold ${(extraKpis.data?.pausesExpress ?? 0) > 0 ? 'text-amber-800' : 'text-ink'}`}>
+              {extraKpis.data?.pausesExpress ?? 0}
+            </span>
+            <span className="text-xs font-semibold text-amber-900">
+              {extraKpis.data?.pausedResteCoupe ?? 0} pcs coupées
+            </span>
+          </div>
+          <div className="mt-1 text-[11px] text-gray-500">Articles en pause (non produits)</div>
+        </Link>
+
+        <Link
+          to="/suivi-commandes"
+          className="rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm transition-colors hover:border-ink"
+        >
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">🧾 Devis (période)</div>
+          <div className="mt-1 flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-extrabold text-ink">{extraKpis.data?.devisCount ?? 0}</span>
+            <span className="truncate font-mono text-xs font-bold text-brand">
+              {formatTnd(extraKpis.data?.devisTotalTtc ?? 0)} DT
+            </span>
+          </div>
+          <div className="mt-1 text-[11px] text-gray-500">Total TTC devis émis</div>
+        </Link>
+
+        <Link
+          to="/reservations"
+          className={`rounded-xl border p-3.5 shadow-sm transition-colors hover:border-ink ${
+            (extraKpis.data?.manquesOuverts ?? 0) > 0 ? 'border-red-200 bg-red-50/40' : 'border-gray-200 bg-white'
+          }`}
+        >
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">🚨 Ruptures stock</div>
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className={`text-2xl font-extrabold ${(extraKpis.data?.manquesOuverts ?? 0) > 0 ? 'text-brand' : 'text-green-700'}`}>
+              {extraKpis.data?.manquesOuverts ?? 0}
+            </span>
+            <span className="text-xs font-semibold text-gray-600">
+              {extraKpis.data?.manqueTotalPcs ?? 0} pcs
+            </span>
+          </div>
+          <div className="mt-1 text-[11px] text-gray-500">
+            {extraKpis.data?.lowMatieres ?? 0} matière(s) sous seuil
+          </div>
+        </Link>
+
+        <Link
+          to="/"
+          className={`rounded-xl border p-3.5 shadow-sm transition-colors hover:border-ink ${
+            (extraKpis.data?.prioritesBloquees ?? 0) > 0 ? 'border-red-300 bg-red-50/50' : 'border-gray-200 bg-white'
+          }`}
+        >
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">🎯 Priorités actives</div>
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className="text-2xl font-extrabold text-ink">{extraKpis.data?.prioritesActives ?? 0}</span>
+            <span className={`text-xs font-bold ${(extraKpis.data?.prioritesBloquees ?? 0) > 0 ? 'text-brand' : 'text-green-700'}`}>
+              {(extraKpis.data?.prioritesBloquees ?? 0) > 0
+                ? `${extraKpis.data?.prioritesBloquees} bloquée(s)`
+                : '0 blocage'}
+            </span>
+          </div>
+          <div className="mt-1 text-[11px] text-gray-500">Missions du jour en cours</div>
+        </Link>
+
+        <Link
+          to="/rd-collections"
+          className="rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm transition-colors hover:border-ink"
+        >
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">✨ R&amp;D Collections</div>
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className="text-2xl font-extrabold text-ink">{extraKpis.data?.rdEnCours ?? 0}</span>
+            <span className="text-xs font-semibold text-green-700">
+              {extraKpis.data?.rdValidees ?? 0} tête(s) de série
+            </span>
+          </div>
+          <div className="mt-1 text-[11px] text-gray-500">En développement R&amp;D</div>
+        </Link>
+
+        <Link
+          to="/rapport-erreurs"
+          className={`rounded-xl border p-3.5 shadow-sm transition-colors hover:border-ink ${
+            (extraKpis.data?.reclamationsOuvertes ?? 0) > 0 ? 'border-amber-300 bg-amber-50/40' : 'border-gray-200 bg-white'
+          }`}
+        >
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">📋 Réclamations ST</div>
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className={`text-2xl font-extrabold ${(extraKpis.data?.reclamationsOuvertes ?? 0) > 0 ? 'text-amber-800' : 'text-green-700'}`}>
+              {extraKpis.data?.reclamationsOuvertes ?? 0}
+            </span>
+            <span className="text-xs font-semibold text-gray-600">ouvertes</span>
+          </div>
+          <div className="mt-1 text-[11px] text-gray-500">Voir aussi rapport erreurs →</div>
+        </Link>
       </div>
 
       {/* Avancement par poste atelier (tableau synthétique lisible) */}

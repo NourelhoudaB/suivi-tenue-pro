@@ -88,12 +88,47 @@ function useStockDashboardKpis(enabled: boolean) {
   });
 }
 
+function useOrdoVisibiliteKpis(enabled: boolean) {
+  return useQuery({
+    queryKey: ['ordo_visibilite_kpis'],
+    enabled,
+    queryFn: async () => {
+      const [pausesRes, manquesRes, tissusRes] = await Promise.all([
+        supabase
+          .from('commande_lignes')
+          .select('rd_express_qte_recue, rd_express_qte_faite')
+          .eq('rd_express_en_pause', true),
+        supabase
+          .from('demandes_manque_ordo')
+          .select('id', { count: 'exact', head: true })
+          .eq('statut', 'en_attente'),
+        supabase
+          .from('demandes_tissu')
+          .select('id', { count: 'exact', head: true })
+          .eq('statut', 'a_preparer'),
+      ]);
+      const pausedRows = pausesRes.data ?? [];
+      const pausedResteCoupe = pausedRows.reduce(
+        (s, r) => s + Math.max(0, Number(r.rd_express_qte_recue ?? 0) - Number(r.rd_express_qte_faite ?? 0)),
+        0,
+      );
+      return {
+        pausesExpress: pausedRows.length,
+        pausedResteCoupe,
+        manquesEnAttente: manquesRes.count ?? 0,
+        demandesTissu: tissusRes.count ?? 0,
+      };
+    },
+  });
+}
+
 export default function Home() {
   const { session, profile } = useAuth();
   const toShip = useToShipCount();
   const { data: notifs } = useNotifications();
   const [showMore, setShowMore] = useState(false);
   const stockKpis = useStockDashboardKpis(profile?.role === 'responsable_stock');
+  const ordoKpis = useOrdoVisibiliteKpis(profile?.role === 'ordo' || profile?.role === 'responsable');
   const canSeeEchanges = !!profile && ['ordo', 'responsable', 'commercial', 'graphiste', 'admin'].includes(profile.role);
   const { data: unreadEchanges = 0 } = useQuery({
     queryKey: ['commande_echanges', 'unread_count', session?.user.id],
@@ -331,6 +366,46 @@ export default function Home() {
             <IconChevron width={22} height={22} />
           </Link>
 
+          {/* Visibilité rapide Ordo : Pauses Chaîne Express, Ruptures stock, Demandes tissu */}
+          <div className="grid grid-cols-3 gap-2">
+            <Link
+              to="/etape/rd-express"
+              className={`flex flex-col items-center justify-center rounded-xl border p-2.5 text-center transition-colors hover:border-brand ${
+                (ordoKpis.data?.pausesExpress ?? 0) > 0 ? 'border-amber-400 bg-amber-50' : 'border-gray-200 bg-white'
+              }`}
+            >
+              <span className={`text-xl font-extrabold ${(ordoKpis.data?.pausesExpress ?? 0) > 0 ? 'text-amber-900' : 'text-ink'}`}>
+                {ordoKpis.data?.pausesExpress ?? 0}
+              </span>
+              <span className="text-[11px] font-semibold text-gray-700">⏸ Pauses Express</span>
+              {(ordoKpis.data?.pausedResteCoupe ?? 0) > 0 && (
+                <span className="text-[10px] font-bold text-amber-800">{ordoKpis.data?.pausedResteCoupe} coupées</span>
+              )}
+            </Link>
+            <Link
+              to="/plan-du-jour"
+              className={`flex flex-col items-center justify-center rounded-xl border p-2.5 text-center transition-colors hover:border-brand ${
+                (ordoKpis.data?.manquesEnAttente ?? 0) > 0 ? 'border-red-300 bg-red-50' : 'border-gray-200 bg-white'
+              }`}
+            >
+              <span className={`text-xl font-extrabold ${(ordoKpis.data?.manquesEnAttente ?? 0) > 0 ? 'text-brand' : 'text-ink'}`}>
+                {ordoKpis.data?.manquesEnAttente ?? 0}
+              </span>
+              <span className="text-[11px] font-semibold text-gray-700">🚨 Ruptures stock</span>
+            </Link>
+            <Link
+              to="/besoin"
+              className={`flex flex-col items-center justify-center rounded-xl border p-2.5 text-center transition-colors hover:border-brand ${
+                (ordoKpis.data?.demandesTissu ?? 0) > 0 ? 'border-blue-300 bg-blue-50' : 'border-gray-200 bg-white'
+              }`}
+            >
+              <span className={`text-xl font-extrabold ${(ordoKpis.data?.demandesTissu ?? 0) > 0 ? 'text-blue-900' : 'text-ink'}`}>
+                {ordoKpis.data?.demandesTissu ?? 0}
+              </span>
+              <span className="text-[11px] font-semibold text-gray-700">🧵 Demandes tissu</span>
+            </Link>
+          </div>
+
           <Section title="Suivi & retours">
             <RowLink
               to="/echanges-commandes"
@@ -342,8 +417,21 @@ export default function Home() {
             <RowLink
               to="/suivi-commandes"
               icon={<IconChart />}
-              title="Suivi des commandes"
-              sub="État par commande, branches Broderie/DTF & chaîne"
+              title="Suivi des commandes & Devis"
+              sub="État par commande, devis PDF, pauses Express & branches Broderie/DTF"
+            />
+            <RowLink
+              to="/etape/rd-express"
+              icon={<IconCheck />}
+              title="Poste R&D & Chaîne Express"
+              sub="Priorités, reçus Coupe, pauses (restes coupés) & descente finition"
+              badge={ordoKpis.data?.pausesExpress}
+            />
+            <RowLink
+              to="/chef-chaine"
+              icon={<IconLayers />}
+              title="Chef Chaîne 1 & 2"
+              sub="Commandes par chaîne, réceptions d'Étiquetage & fin de fabrication"
             />
             <RowLink
               to="/rd-collections"
@@ -355,7 +443,7 @@ export default function Home() {
               to="/sortie-chaine"
               icon={<IconTruck />}
               title="Sortie vers chaîne"
-              sub="Envoyer semi-fini vers Chaîne 1/2/Sous-traitant (stock auto)"
+              sub="Envoyer semi-fini vers Chaîne 1/2/Express/Sous-traitant (stock auto)"
             />
             <RowLink
               to="/bilan"
@@ -373,7 +461,7 @@ export default function Home() {
               to="/alertes"
               icon={<IconBell />}
               title="Alertes"
-              sub="Sorties R&D/Express → Finition, blocages et retards"
+              sub="Sorties R&D/Express → Finition, pauses, blocages et retards"
               badge={unreadNotifs}
             />
           </Section>
@@ -384,25 +472,29 @@ export default function Home() {
               onClick={() => setShowMore((v) => !v)}
               className="flex min-h-[44px] w-full items-center justify-between rounded border border-gray-200 bg-surface px-4 text-xs font-semibold text-gray-600"
             >
-              <span>{showMore ? '▾ Masquer les autres outils' : '▸ Autres outils (atelier, réservations, stock…)'}</span>
+              <span>{showMore ? '▾ Masquer les autres postes & outils' : '▸ Tous les postes atelier, stocks & outils'}</span>
             </button>
 
             {showMore && (
               <div className="mt-2 flex flex-col gap-2">
-                <RowLink to="/referentiel-articles" icon={<IconLayers />} title="Référentiel Articles & Arbitrage" sub="Arbitrer les lignes incertaines avec photo et gérer les articles officiels" />
-                <RowLink to="/clients" icon={<IconUsers />} title="Clients & Téléphones" sub="Téléphone principal, secours, hors service, inversion & historique" />
-                <RowLink to="/rapport-erreurs" icon={<IconReport />} title="Rapport mensuel des erreurs" sub="Corrections tracées, téléphones, doublons, inventaire et blocages" />
-                <RowLink to="/inventaire-journalier" icon={<IconStock />} title="Inventaire journalier & TEP (lecture)" sub="Consulter l'inventaire du jour, catalogue Tenue Pro et TEP" />
-                <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Produits finis réservés depuis le stock" />
-                <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
+                <RowLink to="/etape/graphiste" icon={<IconLayers />} title="Poste Graphiste (Logos)" sub="Conceptions logo (.AI, .PDF, .SVG, .PNG) vers Broderie & DTF" />
+                <RowLink to="/etape/modeliste" icon={<IconLayers />} title="Poste Modéliste" sub="Fiches modéliste et fichiers .plt vers Traceur" />
+                <RowLink to="/etape/traceur" icon={<IconLayers />} title="Poste Traceur" sub="Fiches tracé, laizes, tissus et demandes magasin" />
+                <RowLink to="/etape/matelassage" icon={<IconLayers />} title="Poste Matelassage" sub="Suivi matelassage du jour" />
+                <RowLink to="/etape/coupe" icon={<IconLayers />} title="Poste Coupe" sub="File de coupe et pièces coupées envoyées en semi-fini" />
+                <RowLink to="/etape/etiquetage" icon={<IconLayers />} title="Poste Étiquetage" sub="Reste coupé, prêt couture & chaînes" />
                 <RowLink to="/etape/impression" icon={<IconLayers />} title="Poste Impression (DTF)" sub="Test, validation, lancement & presse DTF" />
                 <RowLink to="/etape/picage" icon={<IconLayers />} title="Poste Picage (Broderie)" sub="Test, validation & fiche technique Wilcom" />
                 <RowLink to="/etape/broderie" icon={<IconLayers />} title="Poste Machine Broderie" sub="Démarrer / Terminer & durée automatique" />
-                <RowLink to="/etape/rd-express" icon={<IconCheck />} title="Poste R&D & Chaîne Express" sub="Validation travail terminé & descente finition" />
-                <RowLink to="/etape/etiquetage" icon={<IconLayers />} title="Poste Étiquetage" sub="Reste coupé, prêt couture & chaînes" />
                 <RowLink to="/etape/semi_fini" icon={<IconStock />} title="Stock Semi-fini & Sorties chaîne" sub="État actuel coupé / prêt à couture et sorties" />
+                <RowLink to="/inventaire-journalier" icon={<IconStock />} title="Inventaire journalier & TEP (lecture)" sub="Consulter l'inventaire du jour, catalogue Tenue Pro et TEP" />
+                <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Produits finis réservés depuis le stock" />
+                <RowLink to="/referentiel-articles" icon={<IconLayers />} title="Référentiel Articles & Arbitrage" sub="Arbitrer les lignes incertaines avec photo et gérer les articles officiels" />
+                <RowLink to="/clients" icon={<IconUsers />} title="Clients & Téléphones" sub="Téléphone principal, secours, hors service, inversion & historique" />
+                <RowLink to="/rapport-erreurs" icon={<IconReport />} title="Rapport mensuel des erreurs" sub="Corrections tracées, téléphones, doublons, inventaire et blocages" />
+                <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
                 <RowLink to="/ordres" icon={<IconLayers />} title="Ordres de production" sub="Suivi par étape et file de coupe" />
-                <RowLink to="/tableau" icon={<IconChart />} title="Tableau de bord" sub="Vue globale atelier" />
+                <RowLink to="/tableau" icon={<IconChart />} title="Tableau de bord & KPIs" sub="Vue globale direction, charge et indicateurs" />
                 <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes en attente" badge={toShip.data} />
                 <RowLink to="/besoin" icon={<IconCalc />} title="Besoin & Matières" sub="Stock et consommations" />
               </div>
