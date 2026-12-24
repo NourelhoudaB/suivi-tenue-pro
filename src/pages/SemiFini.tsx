@@ -358,6 +358,7 @@ function SemiFiniTaskCard({ task, userId }: { task: TacheJour; userId: string })
 export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
   const { session, hasAnyRole } = useAuth();
   const canEditSf = hasAnyRole(['etiquetage', 'responsable', 'ordo', 'responsable_stock', 'semi_fini', 'coupe']);
+  const canFreeTextArticle = hasAnyRole(['etiquetage']);
   const qc = useQueryClient();
   const toast = useToast();
   const [tab, setTab] = useState<'stock' | 'bilan' | 'taches'>('stock');
@@ -450,7 +451,10 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
 
   const addArticle = useMutation({
     mutationFn: async () => {
-      if (!articleId || !article.trim()) throw new Error('Choisissez un article officiel dans le référentiel');
+      if (!article.trim()) throw new Error('Indiquez ou choisissez un article');
+      if (!canFreeTextArticle && !articleId) {
+        throw new Error('Choisissez un article officiel dans le référentiel');
+      }
       const dt = dateEntree || todayDateStr();
       const validRows = tailleRows.filter((r) => r.taille.trim() !== '' || r.quantite.trim() !== '');
       const rowsToInsert = validRows.length > 0 ? validRows : [{ taille: '', quantite: '' }];
@@ -635,9 +639,23 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
               >
                 <h2 className="font-serif text-base font-bold text-ink">Ajouter au stock Semi-fini</h2>
                 <ArticlePicker
-                  label="Article ou Composant officiel (Référentiel) *"
+                  label={
+                    canFreeTextArticle
+                      ? 'Article ou Composant (rechercher ou écrire si absent) *'
+                      : 'Article ou Composant officiel (Référentiel) *'
+                  }
+                  placeholder={
+                    canFreeTextArticle
+                      ? 'Rechercher un article ou écrire son nom directement…'
+                      : 'Rechercher un article (ex: Sweatshirt, swit, Baristo, Pantalon…)'
+                  }
                   selectedId={articleId}
                   selectedName={article}
+                  allowFreeText={canFreeTextArticle}
+                  onFreeTextChange={(txt) => {
+                    setArticle(txt);
+                    setArticleId(null);
+                  }}
                   categories={['catalogue', 'tep', 'valide', 'composant']}
                   onSelect={(refArt) => {
                     setArticleId(refArt.id);

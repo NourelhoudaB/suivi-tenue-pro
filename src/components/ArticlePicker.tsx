@@ -14,6 +14,8 @@ interface ArticlePickerProps {
   selectedName?: string;
   categories?: CategorieArticle[]; // ex. ['catalogue', 'tep', 'valide'] ou inclure 'composant' en semi-fini
   placeholder?: string;
+  allowFreeText?: boolean;
+  onFreeTextChange?: (text: string) => void;
   onSelect: (article: ArticleReferentiel) => void;
   className?: string;
 }
@@ -38,6 +40,8 @@ export function ArticlePicker({
   selectedName,
   categories,
   placeholder = 'Rechercher un article (ex: Sweatshirt, swit, Baristo, Pantalon…)',
+  allowFreeText = false,
+  onFreeTextChange,
   onSelect,
   className = '',
 }: ArticlePickerProps) {
@@ -161,26 +165,36 @@ export function ArticlePicker({
     <div className={`relative flex flex-col gap-1.5 ${className}`}>
       {label && <label className="block text-xs font-semibold text-gray-700">{label}</label>}
 
-      {/* Article sélectionné affiché clairement */}
-      {selectedArticle && !open ? (
+      {/* Article sélectionné (officiel ou saisie libre autorisée) affiché clairement */}
+      {(selectedArticle || (allowFreeText && selectedName?.trim())) && !open ? (
         <div className="flex items-center justify-between gap-2 rounded-xl border-2 border-brand/40 bg-white px-3 py-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            {selectedArticle.image_url ? (
+            {selectedArticle?.image_url ? (
               <img src={selectedArticle.image_url} alt="" className="h-9 w-9 shrink-0 rounded border object-cover" />
             ) : (
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-surface text-sm">📦</span>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-surface text-sm">
+                {selectedArticle ? '📦' : '✎'}
+              </span>
             )}
             <div className="min-w-0 flex-1">
-              <div className="break-words text-sm font-bold leading-snug text-ink">{selectedArticle.nom_officiel}</div>
-              <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${CAT_BADGES[selectedArticle.categorie].cls}`}>
-                {CAT_BADGES[selectedArticle.categorie].label}
-              </span>
+              <div className="break-words text-sm font-bold leading-snug text-ink">
+                {selectedArticle ? selectedArticle.nom_officiel : selectedName?.trim()}
+              </div>
+              {selectedArticle ? (
+                <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${CAT_BADGES[selectedArticle.categorie].cls}`}>
+                  {CAT_BADGES[selectedArticle.categorie].label}
+                </span>
+              ) : (
+                <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                  Saisie libre
+                </span>
+              )}
             </div>
           </div>
           <button
             type="button"
             onClick={() => {
-              setQuery('');
+              setQuery(selectedArticle ? '' : (selectedName ?? ''));
               setOpen(true);
             }}
             className="min-h-[34px] shrink-0 rounded-lg border border-gray-300 bg-surface px-2.5 text-xs font-bold text-ink hover:border-brand hover:text-brand"
@@ -196,7 +210,9 @@ export function ArticlePicker({
             onFocus={() => setOpen(true)}
             onBlur={() => setTimeout(() => setOpen(false), 200)}
             onChange={(e) => {
-              setQuery(e.target.value);
+              const v = e.target.value;
+              setQuery(v);
+              if (allowFreeText) onFreeTextChange?.(v);
               setOpen(true);
             }}
             className="!min-h-[44px] w-full rounded-r-none text-sm"
@@ -232,6 +248,22 @@ export function ArticlePicker({
               ✕ Fermer
             </button>
           </div>
+          {allowFreeText && query.trim() && (
+            <div className="border-b border-amber-200 bg-amber-50 p-2">
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onFreeTextChange?.(query.trim());
+                  setOpen(false);
+                }}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border-2 border-amber-500 bg-white px-3 py-2 text-sm font-bold text-ink hover:bg-amber-100"
+              >
+                ✎ Utiliser « {query.trim()} » (article non listé)
+              </button>
+            </div>
+          )}
+
           {filtered.length === 0 ? (
             <div className="p-3 text-sm text-gray-500">
               Aucun article officiel trouvé pour « {query.trim()} ».
