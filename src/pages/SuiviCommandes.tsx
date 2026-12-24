@@ -25,6 +25,7 @@ import { ArticlePicker } from '../components/ArticlePicker';
 import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StockReceptionsPanel } from '../components/StockReceptionsPanel';
+import DevisCommandeModal, { type DevisSourceCommande } from '../components/DevisCommandeModal';
 import { useToast } from '../components/Toast';
 
 const TAILLES_EDIT_RAPIDES = ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', 'T1', 'T2', 'T3', 'Standard'];
@@ -75,8 +76,11 @@ interface CommandeSuiviRow {
     qte_manquante?: number;
     reservation_id?: string | null;
     modele_base_type?: string | null;
+    rd_express_qte_recue?: number;
     rd_express_qte_faite?: number;
     rd_express_qte_finition?: number;
+    rd_express_en_pause?: boolean;
+    rd_express_pause_pour_ref?: string;
     modeles?: { nom: string } | null;
   }[];
 }
@@ -224,10 +228,12 @@ export function CommandesStatusTable({
 }) {
   const { session, profile, hasAnyRole } = useAuth();
   const canManageRdExpress = hasAnyRole(['ordo', 'responsable', 'responsable_rd_express']);
+  const canAccessDevis = hasAnyRole(['commercial', 'ordo', 'responsable', 'admin']);
   const isCommercial = hasAnyRole(['commercial', 'graphiste']);
   const canEditOrderRole = hasAnyRole(['commercial', 'graphiste', 'ordo']);
   const qc = useQueryClient();
   const toast = useToast();
+  const [devisCommande, setDevisCommande] = useState<DevisSourceCommande | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'retard' | 'bloquee' | 'attente_ordo' | 'en_cours' | 'livree'>('all');
   const [commercialFilter, setCommercialFilter] = useState<string>('all');
@@ -541,7 +547,7 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_pour_ref, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(120);
       if (error) throw error;
@@ -916,6 +922,11 @@ export function CommandesStatusTable({
             const rdFin = rawLines.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
             const rdAllFin = rdTotal > 0 ? rdFin >= rdTotal : Boolean(cmd.rd_express_finition);
             const rdPartFin = !rdAllFin && rdFin > 0;
+            const rdPausedLines = rawLines.filter((l) => l.rd_express_en_pause);
+            const rdPausedResteCoupe = rdPausedLines.reduce(
+              (s, l) => s + Math.max(0, Number(l.rd_express_qte_recue ?? 0) - Number(l.rd_express_qte_faite ?? 0)),
+              0,
+            );
             const doneTaskCount = cmdTasksList.filter((t) => t.statut === 'termine').length;
             const inProgTaskCount = cmdTasksList.filter((t) => t.statut === 'en_cours').length;
             const progressPct = progress.livree
@@ -1081,6 +1092,11 @@ export function CommandesStatusTable({
                           🚨 Rupture ({totalRupturePcs} pcs)
                         </span>
                       )}
+                      {rdPausedLines.length > 0 && (
+                        <span className="inline-block rounded-md border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                          ⏸ Pause Express ({rdPausedResteCoupe} coupées)
+                        </span>
+                      )}
                     </div>
                     <div className="mt-0.5 truncate text-[11px] text-gray-600">
                       {isBlocked && blockedMotifs[0]
@@ -1102,6 +1118,32 @@ export function CommandesStatusTable({
                     <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-bold text-ink ring-1 ring-gray-200">
                       {totalPcs} pcs
                     </span>
+                    {canAccessDevis && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDevisCommande({
+                            id: cmd.id,
+                            reference: cmd.reference,
+                            clientNom: cmd.clients?.nom || 'Client',
+                            clientTel: cmd.clients?.telephone ?? null,
+                            lignes: rawLines.map((l) => {
+                              const offName = l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article';
+                              const details = [l.couleur, l.taille ? `T.${l.taille}` : ''].filter(Boolean).join(' · ');
+                              return {
+                                id: l.id,
+                                produit: details ? `${offName} (${details})` : offName,
+                                quantite: l.quantite,
+                              };
+                            }),
+                          });
+                        }}
+                        className="rounded-md border border-brand/40 bg-red-50 px-2 py-1 text-[11px] font-bold text-brand hover:bg-brand hover:text-white"
+                      >
+                        🧾 Devis
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -1145,6 +1187,11 @@ export function CommandesStatusTable({
                       {parsedUrgence && (
                         <span className="rounded bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-ink">
                           ⚡ {parsedUrgence}
+                        </span>
+                      )}
+                      {rdPausedLines.length > 0 && (
+                        <span className="rounded border border-amber-400 bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                          ⏸ Pause Express · {rdPausedResteCoupe} pcs coupées restantes
                         </span>
                       )}
                     </div>
@@ -1241,6 +1288,31 @@ export function CommandesStatusTable({
                           </button>
                         )}
                       </>
+                    )}
+                    {!compact && canAccessDevis && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDevisCommande({
+                            id: cmd.id,
+                            reference: cmd.reference,
+                            clientNom: cmd.clients?.nom || 'Client',
+                            clientTel: cmd.clients?.telephone ?? null,
+                            lignes: rawLines.map((l) => {
+                              const offName = l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article';
+                              const details = [l.couleur, l.taille ? `T.${l.taille}` : ''].filter(Boolean).join(' · ');
+                              return {
+                                id: l.id,
+                                produit: details ? `${offName} (${details})` : offName,
+                                quantite: l.quantite,
+                              };
+                            }),
+                          })
+                        }
+                        className="min-h-[32px] rounded-md border border-brand/40 bg-red-50 px-2.5 text-xs font-bold text-brand transition-colors hover:bg-brand hover:text-white"
+                      >
+                        🧾 Devis
+                      </button>
                     )}
                     {isExpanded && !compact && (
                       <>
@@ -1927,6 +1999,9 @@ export function CommandesStatusTable({
             );
           })}
         </div>
+      )}
+      {devisCommande && (
+        <DevisCommandeModal commande={devisCommande} onClose={() => setDevisCommande(null)} />
       )}
     </div>
   );

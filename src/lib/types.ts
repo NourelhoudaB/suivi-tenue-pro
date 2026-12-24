@@ -184,8 +184,34 @@ export interface Ligne {
   qte_reservee?: number;
   qte_manquante?: number;
   modele_base_type?: ModeleBaseType | null;
+  rd_express_qte_recue?: number;
   rd_express_qte_faite?: number;
   rd_express_qte_finition?: number;
+  rd_express_en_pause?: boolean;
+  rd_express_pause_at?: string | null;
+  rd_express_pause_motif?: string;
+  rd_express_pause_pour_ref?: string;
+}
+
+export interface RdExpressPause {
+  id: string;
+  commande_id: string;
+  commande_ligne_id: string;
+  article: string;
+  couleur: string;
+  taille: string;
+  qte_commandee: number;
+  qte_recue: number;
+  qte_finie: number;
+  qte_reste_coupe: number;
+  priorite_pour_ref: string;
+  motif: string;
+  statut: 'en_pause' | 'reprise';
+  paused_by: string | null;
+  paused_by_nom: string;
+  paused_at: string;
+  resumed_by: string | null;
+  resumed_at: string | null;
 }
 export interface SortieTissu {
   id: string;

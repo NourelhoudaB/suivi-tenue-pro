@@ -42,6 +42,8 @@ const MAP: Record<string, string[]> = {
   demandes_tissu: ['demandes_tissu'],
   chaine_fins_taches: ['chaine_fins_taches', 'commandes'],
   chaine_receptions: ['chaine_receptions'],
+  rd_express_pauses: ['rd_express_pauses', 'commandes'],
+  commandes_devis: ['commandes_devis'],
   profiles: ['profiles'],
 };
 

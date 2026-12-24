@@ -508,6 +508,15 @@ function MissionBonCommandeModal({
   );
 }
 
+import { rankActiveMissions } from '../lib/rdExpress';
+
+function priorityOrderBadgeClass(ordre: number): string {
+  if (ordre === 1) return 'bg-brand text-white shadow-sm';
+  if (ordre === 2) return 'bg-amber-500 text-white shadow-sm';
+  if (ordre === 3) return 'bg-ink text-white';
+  return 'bg-gray-600 text-white';
+}
+
 /** Bandeau compact visible sur TOUS les comptes en haut de l'application dès qu'une Mission du jour est active. */
 export function MissionDuJourStrip() {
   const today = todayDateStr();
@@ -516,147 +525,134 @@ export function MissionDuJourStrip() {
   const [zoomImg, setZoomImg] = useState<PickedImage | null>(null);
   const [bonMissionId, setBonMissionId] = useState<string | null>(null);
 
+  const ranked = useMemo(() => rankActiveMissions(active), [active]);
   const enriched = useMissionsEnriched(active);
 
-  if (active.length === 0) return null;
+  if (ranked.length === 0) return null;
 
-  const top = active[0];
-  const topMeta = enriched[top.id];
-  const activeBonMission = bonMissionId ? active.find((m) => m.id === bonMissionId) : null;
-  const activeBonMeta = activeBonMission ? enriched[activeBonMission.id] : null;
+  const activeBonEntry = bonMissionId ? ranked.find((r) => r.mission.id === bonMissionId) : null;
+  const activeBonMeta = activeBonEntry ? enriched[activeBonEntry.mission.id] : null;
 
   return (
     <>
-      <div className="no-print border-b border-amber-300 bg-amber-50 text-amber-950">
-        <div className="mx-auto max-w-4xl px-4 py-1.5 sm:px-6">
+      <div className="no-print border-b border-amber-300 bg-amber-50/95 text-amber-950">
+        <div className="mx-auto max-w-4xl px-3 py-1.5 sm:px-6">
+          {/* Barre repliée : ordre 1, 2, 3… immédiatement lisible en un coup d'œil */}
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
             className="flex w-full items-center justify-between gap-2 text-left text-xs"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <span className="shrink-0 rounded bg-brand px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
-                🎯 Mission du jour
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-wider text-brand">
+                Priorités
               </span>
-              {topMeta?.images[0] && (
-                <img
-                  src={topMeta.images[0].url}
-                  alt={topMeta.images[0].titre}
-                  referrerPolicy="no-referrer"
-                  className="h-6 w-6 shrink-0 rounded border border-amber-300 bg-white object-cover"
-                />
-              )}
-              <span className="truncate font-bold">
-                #{top.priorite_rang} {top.commande_ref || 'Commande prioritaire'}
-                {top.client_nom ? ` · ${top.client_nom}` : ''}
-                {top.objectif ? ` — ${top.objectif}` : ''}
-              </span>
-              {active.length > 1 && (
+              {ranked.slice(0, 3).map(({ mission: m, ordre }) => (
+                <span
+                  key={m.id}
+                  className="inline-flex max-w-[230px] items-center gap-1.5 rounded-md border border-amber-200 bg-white px-1.5 py-0.5 shadow-2xs"
+                >
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] font-black ${priorityOrderBadgeClass(ordre)}`}
+                  >
+                    {ordre}
+                  </span>
+                  <span className="truncate text-[11px] font-bold text-ink">
+                    {m.client_nom || m.commande_ref || 'Commande'}
+                  </span>
+                </span>
+              ))}
+              {ranked.length > 3 && (
                 <span className="shrink-0 rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-extrabold text-amber-950">
-                  +{active.length - 1} autre{active.length - 1 > 1 ? 's' : ''}
+                  +{ranked.length - 3}
                 </span>
               )}
             </div>
             <span className="shrink-0 text-[11px] font-bold text-amber-900">
-              {expanded ? '▲' : '▼ Voir tout'}
+              {expanded ? '▲' : '▼ Détails'}
             </span>
           </button>
 
+          {/* Liste dépliée épurée : 1 ligne claire par priorité (1, 2, 3…) */}
           {expanded && (
-            <div className="mt-2 flex flex-col gap-2 border-t border-amber-200 pb-1.5 pt-2">
-              {active.map((m) => {
+            <div className="mt-2 flex flex-col gap-1.5 border-t border-amber-200 pb-1 pt-2">
+              {ranked.map(({ mission: m, ordre }) => {
                 const meta = enriched[m.id];
                 const imgs = meta?.images ?? [];
                 const lignes = meta?.lignes ?? [];
+                const firstLigne = lignes[0];
                 return (
                   <div
                     key={m.id}
-                    className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-white p-2.5 text-xs shadow-sm"
+                    className={`flex items-center gap-2.5 rounded-lg border bg-white px-2.5 py-2 text-xs ${
+                      ordre === 1 ? 'border-brand/50 bg-red-50/30' : 'border-amber-200'
+                    }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    {/* Gros repère numéroté 1, 2, 3… */}
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-black ${priorityOrderBadgeClass(ordre)}`}
+                      title={`Priorité n°${ordre}`}
+                    >
+                      {ordre}
+                    </span>
+
+                    {/* Miniature discrète cliquable */}
+                    {imgs[0] && (
+                      <button
+                        type="button"
+                        onClick={() => setZoomImg(imgs[0])}
+                        className="shrink-0 overflow-hidden rounded border border-gray-200 hover:border-brand"
+                        title="Agrandir la photo"
+                      >
+                        <img
+                          src={imgs[0].url}
+                          alt={imgs[0].titre}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          className="h-9 w-9 object-cover"
+                        />
+                      </button>
+                    )}
+
+                    {/* Infos essentielles sur 2 lignes max */}
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-                          #{m.priorite_rang}
-                        </span>
-                        <span className="font-mono font-bold text-ink">{m.commande_ref || 'Priorité'}</span>
+                        <span className="font-bold text-ink">{m.client_nom || 'Client'}</span>
+                        {m.commande_ref && (
+                          <span className="font-mono text-[11px] font-semibold text-gray-600">{m.commande_ref}</span>
+                        )}
                         {m.date !== today && (
-                          <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-900">
+                          <span className="rounded bg-blue-50 px-1.5 py-0.2 text-[10px] font-semibold text-blue-800">
                             {formatDate(m.date)}
                           </span>
                         )}
-                        {m.client_nom && <span className="font-semibold text-gray-700">· {m.client_nom}</span>}
-                        {m.objectif && <span className="text-gray-700">— {m.objectif}</span>}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {meta?.cmd && (
-                          <button
-                            type="button"
-                            onClick={() => setBonMissionId(m.id)}
-                            className="inline-flex min-h-[28px] items-center gap-1 rounded-md bg-ink px-2.5 py-1 text-[11px] font-bold text-white hover:bg-gray-800"
-                          >
-                            📄 Bon de commande{meta.totalPcs > 0 ? ` (${meta.totalPcs} pcs)` : ''}
-                          </button>
-                        )}
-                        {m.created_by_nom && (
-                          <span className="text-[10px] text-gray-500">par {m.created_by_nom}</span>
+                        {m.objectif && (
+                          <span className="truncate text-[11px] text-amber-900">— {m.objectif}</span>
                         )}
                       </div>
+                      {firstLigne && (
+                        <div className="mt-0.5 truncate text-[11px] text-gray-600">
+                          <strong className="text-ink">{firstLigne.modeles?.nom || 'Article'}</strong>
+                          {firstLigne.couleur ? ` · ${firstLigne.couleur}` : ''}
+                          {firstLigne.taille ? ` · ${firstLigne.taille}` : ''}
+                          <span className="ml-1 font-extrabold text-brand">×{firstLigne.quantite}</span>
+                          {lignes.length > 1 && (
+                            <span className="ml-1.5 text-gray-500">+{lignes.length - 1} autre(s)</span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
-                    {/* Photos des articles + aperçu des articles commandés */}
-                    {(imgs.length > 0 || lignes.length > 0) && (
-                      <div className="flex flex-wrap items-start gap-3 border-t border-gray-100 pt-2">
-                        {imgs.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {imgs.map((img, i) => (
-                              <button
-                                key={`${img.url}-${i}`}
-                                type="button"
-                                onClick={() => setZoomImg(img)}
-                                className="overflow-hidden rounded-md border border-gray-200 bg-surface transition-colors hover:border-brand"
-                                title={img.titre || 'Agrandir la photo'}
-                              >
-                                <img
-                                  src={img.url}
-                                  alt={img.titre}
-                                  referrerPolicy="no-referrer"
-                                  loading="lazy"
-                                  className="h-14 w-14 object-cover"
-                                />
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        {lignes.length > 0 && (
-                          <div className="min-w-0 flex-1">
-                            <div className="mb-1 text-[10px] font-extrabold uppercase tracking-wide text-gray-500">
-                              Articles commandés ({meta.totalPcs} pcs)
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {lignes.slice(0, 6).map((l) => (
-                                <span
-                                  key={l.id}
-                                  className="inline-flex items-center gap-1 rounded bg-surface px-2 py-0.5 text-[11px] text-ink ring-1 ring-gray-200"
-                                >
-                                  <strong className="font-bold">{l.modeles?.nom || 'Article'}</strong>
-                                  {l.couleur && <span className="text-gray-600">· {l.couleur}</span>}
-                                  {l.taille && <span className="text-gray-600">· {l.taille}</span>}
-                                  <span className="font-extrabold text-brand">×{l.quantite}</span>
-                                </span>
-                              ))}
-                              {lignes.length > 6 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setBonMissionId(m.id)}
-                                  className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950 hover:bg-amber-200"
-                                >
-                                  +{lignes.length - 6} autres…
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                    {/* Bouton compact Bon de commande */}
+                    {meta?.cmd && (
+                      <button
+                        type="button"
+                        onClick={() => setBonMissionId(m.id)}
+                        className="shrink-0 rounded-md border border-gray-300 bg-surface px-2.5 py-1.5 text-[11px] font-bold text-ink hover:border-ink hover:bg-ink hover:text-white"
+                        title="Ouvrir le Bon de commande complet"
+                      >
+                        📄 {meta.totalPcs > 0 ? `${meta.totalPcs} pcs` : 'Bon'}
+                      </button>
                     )}
                   </div>
                 );
@@ -666,9 +662,9 @@ export function MissionDuJourStrip() {
         </div>
       </div>
 
-      {activeBonMission && activeBonMeta?.cmd && (
+      {activeBonEntry && activeBonMeta?.cmd && (
         <MissionBonCommandeModal
-          mission={activeBonMission}
+          mission={activeBonEntry.mission}
           cmd={activeBonMeta.cmd}
           images={activeBonMeta.images}
           onClose={() => setBonMissionId(null)}
@@ -1104,8 +1100,9 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
         </p>
       ) : (
         <div className="mt-3 flex flex-col gap-2.5">
-          {missions.map((m) => {
-            const isTop = m.priorite_rang === 1 && m.statut === 'en_cours';
+          {missions.map((m, idx) => {
+            const displayOrdre = m.statut === 'en_cours' ? idx + 1 : m.priorite_rang;
+            const isTop = displayOrdre === 1 && m.statut === 'en_cours';
             const isLivree = m.statut === 'livree';
             const meta = enriched[m.id];
             const cmd = meta?.cmd ?? null;
@@ -1127,15 +1124,13 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-1 items-start gap-2.5">
                     <span
-                      className={`mt-0.5 flex h-6 min-w-[28px] shrink-0 items-center justify-center rounded-md px-1.5 text-xs font-extrabold ${
+                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-black ${
                         isLivree
                           ? 'bg-green-600 text-white'
-                          : isTop
-                            ? 'bg-brand text-white'
-                            : 'bg-ink text-white'
+                          : priorityOrderBadgeClass(displayOrdre)
                       }`}
                     >
-                      #{m.priorite_rang}
+                      {displayOrdre}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">

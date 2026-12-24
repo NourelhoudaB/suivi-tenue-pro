@@ -551,7 +551,7 @@ export default function Home() {
           >
             <div>
               <div className="font-serif text-lg font-bold">Responsable R&amp;D &amp; Chaîne Express</div>
-              <div className="text-xs text-white/85">Valider le travail terminé et la descente à la finition</div>
+              <div className="text-xs text-white/85">Priorités, articles reçus d&apos;après Coupe, pauses priorité &amp; descente finition</div>
             </div>
             <IconChevron width={22} height={22} />
           </Link>
