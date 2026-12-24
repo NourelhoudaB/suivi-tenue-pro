@@ -159,6 +159,11 @@ export default function Home() {
             <RowLink to="/suivi-commandes" icon={<IconChart />} title="Liste des commandes" sub="Consulter toutes les commandes et leur suivi" />
             <RowLink to="/alertes" icon={<IconBell />} title="Messagerie interne & Alertes" sub="Envoyer et recevoir des messages avec toute l'équipe" badge={unreadNotifs} />
           </Section>
+
+          <Section title="Consultation stocks (lecture seule)">
+            <RowLink to="/reservations" icon={<IconStock />} title="Stock produits finis" sub="Consulter les produits finis disponibles (lecture seule)" />
+            <RowLink to="/etape/semi_fini" icon={<IconLayers />} title="Stock Semi-fini" sub="Consulter le stock semi-fini disponible (lecture seule)" />
+          </Section>
         </>
       )}
 

@@ -1793,10 +1793,12 @@ export function ReservationsStockPanel({
 function CatalogueProduitsFinis() {
   const { hasAnyRole } = useAuth();
   const isManager = hasAnyRole(['admin', 'responsable', 'ordo']);
+  const canEditStock = hasAnyRole(['admin', 'responsable', 'ordo', 'responsable_stock']);
   const qc = useQueryClient();
   const toast = useToast();
   const { data: catalogue = [] } = useCatalogueProduits();
   const [syncing, setSyncing] = useState(false);
+  const [searchStock, setSearchStock] = useState('');
   const [article, setArticle] = useState('');
   const [couleur, setCouleur] = useState('');
   const [taille, setTaille] = useState('');
@@ -1969,53 +1971,68 @@ function CatalogueProduitsFinis() {
         )}
       </Card>
 
-      <Card className="flex flex-col gap-3 p-4">
-        <h2 className="font-serif text-base font-bold text-ink">+ Ajouter un produit fini en stock</h2>
-        <div className="grid gap-2.5 sm:grid-cols-3">
-          <SearchableCombo
-            label="Produit (Tenue Pro) *"
-            placeholder="Rechercher ou saisir…"
-            value={article}
-            options={catOptions}
-            onChangeText={setArticle}
-            onSelect={(opt) => {
-              setArticle(opt.label);
-              if (opt.couleur) setCouleur(opt.couleur);
-            }}
-          />
-          <SearchableCombo
-            label="Couleur"
-            placeholder="Ex: Noir, Blanc…"
-            value={couleur}
-            options={colOptions}
-            onChangeText={setCouleur}
-            onSelect={(opt) => setCouleur(opt.label)}
-          />
-          <SearchableCombo
-            label="Taille"
-            placeholder="Ex: M, L, XL…"
-            value={taille}
-            options={tOptions}
-            onChangeText={setTaille}
-            onSelect={(opt) => setTaille(opt.label)}
-          />
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-gray-700">Quantité dispo</label>
-            <Input type="number" min={0} value={quantite} onChange={(e) => setQuantite(e.target.value)} className="!min-h-[42px] w-full text-sm font-bold" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-gray-700">Seuil alerte</label>
-            <Input type="number" min={0} value={seuil} onChange={(e) => setSeuil(e.target.value)} className="!min-h-[42px] w-full text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-gray-700">Emplacement</label>
-            <Input placeholder="Ex: Rayon A2" value={emplacement} onChange={(e) => setEmplacement(e.target.value)} className="!min-h-[42px] w-full text-sm" />
-          </div>
+      {!canEditStock && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-900">
+          👁 Mode consultation seule : vous pouvez consulter et rechercher le stock produits finis disponible.
         </div>
-        <Btn disabled={addItem.isPending} onClick={() => addItem.mutate()} block>
-          {addItem.isPending ? 'Enregistrement…' : '✔ Ajouter au stock produits finis'}
-        </Btn>
-      </Card>
+      )}
+
+      {canEditStock && (
+        <Card className="flex flex-col gap-3 p-4">
+          <h2 className="font-serif text-base font-bold text-ink">+ Ajouter un produit fini en stock</h2>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            <SearchableCombo
+              label="Produit (Tenue Pro) *"
+              placeholder="Rechercher ou saisir…"
+              value={article}
+              options={catOptions}
+              onChangeText={setArticle}
+              onSelect={(opt) => {
+                setArticle(opt.label);
+                if (opt.couleur) setCouleur(opt.couleur);
+              }}
+            />
+            <SearchableCombo
+              label="Couleur"
+              placeholder="Ex: Noir, Blanc…"
+              value={couleur}
+              options={colOptions}
+              onChangeText={setCouleur}
+              onSelect={(opt) => setCouleur(opt.label)}
+            />
+            <SearchableCombo
+              label="Taille"
+              placeholder="Ex: M, L, XL…"
+              value={taille}
+              options={tOptions}
+              onChangeText={setTaille}
+              onSelect={(opt) => setTaille(opt.label)}
+            />
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-700">Quantité dispo</label>
+              <Input type="number" min={0} value={quantite} onChange={(e) => setQuantite(e.target.value)} className="!min-h-[42px] w-full text-sm font-bold" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-700">Seuil alerte</label>
+              <Input type="number" min={0} value={seuil} onChange={(e) => setSeuil(e.target.value)} className="!min-h-[42px] w-full text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-700">Emplacement</label>
+              <Input placeholder="Ex: Rayon A2" value={emplacement} onChange={(e) => setEmplacement(e.target.value)} className="!min-h-[42px] w-full text-sm" />
+            </div>
+          </div>
+          <Btn disabled={addItem.isPending} onClick={() => addItem.mutate()} block>
+            {addItem.isPending ? 'Enregistrement…' : '✔ Ajouter au stock produits finis'}
+          </Btn>
+        </Card>
+      )}
+
+      <Input
+        value={searchStock}
+        onChange={(e) => setSearchStock(e.target.value)}
+        placeholder="Rechercher un produit fini par article, couleur, taille ou emplacement…"
+        className="!min-h-[42px] w-full text-sm"
+      />
 
       {isLoading ? (
         <Spinner />
@@ -2023,53 +2040,67 @@ function CatalogueProduitsFinis() {
         <Empty text="Aucun produit fini enregistré dans le catalogue stock." />
       ) : (
         <div className="flex flex-col gap-2">
-          {items.map((it) => {
-            const low = it.quantite_dispo <= it.seuil_alerte;
-            return (
-              <Card key={it.id} className={`flex flex-wrap items-center justify-between gap-2 p-3.5 text-sm ${low ? 'border-2 border-brand' : ''}`}>
-                <div>
-                  <div className="font-bold text-ink">
-                    <span className="capitalize">{it.article}</span>
-                    {it.couleur ? ` · ${it.couleur}` : ''}
-                    {it.taille ? ` · T. ${it.taille}` : ''}
+          {items
+            .filter((it) => {
+              const q = searchStock.trim().toLowerCase();
+              if (!q) return true;
+              return `${it.article} ${it.couleur ?? ''} ${it.taille ?? ''} ${it.emplacement ?? ''}`
+                .toLowerCase()
+                .includes(q);
+            })
+            .map((it) => {
+              const low = it.quantite_dispo <= it.seuil_alerte;
+              return (
+                <Card key={it.id} className={`flex flex-wrap items-center justify-between gap-2 p-3.5 text-sm ${low ? 'border-2 border-brand' : ''}`}>
+                  <div>
+                    <div className="font-bold text-ink">
+                      <span className="capitalize">{it.article}</span>
+                      {it.couleur ? ` · ${it.couleur}` : ''}
+                      {it.taille ? ` · T. ${it.taille}` : ''}
+                    </div>
+                    <div className="mt-0.5 text-xs text-gray-500">
+                      {it.emplacement ? `📍 ${it.emplacement} · ` : ''}
+                      Seuil alerte : {it.seuil_alerte} pcs
+                      {low && <span className="ml-2 font-bold text-brand">⚠ Stock bas</span>}
+                    </div>
                   </div>
-                  <div className="mt-0.5 text-xs text-gray-500">
-                    {it.emplacement ? `📍 ${it.emplacement} · ` : ''}
-                    Seuil alerte : {it.seuil_alerte} pcs
-                    {low && <span className="ml-2 font-bold text-brand">⚠ Stock bas</span>}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => adjustQty.mutate({ item: it, delta: -1 })}
-                    className="h-9 w-9 rounded border border-gray-300 bg-white font-bold hover:border-brand"
-                  >
-                    −
-                  </button>
-                  <span className={`min-w-[54px] text-center text-base font-bold ${low ? 'text-brand' : 'text-ink'}`}>
-                    {it.quantite_dispo}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => adjustQty.mutate({ item: it, delta: 1 })}
-                    className="h-9 w-9 rounded border border-gray-300 bg-white font-bold hover:border-brand"
-                  >
-                    +
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (confirm('Supprimer ce produit fini du stock ?')) deleteItem.mutate(it.id);
-                    }}
-                    className="ml-1 h-9 rounded border border-gray-200 px-2.5 text-xs text-gray-500 hover:border-brand hover:text-brand"
-                  >
-                    ✕
-                  </button>
-                </div>
-              </Card>
-            );
-          })}
+                  {canEditStock ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => adjustQty.mutate({ item: it, delta: -1 })}
+                        className="h-9 w-9 rounded border border-gray-300 bg-white font-bold hover:border-brand"
+                      >
+                        −
+                      </button>
+                      <span className={`min-w-[54px] text-center text-base font-bold ${low ? 'text-brand' : 'text-ink'}`}>
+                        {it.quantite_dispo}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => adjustQty.mutate({ item: it, delta: 1 })}
+                        className="h-9 w-9 rounded border border-gray-300 bg-white font-bold hover:border-brand"
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirm('Supprimer ce produit fini du stock ?')) deleteItem.mutate(it.id);
+                        }}
+                        className="ml-1 h-9 rounded border border-gray-200 px-2.5 text-xs text-gray-500 hover:border-brand hover:text-brand"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <span className={`rounded-full px-3 py-1 text-sm font-bold ${low ? 'bg-red-50 text-brand' : 'bg-green-100 text-green-800'}`}>
+                      {it.quantite_dispo} pcs
+                    </span>
+                  )}
+                </Card>
+              );
+            })}
         </div>
       )}
     </div>
@@ -2077,16 +2108,18 @@ function CatalogueProduitsFinis() {
 }
 
 export default function ReservationsStock() {
-  const [tab, setTab] = useState<'reservations' | 'catalogue'>('reservations');
+  const { hasAnyRole } = useAuth();
+  const canEditStock = hasAnyRole(['admin', 'responsable', 'ordo', 'responsable_stock']);
+  const [tab, setTab] = useState<'reservations' | 'catalogue'>(() => (canEditStock ? 'reservations' : 'catalogue'));
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle>Produits finis & Réservations</PageTitle>
+      <PageTitle>{canEditStock ? 'Produits finis & Réservations' : 'Stock Produits Finis (lecture seule)'}</PageTitle>
       <Seg
         value={tab}
         onChange={setTab}
         options={[
+          { v: 'catalogue', label: 'Stock Produits Finis' },
           { v: 'reservations', label: 'Réservations' },
-          { v: 'catalogue', label: 'Catalogue Stock Produits Finis' },
         ]}
       />
       {tab === 'reservations' ? <ReservationsStockPanel /> : <CatalogueProduitsFinis />}
