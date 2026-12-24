@@ -741,3 +741,38 @@ export interface MissionJour {
   created_at: string;
   updated_at: string;
 }
+
+export interface ClientRecord {
+  id: string;
+  nom: string;
+  telephone: string | null;
+  telephone_secours: string | null;
+  telephone_hors_service: boolean;
+  telephone_secours_hors_service: boolean;
+  contact_partage_note: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ClientTelephoneHistorique {
+  id: string;
+  lot_id: string | null;
+  client_id: string;
+  client_nom: string;
+  action: 'repartition_slash' | 'ajout_secours' | 'modification' | 'hors_service' | 'inversion' | 'annulation';
+  ancien_telephone: string | null;
+  nouveau_telephone: string | null;
+  ancien_secours: string | null;
+  nouveau_secours: string | null;
+  ancien_principal_hs: boolean;
+  nouveau_principal_hs: boolean;
+  ancien_secours_hs: boolean;
+  nouveau_secours_hs: boolean;
+  motif: string;
+  statut: 'applique' | 'annule';
+  auteur_id: string | null;
+  auteur_nom: string;
+  created_at: string;
+  annulee_at: string | null;
+  annulee_by: string | null;
+}

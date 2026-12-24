@@ -91,7 +91,7 @@ export default function Graphiste() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, clients(nom, telephone), commande_lignes(quantite, couleur, taille, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, clients(nom, telephone, telephone_secours), commande_lignes(quantite, couleur, taille, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(200);
       if (error) throw error;
@@ -115,7 +115,13 @@ export default function Graphiste() {
   const filteredCommandes = useMemo(() => {
     if (!searchCmd.trim()) return commandes;
     return commandes.filter((c) =>
-      matchesOrderSearch(searchCmd, [c.reference, c.clients?.telephone, c.clients?.nom, c.notes]),
+      matchesOrderSearch(searchCmd, [
+        c.reference,
+        c.clients?.telephone,
+        (c.clients as { telephone_secours?: string | null } | null | undefined)?.telephone_secours,
+        c.clients?.nom,
+        c.notes,
+      ]),
     );
   }, [commandes, searchCmd]);
 

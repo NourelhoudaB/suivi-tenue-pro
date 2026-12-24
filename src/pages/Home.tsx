@@ -155,6 +155,7 @@ export default function Home() {
           <Section title="Commandes & Messagerie">
             <RowLink to="/echanges-commandes" icon={<IconBell />} title="Échanges Ordo / Manager (par commande)" sub="Messages et notes directs sur vos commandes" badge={unreadEchanges} />
             <RowLink to="/nouvelle-commande" icon={<IconUpload />} title="Nouvelle commande" sub="Créer et enregistrer une nouvelle commande" />
+            <RowLink to="/clients" icon={<IconUsers />} title="Clients & Téléphones" sub="Téléphone principal, secours, hors service & anti-doublon" />
             <RowLink to="/suivi-commandes" icon={<IconChart />} title="Liste des commandes" sub="Consulter toutes les commandes et leur suivi" />
             <RowLink to="/alertes" icon={<IconBell />} title="Messagerie interne & Alertes" sub="Envoyer et recevoir des messages avec toute l'équipe" badge={unreadNotifs} />
           </Section>
@@ -270,6 +271,18 @@ export default function Home() {
               sub="Arbitrer les anciennes écritures avec photo, gérer les articles officiels"
             />
             <RowLink
+              to="/clients"
+              icon={<IconUsers />}
+              title="Clients & Téléphones"
+              sub="Téléphone principal, secours, hors service, inversion & historique"
+            />
+            <RowLink
+              to="/rapport-erreurs"
+              icon={<IconReport />}
+              title="Rapport mensuel des erreurs"
+              sub="Corrections tracées, téléphones, doublons, inventaire et blocages"
+            />
+            <RowLink
               to="/reservations"
               icon={<IconStock />}
               title="Stock produits finis & Réservations"
@@ -372,6 +385,8 @@ export default function Home() {
             {showMore && (
               <div className="mt-2 flex flex-col gap-2">
                 <RowLink to="/referentiel-articles" icon={<IconLayers />} title="Référentiel Articles & Arbitrage" sub="Arbitrer les lignes incertaines avec photo et gérer les articles officiels" />
+                <RowLink to="/clients" icon={<IconUsers />} title="Clients & Téléphones" sub="Téléphone principal, secours, hors service, inversion & historique" />
+                <RowLink to="/rapport-erreurs" icon={<IconReport />} title="Rapport mensuel des erreurs" sub="Corrections tracées, téléphones, doublons, inventaire et blocages" />
                 <RowLink to="/inventaire-journalier" icon={<IconStock />} title="Inventaire journalier & TEP (lecture)" sub="Consulter l'inventaire du jour, catalogue Tenue Pro et TEP" />
                 <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Produits finis réservés depuis le stock" />
                 <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
@@ -407,6 +422,7 @@ export default function Home() {
           <Section title="Suivi commandes">
             <RowLink to="/echanges-commandes" icon={<IconBell />} title="Échanges Ordo / Manager (par commande)" sub="Messages et notes directs sur vos commandes" badge={unreadEchanges} />
             <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Consulter, modifier ou supprimer les commandes non livrées" />
+            <RowLink to="/clients" icon={<IconUsers />} title="Clients & Téléphones" sub="Téléphone principal, secours, hors service & anti-doublon" />
             <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes restantes en temps réel" badge={toShip.data} />
             <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Importer le sheet commercial" />
           </Section>

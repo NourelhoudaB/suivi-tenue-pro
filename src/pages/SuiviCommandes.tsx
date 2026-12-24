@@ -17,6 +17,7 @@ import { DESTINATION_LABELS, isRdOrExpress, ROLE_LABELS, STATUT_LIGNE_CLASSES, S
 import { generateBonCommandePdf } from '../lib/bonCommandePdf';
 import { formatSpecsSummary } from '../lib/articleSpecs';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
+import { getActiveClientPhone } from '../lib/phone';
 import type { ArticleSpecs, DemandeManqueOrdo, StatutLigne, SurplusDestination, TacheJour, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs } from '../components/ImagePicker';
@@ -45,7 +46,14 @@ interface CommandeSuiviRow {
   last_update_by?: string | null;
   last_update_role?: string | null;
   last_update_summary?: string | null;
-  clients?: { nom: string; telephone?: string | null; contact_partage_note?: string | null } | null;
+  clients?: {
+    nom: string;
+    telephone?: string | null;
+    telephone_secours?: string | null;
+    telephone_hors_service?: boolean | null;
+    telephone_secours_hors_service?: boolean | null;
+    contact_partage_note?: string | null;
+  } | null;
   commande_lignes?: {
     id: string;
     taille: string;
@@ -533,7 +541,7 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(120);
       if (error) throw error;
@@ -714,6 +722,7 @@ export function CommandesStatusTable({
       return matchesOrderSearch(search, [
         r.cmd.reference,
         r.cmd.clients?.telephone,
+        r.cmd.clients?.telephone_secours,
         r.cmd.clients?.nom,
         r.cmd.commercial_nom,
         r.progress.etapeCourante,
@@ -1155,11 +1164,17 @@ export function CommandesStatusTable({
                             Suivi par : <strong>{cmd.suivi_par}</strong>
                           </span>
                         )}
-                        {cmd.clients?.telephone && (
-                          <span>
-                            Tél : <strong className="font-semibold text-gray-800">{cmd.clients.telephone}</strong>
-                          </span>
-                        )}
+                        {(cmd.clients?.telephone || cmd.clients?.telephone_secours) && (() => {
+                          const ph = getActiveClientPhone(cmd.clients);
+                          return (
+                            <span>
+                              Tél :{' '}
+                              <strong className={`font-semibold ${ph.tousHorsService ? 'text-brand line-through' : 'text-gray-800'}`}>
+                                {ph.resume || cmd.clients?.telephone}
+                              </strong>
+                            </span>
+                          );
+                        })()}
                         {cmd.clients?.contact_partage_note && (
                           <span
                             title={cmd.clients.contact_partage_note}

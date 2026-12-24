@@ -46,6 +46,8 @@ const RdCollections = lazy(() => import('./pages/RdCollections'));
 const EchangesCommandes = lazy(() => import('./pages/EchangesCommandes'));
 const InventaireJournalier = lazy(() => import('./pages/InventaireJournalier'));
 const ReferentielArticles = lazy(() => import('./pages/ReferentielArticles'));
+const ClientsGestion = lazy(() => import('./pages/ClientsGestion'));
+const RapportErreurs = lazy(() => import('./pages/RapportErreurs'));
 
 function ForcePasswordChange({ onDone, onSignOut }: { onDone: () => void; onSignOut: () => void }) {
   const [pwd, setPwd] = useState('');
@@ -178,6 +180,8 @@ export default function App() {
           <Route path="reservations" element={<Guard roles={R.reservations}><ReservationsStock /></Guard>} />
           <Route path="inventaire-journalier" element={<Guard roles={R.inventaireJournalier}><InventaireJournalier /></Guard>} />
           <Route path="referentiel-articles" element={<Guard roles={R.referentielArticles}><ReferentielArticles /></Guard>} />
+          <Route path="clients" element={<Guard roles={R.clients}><ClientsGestion /></Guard>} />
+          <Route path="rapport-erreurs" element={<Guard roles={R.rapportErreurs}><RapportErreurs /></Guard>} />
           <Route path="ticket/:ordreId" element={<Ticket />} />
           <Route path="taches" element={<Guard roles={R.taches}><Taches /></Guard>} />
           <Route path="ordres" element={<Guard roles={R.ordres}><Ordres /></Guard>} />

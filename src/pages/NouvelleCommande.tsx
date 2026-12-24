@@ -5,8 +5,15 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { hasBroderie, hasDTF } from '../lib/constants';
 import { todayDateStr, useCatalogueProduits } from '../lib/planJour';
-import type { ArticleSpecs, ProduitFiniStock, TypeLigne } from '../lib/types';
+import type { ArticleSpecs, ClientRecord, ProduitFiniStock, TypeLigne } from '../lib/types';
 import type { SmartOption } from '../lib/fuzzyMatch';
+import {
+  cleanPhoneDigits,
+  findClientsByPhone,
+  formatPhone,
+  getActiveClientPhone,
+  isValidPhone8,
+} from '../lib/phone';
 import {
   BANDE_FLUO_LIST,
   COL_LIST,
@@ -141,11 +148,13 @@ export default function NouvelleCommande() {
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [clientNom, setClientNom] = useState('');
   const [clientTel, setClientTel] = useState('');
+  const [clientTelSecours, setClientTelSecours] = useState('');
   const [commercialNom, setCommercialNom] = useState(() => localStorage.getItem(LAST_COMMERCIAL_KEY) ?? '');
   const [suiviPar, setSuiviPar] = useState('');
   const [estUrgent, setEstUrgent] = useState(false);
   const [dateLivraison, setDateLivraison] = useState('');
   const [noteUrgence, setNoteUrgence] = useState('');
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   // 2. Articles multiples (chacun avec ses propres tailles/couleurs/personnalisation/photos)
   const [articles, setArticles] = useState<ArticleDraft[]>(() => [createEmptyArticle()]);
@@ -155,9 +164,9 @@ export default function NouvelleCommande() {
     queryFn: async () => {
       const { data } = await supabase
         .from('clients')
-        .select('id, nom, telephone, contact_partage_note')
+        .select('id, nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note')
         .order('nom');
-      return (data ?? []) as { id: string; nom: string; telephone: string | null; contact_partage_note?: string }[];
+      return (data ?? []) as ClientRecord[];
     },
   });
 
@@ -178,7 +187,11 @@ export default function NouvelleCommande() {
         .map((c) => ({
           id: c.id,
           label: c.nom,
-          sub: [c.telephone ? `📞 ${c.telephone}` : '', c.contact_partage_note ? '⚠ Contact partagé' : '']
+          sub: [
+            c.telephone ? `📞 ${formatPhone(c.telephone)}${c.telephone_hors_service ? ' (HS)' : ''}` : '',
+            c.telephone_secours ? `Secours : ${formatPhone(c.telephone_secours)}${c.telephone_secours_hors_service ? ' (HS)' : ''}` : '',
+            c.contact_partage_note ? '⚠ Contact partagé' : '',
+          ]
             .filter(Boolean)
             .join(' · '),
         })),
@@ -191,6 +204,20 @@ export default function NouvelleCommande() {
       clients.find((c) => c.nom.trim().toLowerCase() === clientNom.trim().toLowerCase()) ??
       null,
     [clients, selectedClientId, clientNom],
+  );
+
+  const phoneDuplicateClients = useMemo(() => {
+    const excludeId = selectedClientObj?.id ?? null;
+    const m1 = findClientsByPhone(clients, clientTel, excludeId);
+    const m2 = findClientsByPhone(clients, clientTelSecours, excludeId);
+    const seen = new Map<string, ClientRecord>();
+    for (const c of [...m1, ...m2]) seen.set(c.id, c);
+    return [...seen.values()];
+  }, [clients, clientTel, clientTelSecours, selectedClientObj]);
+
+  const selectedClientActivePhone = useMemo(
+    () => (selectedClientObj ? getActiveClientPhone(selectedClientObj) : null),
+    [selectedClientObj],
   );
 
   const articleOptions = useMemo<SmartOption[]>(() => {
@@ -283,22 +310,44 @@ export default function NouvelleCommande() {
     );
   }
 
+  function validateBeforeConfirm(): string | null {
+    if (!clientNom.trim()) return 'Indiquez le nom du client';
+    if (clientNom.trim().toLowerCase() === 'stock') return '« Stock » n\'est pas un client valide';
+    const cleanP = cleanPhoneDigits(clientTel);
+    const cleanS = cleanPhoneDigits(clientTelSecours);
+    if (!selectedClientObj && !isValidPhone8(cleanP)) {
+      return 'Pour un nouveau client, le téléphone principal est obligatoire (exactement 8 chiffres)';
+    }
+    if (cleanP && !isValidPhone8(cleanP)) {
+      return 'Le téléphone principal doit contenir exactement 8 chiffres';
+    }
+    if (cleanS && !isValidPhone8(cleanS)) {
+      return 'Le téléphone de secours doit contenir exactement 8 chiffres';
+    }
+    if (cleanP && cleanS && cleanP === cleanS) {
+      return 'Le téléphone de secours doit être différent du téléphone principal';
+    }
+    if (!commercialNom.trim()) return 'Indiquez le nom du commercial';
+    if (articles.length === 0) return 'Ajoutez au moins un article';
+    for (let i = 0; i < articles.length; i++) {
+      const a = articles[i];
+      if (a.typeLigne === 'standard' && !a.articleId) {
+        return `Choisissez un article officiel dans le référentiel pour l'article #${i + 1}`;
+      }
+      if (!a.modeleNom.trim() && !a.descriptionPerso.trim()) {
+        return `Choisissez un article officiel ou précisez la description pour l'article #${i + 1}`;
+      }
+    }
+    return null;
+  }
+
   const submit = useMutation({
     mutationFn: async () => {
-      if (!clientNom.trim()) throw new Error('Indiquez le nom du client');
-      if (clientNom.trim().toLowerCase() === 'stock') throw new Error('« Stock » n\'est pas un client valide');
-      if (!commercialNom.trim()) throw new Error('Indiquez le nom du commercial');
-      if (articles.length === 0) throw new Error('Ajoutez au moins un article');
-      for (let i = 0; i < articles.length; i++) {
-        const a = articles[i];
-        if (a.typeLigne === 'standard' && !a.articleId) {
-          throw new Error(`Choisissez un article officiel dans le référentiel pour l'article #${i + 1}`);
-        }
-        if (!a.modeleNom.trim() && !a.descriptionPerso.trim()) {
-          throw new Error(`Choisissez un article officiel ou précisez la description pour l'article #${i + 1}`);
-        }
-      }
+      const errMsg = validateBeforeConfirm();
+      if (errMsg) throw new Error(errMsg);
 
+      const cleanP = cleanPhoneDigits(clientTel);
+      const cleanS = cleanPhoneDigits(clientTelSecours);
       const commName = commercialNom.trim();
       localStorage.setItem(LAST_COMMERCIAL_KEY, commName);
 
@@ -323,7 +372,11 @@ export default function NouvelleCommande() {
       if (!clientId) {
         const { data: cIns, error: cErr } = await supabase
           .from('clients')
-          .insert({ nom: cleanClientNom, telephone: clientTel.trim() || null })
+          .insert({
+            nom: cleanClientNom,
+            telephone: cleanP || null,
+            telephone_secours: cleanS || null,
+          })
           .select('id')
           .single();
         if (cErr) {
@@ -345,9 +398,19 @@ export default function NouvelleCommande() {
         } else {
           clientId = cIns.id;
         }
-      }
-      if (clientId && clientTel.trim()) {
-        await supabase.from('clients').update({ telephone: clientTel.trim() }).eq('id', clientId);
+      } else if (cleanP || cleanS) {
+        // Met à jour/ajoute les téléphones sur la fiche existante (tracé dans client_telephones_historique)
+        const existing = clients.find((c) => c.id === clientId);
+        const curP = cleanPhoneDigits(existing?.telephone);
+        const curS = cleanPhoneDigits(existing?.telephone_secours);
+        if (curP !== cleanP || curS !== cleanS) {
+          await supabase.rpc('maj_telephones_client', {
+            p_client_id: clientId,
+            p_telephone: cleanP || curP || null,
+            p_telephone_secours: cleanS || curS || null,
+            p_motif: 'Mise à jour depuis Nouvelle commande',
+          });
+        }
       }
 
       // 2. Résumé global de la commande (regroupant tous les articles et leurs détails)
@@ -516,7 +579,10 @@ export default function NouvelleCommande() {
               quantite_prevue: totalQte,
               extras: {
                 client_nom: clientNom.trim(),
-                client_tel: clientTel.trim(),
+                client_tel:
+                  selectedClientActivePhone?.numero ||
+                  cleanPhoneDigits(clientTel) ||
+                  cleanPhoneDigits(clientTelSecours),
                 commercial_nom: commName,
                 commande_ref: ref,
                 ...(firstLigneId ? { commande_ligne_id: firstLigneId } : {}),
@@ -558,9 +624,11 @@ export default function NouvelleCommande() {
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['clients'] });
       toast(`Commande ${ref} (${nbArticles} article${nbArticles > 1 ? 's' : ''}) enregistrée ✔`, 'ok');
+      setShowConfirmModal(false);
       setSelectedClientId(null);
       setClientNom('');
       setClientTel('');
+      setClientTelSecours('');
       setSuiviPar('');
       setEstUrgent(false);
       setDateLivraison('');
@@ -610,13 +678,19 @@ export default function NouvelleCommande() {
                     setClientNom(val);
                     const found = clients.find((c) => c.nom.trim().toLowerCase() === val.trim().toLowerCase());
                     setSelectedClientId(found?.id ?? null);
-                    if (found?.telephone && !clientTel) setClientTel(found.telephone);
+                    if (found) {
+                      setClientTel(cleanPhoneDigits(found.telephone));
+                      setClientTelSecours(cleanPhoneDigits(found.telephone_secours));
+                    }
                   }}
                   onSelect={(opt) => {
                     setClientNom(opt.label);
                     setSelectedClientId(opt.id);
                     const found = clients.find((c) => c.id === opt.id);
-                    if (found?.telephone) setClientTel(found.telephone);
+                    if (found) {
+                      setClientTel(cleanPhoneDigits(found.telephone));
+                      setClientTelSecours(cleanPhoneDigits(found.telephone_secours));
+                    }
                   }}
                 />
                 {selectedClientObj?.contact_partage_note && (
@@ -624,11 +698,66 @@ export default function NouvelleCommande() {
                     ℹ {selectedClientObj.contact_partage_note}
                   </p>
                 )}
+                {selectedClientObj?.telephone_hors_service && (
+                  <p className="mt-1 rounded border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-brand">
+                    ⚠ Téléphone principal marqué HORS SERVICE
+                    {selectedClientActivePhone?.estSecours
+                      ? ` — utiliser le secours : ${formatPhone(selectedClientActivePhone.numero)}`
+                      : ' — ajoutez un téléphone de secours ci-contre'}
+                  </p>
+                )}
               </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-gray-700">Téléphone client</label>
-                <Input placeholder="Ex: 98 000 000" value={clientTel} onChange={(e) => setClientTel(e.target.value)} className="!min-h-[44px] w-full text-sm" />
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-700">
+                    Téléphone principal {!selectedClientObj ? '*' : ''} (8 chiffres)
+                  </label>
+                  <Input
+                    inputMode="numeric"
+                    maxLength={8}
+                    placeholder="Ex: 23028321"
+                    value={clientTel}
+                    onChange={(e) => setClientTel(cleanPhoneDigits(e.target.value).slice(0, 8))}
+                    className="!min-h-[44px] w-full text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-700">
+                    Téléphone de secours (facultatif)
+                  </label>
+                  <Input
+                    inputMode="numeric"
+                    maxLength={8}
+                    placeholder="Ex: 52903947"
+                    value={clientTelSecours}
+                    onChange={(e) => setClientTelSecours(cleanPhoneDigits(e.target.value).slice(0, 8))}
+                    className="!min-h-[44px] w-full text-sm"
+                  />
+                </div>
               </div>
+              {phoneDuplicateClients.length > 0 && (
+                <div className="sm:col-span-2 rounded-lg border-2 border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                  <div className="font-bold">⚠ Ce numéro appartient déjà à un client existant :</div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {phoneDuplicateClients.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedClientId(c.id);
+                          setClientNom(c.nom);
+                          setClientTel(cleanPhoneDigits(c.telephone));
+                          setClientTelSecours(cleanPhoneDigits(c.telephone_secours));
+                        }}
+                        className="rounded-full border border-amber-500 bg-white px-3 py-1 text-xs font-bold text-ink hover:bg-brand hover:text-white"
+                      >
+                        ✓ Utiliser « {c.nom} » ({formatPhone(c.telephone)}
+                        {c.telephone_secours ? ` / ${formatPhone(c.telephone_secours)}` : ''})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-gray-700">Commercial responsable *</label>
                 <Input
@@ -1053,10 +1182,141 @@ export default function NouvelleCommande() {
                 Total : {totalCommandeQte} pièce(s)
               </span>
             </div>
-            <Btn disabled={submit.isPending} onClick={() => submit.mutate()} block>
-              {submit.isPending ? 'Enregistrement…' : '✔ Enregistrer la commande personnalisée'}
+            <Btn
+              disabled={submit.isPending}
+              onClick={() => {
+                const err = validateBeforeConfirm();
+                if (err) {
+                  toast(err, 'err');
+                  return;
+                }
+                setShowConfirmModal(true);
+              }}
+              block
+            >
+              {submit.isPending ? 'Enregistrement…' : '👁 Vérifier le récapitulatif avant validation'}
             </Btn>
           </Card>
+
+          {/* Modale Récapitulatif avant validation */}
+          {showConfirmModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+              <Card className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-3 overflow-y-auto p-5 shadow-2xl">
+                <div className="flex items-center justify-between border-b border-gray-200 pb-3">
+                  <div>
+                    <h3 className="font-serif text-lg font-bold text-ink">Récapitulatif avant validation</h3>
+                    <p className="text-xs text-gray-500">Vérifiez les informations ci-dessous avant d&apos;enregistrer la commande.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmModal(false)}
+                    className="rounded border border-gray-200 px-2.5 py-1 text-xs font-bold text-gray-600 hover:bg-gray-100"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="grid gap-2 rounded-lg border border-gray-200 bg-surface/60 p-3 text-xs sm:grid-cols-2">
+                  <div>
+                    <span className="text-gray-500">Client :</span>{' '}
+                    <strong className="text-ink">{clientNom.trim()}</strong>
+                    {!selectedClientObj && (
+                      <span className="ml-1.5 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-900">
+                        Nouveau client
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-gray-500">Téléphones :</span>{' '}
+                    <strong className="font-mono text-ink">{clientTel ? formatPhone(clientTel) : '—'}</strong>
+                    {clientTelSecours && (
+                      <span className="ml-1 text-gray-600">(Secours : {formatPhone(clientTelSecours)})</span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-gray-500">Commercial :</span>{' '}
+                    <strong className="text-ink">{commercialNom.trim()}</strong>
+                    {suiviPar.trim() && <span className="text-gray-600"> · Suivi : {suiviPar.trim()}</span>}
+                  </div>
+                  <div>
+                    <span className="text-gray-500">Livraison :</span>{' '}
+                    <strong className="text-ink">
+                      {dateLivraison ? dateLivraison.split('-').reverse().join('/') : 'Non précisée'}
+                    </strong>
+                    {estUrgent && (
+                      <span className="ml-1.5 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        🔥 URGENT
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {articles.map((a, i) => {
+                    const lines = getArticleLines(a);
+                    const total = getArticleTotal(a);
+                    const specsSummary = [
+                      a.tissu && `Tissu: ${a.tissu}`,
+                      a.bandeFluo && `Fluo: ${a.bandeFluo}`,
+                      a.poches && `Poches: ${a.poches}`,
+                      a.col && `Col: ${a.col}`,
+                      a.fermeture && `Fermeture: ${a.fermeture}`,
+                      a.marquage,
+                      a.marquage !== 'Sans marquage' && a.emplacements.length ? a.emplacements.join(', ') : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return (
+                      <div key={a.key} className="rounded-lg border border-gray-200 bg-white p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-bold text-ink">
+                            #{i + 1} · {a.modeleNom.trim() || a.descriptionPerso.trim()}
+                            <span className="ml-1.5 rounded bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                              {a.typeLigne === 'standard' ? 'Standard' : 'Personnalisé'}
+                            </span>
+                          </div>
+                          <span className="rounded-full bg-brand/10 px-2 py-0.5 font-bold text-brand">
+                            {total} pcs
+                          </span>
+                        </div>
+                        {specsSummary && <div className="mt-1 text-[11px] text-gray-600">{specsSummary}</div>}
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {lines.map((l, li) => (
+                            <span key={li} className="rounded border border-gray-200 bg-surface px-2 py-0.5 text-[11px]">
+                              <strong>{l.quantite} × {l.taille}</strong> ({l.couleur})
+                            </span>
+                          ))}
+                        </div>
+                        {(a.notesPerso.trim() || a.descriptionPerso.trim()) && (
+                          <div className="mt-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-950">
+                            📝 {[a.descriptionPerso.trim(), a.notesPerso.trim()].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-3">
+                  <div className="text-xs font-bold text-ink">
+                    Total commande : <span className="text-brand">{totalCommandeQte} pièce(s)</span> ({articles.length} article{articles.length > 1 ? 's' : ''})
+                  </div>
+                  <div className="flex gap-2">
+                    <Btn variant="ghost" onClick={() => setShowConfirmModal(false)} className="!min-h-[42px] text-xs">
+                      ← Corriger
+                    </Btn>
+                    <Btn
+                      disabled={submit.isPending}
+                      onClick={() => submit.mutate()}
+                      className="!min-h-[42px] text-xs"
+                    >
+                      {submit.isPending ? 'Enregistrement…' : '✔ Confirmer et enregistrer'}
+                    </Btn>
+                  </div>
+                </div>
+              </Card>
+            </div>
+          )}
       </div>
     </div>
   );

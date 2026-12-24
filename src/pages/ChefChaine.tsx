@@ -22,7 +22,7 @@ interface ChaineCommande {
   last_update_by: string | null;
   last_update_role: string | null;
   last_update_summary: string | null;
-  clients?: { nom: string; telephone?: string | null } | null;
+  clients?: { nom: string; telephone?: string | null; telephone_secours?: string | null } | null;
   commande_lignes?: {
     id: string;
     taille: string;
@@ -71,7 +71,7 @@ export default function ChefChaine() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, notes, chaine_production, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, notes, chaine_production, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours), commande_lignes(id, taille, couleur, quantite, modeles(nom))')
         .eq('chaine_production', activeChaine)
         .order('created_at', { ascending: false })
         .limit(120);
@@ -283,7 +283,7 @@ export default function ChefChaine() {
     if (!search.trim()) return commandes;
     return commandes.filter((c) => {
       const arts = (c.commande_lignes ?? []).map((l) => `${l.modeles?.nom ?? ''} ${l.couleur} ${l.taille}`).join(' ');
-      return matchesOrderSearch(search, [c.reference, c.clients?.telephone, c.clients?.nom, c.notes, arts]);
+      return matchesOrderSearch(search, [c.reference, c.clients?.telephone, c.clients?.telephone_secours, c.clients?.nom, c.notes, arts]);
     });
   }, [commandes, search]);
 
