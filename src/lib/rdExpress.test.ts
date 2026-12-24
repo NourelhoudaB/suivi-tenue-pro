@@ -5,6 +5,7 @@ import {
   extractCoupeEntriesForCommande,
   matchCoupeQtyForLine,
   rankActiveMissions,
+  sortRdExpressByOrdoOrder,
   sortRdExpressCommandes,
   type CoupeTaskLite,
 } from './rdExpress';
@@ -68,6 +69,15 @@ describe('rdExpress helpers', () => {
       [2, 'CMD-2'],
       [3, 'CMD-3'],
     ]);
+  });
+
+  it('sorts R&D/Express orders strictly by Ordo priority flag and rd_express_ordre', () => {
+    const cmds = [
+      { id: 'c1', reference: 'CMD-1', date_commande: '2026-12-24', date_livraison: '2026-12-25', est_urgent: true, rd_express_priorite_active: false, rd_express_ordre: null },
+      { id: 'c2', reference: 'CMD-2', date_commande: '2026-12-20', date_livraison: '2026-12-30', est_urgent: false, rd_express_priorite_active: true, rd_express_ordre: 2 },
+      { id: 'c3', reference: 'CMD-3', date_commande: '2026-12-19', date_livraison: '2026-12-31', est_urgent: false, rd_express_priorite_active: true, rd_express_ordre: 1 },
+    ];
+    expect(sortRdExpressByOrdoOrder(cmds).map((c) => c.id)).toEqual(['c3', 'c2', 'c1']);
   });
 
   it('extracts coupe entries from semi_fini_mouvements and falls back to completed coupe tasks', () => {

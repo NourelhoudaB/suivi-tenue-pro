@@ -240,6 +240,10 @@ export interface Commande {
   chaine_production?: string | null;
   rd_express_travail_fait?: boolean;
   rd_express_finition?: boolean;
+  rd_express_priorite_active?: boolean;
+  rd_express_ordre?: number | null;
+  rd_express_recu_at?: string | null;
+  rd_express_recu_by?: string | null;
   last_update_at?: string | null;
   last_update_by?: string | null;
   last_update_role?: string | null;

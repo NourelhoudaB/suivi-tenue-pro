@@ -30,6 +30,37 @@ export interface ExpressSortableCommande {
   date_commande: string;
   date_livraison: string | null;
   est_urgent?: boolean;
+  rd_express_priorite_active?: boolean;
+  rd_express_ordre?: number | null;
+}
+
+/**
+ * Trie les commandes R&D / Chaîne Express selon l'ordre dédié organisé par Ordo :
+ * 1. Commandes cliquées prioritaires par Ordo (rd_express_priorite_active = true), par rd_express_ordre croissant (1, 2, 3…)
+ * 2. Commandes urgentes
+ * 3. Livraison la plus proche
+ * 4. Date de commande la plus récente
+ */
+export function sortRdExpressByOrdoOrder<T extends ExpressSortableCommande>(commandes: T[]): T[] {
+  return [...commandes].sort((a, b) => {
+    const pa = a.rd_express_priorite_active ? 0 : 1;
+    const pb = b.rd_express_priorite_active ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+
+    const oa = a.rd_express_ordre ?? Number.POSITIVE_INFINITY;
+    const ob = b.rd_express_ordre ?? Number.POSITIVE_INFINITY;
+    if (oa !== ob) return oa - ob;
+
+    const ua = a.est_urgent ? 0 : 1;
+    const ub = b.est_urgent ? 0 : 1;
+    if (ua !== ub) return ua - ub;
+
+    const da = a.date_livraison || '9999-12-31';
+    const db = b.date_livraison || '9999-12-31';
+    if (da !== db) return da.localeCompare(db);
+
+    return (b.date_commande || '').localeCompare(a.date_commande || '');
+  });
 }
 
 export function normKey(v?: string | null): string {

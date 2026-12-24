@@ -6,14 +6,10 @@ import { DESTINATION_LABELS, isRdOrExpress } from '../lib/constants';
 import { useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime } from '../lib/format';
 import {
-  buildActivePriorityLookup,
   computeResteNonProduitCoupe,
   extractCoupeEntriesForCommande,
-  getCommandePriorityMission,
   matchCoupeQtyForLine,
-  rankActiveMissions,
-  sortRdExpressCommandes,
-  type ActivePriorityEntry,
+  sortRdExpressByOrdoOrder,
   type CoupeReceivedEntry,
   type CoupeTaskLite,
 } from '../lib/rdExpress';
@@ -22,7 +18,6 @@ import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../componen
 import { ClearArticleImages, type PickedImage } from '../components/ImagePicker';
 import { PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock } from '../components/CommandeNotesAndUpdate';
-import { useActiveMissionsJour } from '../components/MissionDuJourBanner';
 import { useToast } from '../components/Toast';
 
 interface RdExpressLigne {
@@ -50,6 +45,10 @@ interface RdExpressCommande {
   chaine_production: string | null;
   rd_express_travail_fait: boolean;
   rd_express_finition: boolean;
+  rd_express_priorite_active: boolean;
+  rd_express_ordre: number | null;
+  rd_express_recu_at: string | null;
+  rd_express_recu_by: string | null;
   notes?: string | null;
   clients?: { nom: string } | null;
   commande_lignes?: RdExpressLigne[];
@@ -130,7 +129,12 @@ function CompactQtyField({
 
 function CommandeRdCard({
   commande,
-  priorityEntry,
+  priorityOrdre,
+  canOrganizePriorities,
+  canMoveUp,
+  canMoveDown,
+  onTogglePriority,
+  onMovePriority,
   coupeEntries,
   pauseTargetOptions,
   images,
@@ -139,7 +143,12 @@ function CommandeRdCard({
   onSaved,
 }: {
   commande: RdExpressCommande;
-  priorityEntry: ActivePriorityEntry | null;
+  priorityOrdre: number | null;
+  canOrganizePriorities: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onTogglePriority: () => void;
+  onMovePriority: (dir: -1 | 1) => void;
   coupeEntries: CoupeReceivedEntry[];
   pauseTargetOptions: PauseTargetOption[];
   images: PickedImage[];
@@ -376,6 +385,39 @@ function CommandeRdCard({
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
+  const confirmReception = useMutation({
+    mutationFn: async () => {
+      const nowIso = new Date().toISOString();
+      const { error: cmdErr } = await supabase
+        .from('commandes')
+        .update({
+          rd_express_recu_at: nowIso,
+          rd_express_recu_by: profile?.id ?? null,
+        })
+        .eq('id', commande.id);
+      if (cmdErr) throw new Error(cmdErr.message);
+
+      // Pré-remplir rd_express_qte_recue sur les lignes encore à 0
+      for (const l of lines) {
+        if (Number(l.rd_express_qte_recue ?? 0) > 0) continue;
+        const coupeHint = matchCoupeQtyForLine(
+          { article: l.modeles?.nom ?? '', taille: l.taille, couleur: l.couleur },
+          coupeEntries,
+        );
+        const qteRec = coupeHint > 0 ? Math.min(coupeHint, l.quantite) : l.quantite;
+        await supabase
+          .from('commande_lignes')
+          .update({ rd_express_qte_recue: qteRec })
+          .eq('id', l.id);
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      onSaved('📦 Réception confirmée par R&D / Chaîne Express ✔');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
   const markAllFinition = () => {
     if (!window.confirm(`Descendre les ${totalPcs} pcs à la finition (${commande.reference}) ?`)) return;
     const next: Record<string, LineDraft> = {};
@@ -400,7 +442,7 @@ function CommandeRdCard({
     ? 'border-l-green-600'
     : pausedLines.length > 0
       ? 'border-l-amber-500'
-      : priorityEntry || commande.est_urgent
+      : priorityOrdre !== null || commande.est_urgent
         ? 'border-l-brand'
         : 'border-l-gray-300';
 
@@ -417,15 +459,15 @@ function CommandeRdCard({
             onToggleExpand();
           }
         }}
-        className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 hover:bg-gray-50/70"
+        className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-gray-50/70"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          {priorityEntry && !allFin && (
+          {priorityOrdre !== null && !allFin && (
             <span
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-black ${priorityColor(priorityEntry.ordre)}`}
-              title={`Priorité n°${priorityEntry.ordre}`}
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-black ${priorityColor(priorityOrdre)}`}
+              title={`Priorité n°${priorityOrdre} (définie par Ordo)`}
             >
-              {priorityEntry.ordre}
+              {priorityOrdre}
             </span>
           )}
           <div className="min-w-0 flex-1">
@@ -433,8 +475,13 @@ function CommandeRdCard({
               <span className="font-serif text-base font-bold text-ink">{commande.clients?.nom || 'Client'}</span>
               <span className="font-mono text-xs font-semibold text-gray-500">{commande.reference}</span>
               <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{destLabel}</span>
-              {commande.est_urgent && !priorityEntry && !allFin && (
-                <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-bold text-white">Urgent</span>
+              {commande.rd_express_recu_at && (
+                <span
+                  className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-900"
+                  title={`Reçue le ${formatDateTime(commande.rd_express_recu_at)}`}
+                >
+                  ✔ Reçue
+                </span>
               )}
               {pausedLines.length > 0 && (
                 <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
@@ -457,7 +504,65 @@ function CommandeRdCard({
           </div>
         </div>
 
-        <span className="shrink-0 text-xs font-bold text-gray-500">{expanded ? '▴' : '▾'}</span>
+        {/* Actions rapides en-tête : Réception R&D/Express + Ordre priorité Ordo */}
+        <div className="no-print flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {!commande.rd_express_recu_at && !allFin && (
+            <button
+              type="button"
+              disabled={confirmReception.isPending}
+              onClick={() => confirmReception.mutate()}
+              className="min-h-[30px] rounded-md bg-blue-600 px-2.5 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {confirmReception.isPending ? '…' : '📦 Confirmer réception'}
+            </button>
+          )}
+          {canOrganizePriorities && !allFin && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onTogglePriority}
+                className={`min-h-[30px] rounded-md border px-2 text-[11px] font-bold transition-colors ${
+                  commande.rd_express_priorite_active
+                    ? 'border-brand bg-brand text-white'
+                    : 'border-gray-300 bg-white text-gray-700 hover:border-brand hover:text-brand'
+                }`}
+                title="Activer / désactiver cette commande dans les priorités R&D / Chaîne Express"
+              >
+                {commande.rd_express_priorite_active ? '🎯 Priorité ON' : '+ Priorité'}
+              </button>
+              {commande.rd_express_priorite_active && (
+                <>
+                  <button
+                    type="button"
+                    disabled={!canMoveUp}
+                    onClick={() => onMovePriority(-1)}
+                    className="flex h-7 w-7 items-center justify-center rounded border border-gray-300 bg-white text-[11px] font-bold text-ink hover:border-ink disabled:opacity-30"
+                    title="Monter dans l'ordre de priorité"
+                  >
+                    ▲
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canMoveDown}
+                    onClick={() => onMovePriority(1)}
+                    className="flex h-7 w-7 items-center justify-center rounded border border-gray-300 bg-white text-[11px] font-bold text-ink hover:border-ink disabled:opacity-30"
+                    title="Descendre dans l'ordre de priorité"
+                  >
+                    ▼
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            className="px-1 text-xs font-bold text-gray-500"
+            aria-label={expanded ? 'Replier' : 'Déplier'}
+          >
+            {expanded ? '▴' : '▾'}
+          </button>
+        </div>
       </div>
 
       {/* CONTENU DÉPLIÉ : ÉPURÉ ET STRUCTURÉ */}
@@ -467,9 +572,14 @@ function CommandeRdCard({
           <div className="flex flex-col gap-2 border-b border-gray-100 bg-surface/40 px-4 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                {priorityEntry?.mission.objectif && (
+                {commande.rd_express_recu_at && (
+                  <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-900">
+                    📦 Reçue le {formatDateTime(commande.rd_express_recu_at)}
+                  </span>
+                )}
+                {priorityOrdre !== null && (
                   <span className="rounded bg-red-50 px-2 py-0.5 font-semibold text-brand">
-                    Priorité #{priorityEntry.ordre} : {priorityEntry.mission.objectif}
+                    🎯 Priorité Ordo n°{priorityOrdre}
                   </span>
                 )}
                 {coupeEntries.length > 0 && (
@@ -771,6 +881,8 @@ function CommandeRdCard({
 }
 
 export default function RdExpress() {
+  const { hasAnyRole } = useAuth();
+  const canOrganizePriorities = hasAnyRole(['ordo', 'responsable']);
   const qc = useQueryClient();
   const toast = useToast();
   const [search, setSearch] = useState('');
@@ -787,16 +899,13 @@ export default function RdExpress() {
     });
   }
 
-  const { data: activeMissions = [] } = useActiveMissionsJour();
-  const priorityLookup = useMemo(() => buildActivePriorityLookup(activeMissions), [activeMissions]);
-
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'rd_express'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
         .select(
-          'id, reference, date_commande, date_livraison, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, notes, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_at, rd_express_pause_motif, rd_express_pause_pour_ref, modeles(nom))',
+          'id, reference, date_commande, date_livraison, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, rd_express_priorite_active, rd_express_ordre, rd_express_recu_at, rd_express_recu_by, notes, clients(nom), commande_lignes(id, taille, couleur, quantite, expedie, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_at, rd_express_pause_motif, rd_express_pause_pour_ref, modeles(nom))',
         )
         .in('chaine_production', ['rd', 'chaine_express'])
         .order('created_at', { ascending: false })
@@ -871,10 +980,75 @@ export default function RdExpress() {
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
-  const sortedCommandes = useMemo(
-    () => sortRdExpressCommandes(commandes, priorityLookup),
-    [commandes, priorityLookup],
+  const sortedCommandes = useMemo(() => sortRdExpressByOrdoOrder(commandes), [commandes]);
+
+  // Liste ordonnée des commandes prioritaires actives (cliquées par Ordo) : rang séquentiel strict 1, 2, 3…
+  const activePriorityList = useMemo(
+    () =>
+      sortedCommandes.filter((c) => {
+        const lines = c.commande_lignes ?? [];
+        const tot = lines.reduce((s, l) => s + l.quantite, 0);
+        const fn = lines.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
+        const isFullFin = tot > 0 ? fn >= tot : Boolean(c.rd_express_finition);
+        return !isFullFin && Boolean(c.rd_express_priorite_active);
+      }),
+    [sortedCommandes],
   );
+
+  const priorityOrderById = useMemo(() => {
+    const map = new Map<string, number>();
+    activePriorityList.forEach((c, idx) => map.set(c.id, idx + 1));
+    return map;
+  }, [activePriorityList]);
+
+  const toggleOrdoPriority = useMutation({
+    mutationFn: async (cmd: RdExpressCommande) => {
+      const nextActive = !cmd.rd_express_priorite_active;
+      const nextOrdre = nextActive ? activePriorityList.length + 1 : null;
+      const { error } = await supabase
+        .from('commandes')
+        .update({
+          rd_express_priorite_active: nextActive,
+          rd_express_ordre: nextOrdre,
+        })
+        .eq('id', cmd.id);
+      if (error) throw new Error(error.message);
+      return nextActive;
+    },
+    onSuccess: (nextActive) => {
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      toast(
+        nextActive
+          ? '🎯 Commande ajoutée aux priorités R&D / Chaîne Express ✔'
+          : 'Retirée des priorités R&D / Chaîne Express',
+        'ok',
+      );
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const moveOrdoPriority = useMutation({
+    mutationFn: async ({ cmdId, dir }: { cmdId: string; dir: -1 | 1 }) => {
+      const idx = activePriorityList.findIndex((c) => c.id === cmdId);
+      const targetIdx = idx + dir;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= activePriorityList.length) return;
+      const reordered = [...activePriorityList];
+      const [moved] = reordered.splice(idx, 1);
+      reordered.splice(targetIdx, 0, moved);
+      for (let i = 0; i < reordered.length; i++) {
+        const { error } = await supabase
+          .from('commandes')
+          .update({ rd_express_ordre: i + 1 })
+          .eq('id', reordered[i].id);
+        if (error) throw new Error(error.message);
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      toast('Ordre de priorité mis à jour ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
 
   const coupeEntriesByCmd = useMemo(() => {
     const map = new Map<string, CoupeReceivedEntry[]>();
@@ -887,20 +1061,15 @@ export default function RdExpress() {
   const pauseTargetOptionsByCmd = useMemo(() => {
     const allOptions: { cmdId: string | null; value: string; label: string }[] = [];
     const seen = new Set<string>();
-    for (const { mission: m, ordre } of rankActiveMissions(activeMissions)) {
-      const val = [m.commande_ref, m.client_nom].filter(Boolean).join(' · ') || `Priorité n°${ordre}`;
-      if (seen.has(val)) continue;
-      seen.add(val);
-      allOptions.push({ cmdId: m.commande_id, value: val, label: `[${ordre}] ${val}` });
-    }
     for (const c of sortedCommandes) {
       const val = `${c.reference} · ${c.clients?.nom ?? 'Client'}`;
       if (seen.has(val)) continue;
       seen.add(val);
-      allOptions.push({ cmdId: c.id, value: val, label: val });
+      const ord = priorityOrderById.get(c.id);
+      allOptions.push({ cmdId: c.id, value: val, label: ord ? `[${ord}] ${val}` : val });
     }
     return allOptions;
-  }, [activeMissions, sortedCommandes]);
+  }, [sortedCommandes, priorityOrderById]);
 
   const stats = useMemo(() => {
     let aValider = 0;
@@ -915,7 +1084,7 @@ export default function RdExpress() {
       const tot = lines.reduce((s, l) => s + l.quantite, 0);
       const fn = lines.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
       const isFullFin = tot > 0 ? fn >= tot : Boolean(c.rd_express_finition);
-      const hasPrio = !isFullFin && (Boolean(getCommandePriorityMission(c, priorityLookup)) || Boolean(c.est_urgent));
+      const hasPrio = !isFullFin && Boolean(c.rd_express_priorite_active);
       const cmdPaused = lines.filter((l) => l.rd_express_en_pause);
 
       if (hasPrio) priorites += 1;
@@ -931,7 +1100,7 @@ export default function RdExpress() {
     }
 
     return { aValider, priorites, enPauseCmds, pausedResteCoupe, finition };
-  }, [sortedCommandes, destFilter, priorityLookup]);
+  }, [sortedCommandes, destFilter]);
 
   const filteredCmds = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -941,7 +1110,7 @@ export default function RdExpress() {
       const total = lines.reduce((s, l) => s + l.quantite, 0);
       const fin = lines.reduce((s, l) => s + Number(l.rd_express_qte_finition ?? 0), 0);
       const isFullFin = total > 0 ? fin >= total : Boolean(c.rd_express_finition);
-      const hasPrio = !isFullFin && (Boolean(getCommandePriorityMission(c, priorityLookup)) || Boolean(c.est_urgent));
+      const hasPrio = !isFullFin && Boolean(c.rd_express_priorite_active);
       const hasPause = lines.some((l) => l.rd_express_en_pause);
 
       if (stateFilter === 'finition' && !isFullFin) return false;
@@ -953,7 +1122,7 @@ export default function RdExpress() {
       const hay = `${c.reference} ${c.clients?.nom ?? ''} ${lines.map((l) => `${l.modeles?.nom ?? ''} ${l.couleur} ${l.taille}`).join(' ')}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [sortedCommandes, search, destFilter, stateFilter, priorityLookup]);
+  }, [sortedCommandes, search, destFilter, stateFilter]);
 
   const filteredTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1038,26 +1207,34 @@ export default function RdExpress() {
         <Empty text="Aucune commande dans cette vue." />
       ) : (
         <div className="flex flex-col gap-2.5">
-          {filteredCmds.map((c) => (
-            <CommandeRdCard
-              key={c.id}
-              commande={c}
-              priorityEntry={getCommandePriorityMission(c, priorityLookup)}
-              coupeEntries={coupeEntriesByCmd.get(c.id) ?? []}
-              pauseTargetOptions={pauseTargetOptionsByCmd
-                .filter((opt) => opt.cmdId !== c.id)
-                .map(({ value, label }) => ({ value, label }))}
-              images={(imagesByCmd?.[c.id] ?? []).map((im) => ({
-                source: im.source,
-                url: im.url,
-                titre: im.titre,
-                produit_url: im.produit_url,
-              }))}
-              expanded={expandedIds.has(c.id)}
-              onToggleExpand={() => toggleExpand(c.id)}
-              onSaved={(msg) => toast(msg, 'ok')}
-            />
-          ))}
+          {filteredCmds.map((c) => {
+            const ord = priorityOrderById.get(c.id) ?? null;
+            return (
+              <CommandeRdCard
+                key={c.id}
+                commande={c}
+                priorityOrdre={ord}
+                canOrganizePriorities={canOrganizePriorities}
+                canMoveUp={ord !== null && ord > 1}
+                canMoveDown={ord !== null && ord < activePriorityList.length}
+                onTogglePriority={() => toggleOrdoPriority.mutate(c)}
+                onMovePriority={(dir) => moveOrdoPriority.mutate({ cmdId: c.id, dir })}
+                coupeEntries={coupeEntriesByCmd.get(c.id) ?? []}
+                pauseTargetOptions={pauseTargetOptionsByCmd
+                  .filter((opt) => opt.cmdId !== c.id)
+                  .map(({ value, label }) => ({ value, label }))}
+                images={(imagesByCmd?.[c.id] ?? []).map((im) => ({
+                  source: im.source,
+                  url: im.url,
+                  titre: im.titre,
+                  produit_url: im.produit_url,
+                }))}
+                expanded={expandedIds.has(c.id)}
+                onToggleExpand={() => toggleExpand(c.id)}
+                onSaved={(msg) => toast(msg, 'ok')}
+              />
+            );
+          })}
 
           {filteredTasks.map((t) => {
             const ex = t.tache_details?.extras ?? {};
