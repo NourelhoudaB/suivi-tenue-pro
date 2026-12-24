@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -190,7 +191,9 @@ export function ReservationsStockPanel({
   const qc = useQueryClient();
   const toast = useToast();
 
-  const [subTab, setSubTab] = useState<'verif' | 'reservations' | 'manques'>('verif');
+  const [subTab, setSubTab] = useState<'verif' | 'reservations' | 'manques'>(() =>
+    canConfirmStock ? 'verif' : 'reservations',
+  );
   const [openCmdId, setOpenCmdId] = useState<string | null>(null);
   const [verifSearch, setVerifSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
@@ -1217,7 +1220,7 @@ export function ReservationsStockPanel({
                                       )}
                                     </div>
 
-                                    {!alreadyDone ? (
+                                    {!alreadyDone && canConfirmStock ? (
                                       <div className="flex flex-wrap gap-1.5">
                                         <button
                                           type="button"
@@ -1418,21 +1421,29 @@ export function ReservationsStockPanel({
       {/* ONGLET 2 : Réservations produit existant */}
       {subTab === 'reservations' && (
         <>
+          {!canConfirmStock && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-900">
+              👁 Mode consultation seule : vous consultez les produits réservés par commande sans pouvoir créer ou modifier une réservation.
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-serif text-base font-bold text-ink">
-              📦 Réservation produit existant ({reservations.length})
+              📦 Réservations par commande ({reservations.length})
             </h2>
-            <Btn
-              type="button"
-              variant={showAdd ? 'ghost' : 'primary'}
-              onClick={() => setShowAdd((v) => !v)}
-              className="!min-h-[40px] text-xs"
-            >
-              {showAdd ? 'Fermer' : '+ Réserver un produit'}
-            </Btn>
+            {canConfirmStock && (
+              <Btn
+                type="button"
+                variant={showAdd ? 'ghost' : 'primary'}
+                onClick={() => setShowAdd((v) => !v)}
+                className="!min-h-[40px] text-xs"
+              >
+                {showAdd ? 'Fermer' : '+ Réserver un produit'}
+              </Btn>
+            )}
           </div>
 
-      {showAdd && (
+      {canConfirmStock && showAdd && (
         <Card className="flex flex-col gap-3 border-2 border-brand p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-serif text-sm font-bold text-ink">
@@ -2113,13 +2124,26 @@ export default function ReservationsStock() {
   const [tab, setTab] = useState<'reservations' | 'catalogue'>(() => (canEditStock ? 'reservations' : 'catalogue'));
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle>{canEditStock ? 'Produits finis & Réservations' : 'Stock Produits Finis (lecture seule)'}</PageTitle>
+      <PageTitle
+        right={
+          !canEditStock ? (
+            <Link
+              to="/etape/semi_fini"
+              className="flex min-h-[36px] items-center rounded-md border border-gray-300 bg-white px-3 text-xs font-semibold text-ink hover:border-brand hover:text-brand"
+            >
+              Stock Semi-fini →
+            </Link>
+          ) : undefined
+        }
+      >
+        {canEditStock ? 'Produits finis & Réservations' : 'Stock Produits Finis & Réservations (lecture seule)'}
+      </PageTitle>
       <Seg
         value={tab}
         onChange={setTab}
         options={[
           { v: 'catalogue', label: 'Stock Produits Finis' },
-          { v: 'reservations', label: 'Réservations' },
+          { v: 'reservations', label: 'Réservations par commande' },
         ]}
       />
       {tab === 'reservations' ? <ReservationsStockPanel /> : <CatalogueProduitsFinis />}
