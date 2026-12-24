@@ -1154,7 +1154,7 @@ export function CommandesStatusTable({
                 key={cmd.id}
                 className={`overflow-hidden rounded-xl border bg-white shadow-sm transition-shadow hover:shadow-md ${statusTone.border}`}
               >
-                {/* 1. En-tête cliquable (résumé immédiat de la commande) */}
+                {/* 1. En-tête cliquable structuré en 2 zones propres (jamais écrasé) */}
                 <div
                   role="button"
                   tabIndex={0}
@@ -1165,205 +1165,215 @@ export function CommandesStatusTable({
                       toggleExpand(cmd.id);
                     }
                   }}
-                  className="flex cursor-pointer flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-white px-4 py-3 transition-colors hover:bg-gray-50/60"
+                  className="flex cursor-pointer flex-col gap-2 border-b border-gray-100 bg-white px-4 py-3 transition-colors hover:bg-gray-50/60"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold text-gray-400">{isExpanded ? '▾' : '▸'}</span>
-                      <h3 className="font-serif text-base font-bold capitalize leading-tight text-ink sm:text-lg">
-                        {cmd.clients?.nom || 'Client'}
-                      </h3>
-                      <span className="rounded bg-ink px-2 py-0.5 font-mono text-[11px] font-bold text-white">
-                        {cmd.reference}
-                      </span>
-                      <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${typeBadge.cls}`}>
-                        {typeBadge.label}
-                      </span>
-                      {cmd.chaine_production && (
-                        <span className="rounded border border-gray-200 bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">
-                          {DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production}
+                  {/* Ligne 1 : Client, Réf, Badges à gauche + Qté & Masquer/Détails à droite */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-gray-400">{isExpanded ? '▾' : '▸'}</span>
+                        <h3 className="font-serif text-base font-bold capitalize leading-tight text-ink sm:text-lg">
+                          {cmd.clients?.nom || 'Client'}
+                        </h3>
+                        <span className="rounded bg-ink px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                          {cmd.reference}
                         </span>
-                      )}
-                      {parsedUrgence && (
-                        <span className="rounded bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-ink">
-                          ⚡ {parsedUrgence}
+                        <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${typeBadge.cls}`}>
+                          {typeBadge.label}
                         </span>
-                      )}
-                      {rdPausedLines.length > 0 && (
-                        <span className="rounded border border-amber-400 bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
-                          ⏸ Pause Express · {rdPausedResteCoupe} pcs coupées restantes
-                        </span>
-                      )}
-                    </div>
-
-                    {!compact && (
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4 text-xs text-gray-500">
+                        {cmd.chaine_production && (
+                          <span className="rounded border border-gray-200 bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">
+                            {DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production}
+                          </span>
+                        )}
                         {cmd.est_urgent && (
                           <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-extrabold text-white">
                             🔥 URGENT
                           </span>
                         )}
-                        <span>
-                          Commercial : <strong className="font-semibold capitalize text-gray-800">{cmd.commercial_nom?.trim() || '—'}</strong>
-                        </span>
-                        {cmd.suivi_par && (
-                          <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-900">
-                            Suivi par : <strong>{cmd.suivi_par}</strong>
+                        {parsedUrgence && (
+                          <span className="rounded bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-ink">
+                            ⚡ {parsedUrgence}
                           </span>
                         )}
-                        {(cmd.clients?.telephone || cmd.clients?.telephone_secours) && (() => {
-                          const ph = getActiveClientPhone(cmd.clients);
-                          return (
-                            <span>
-                              Tél :{' '}
-                              <strong className={`font-semibold ${ph.tousHorsService ? 'text-brand line-through' : 'text-gray-800'}`}>
-                                {ph.resume || cmd.clients?.telephone}
-                              </strong>
-                            </span>
-                          );
-                        })()}
-                        {cmd.clients?.contact_partage_note && (
-                          <span
-                            title={cmd.clients.contact_partage_note}
-                            className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 ring-1 ring-amber-200"
-                          >
-                            👥 Même contact
+                        {rdPausedLines.length > 0 && (
+                          <span className="rounded border border-amber-400 bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                            ⏸ Pause Express · {rdPausedResteCoupe} pcs coupées restantes
                           </span>
                         )}
-                        <span>
-                          Créée le <strong className="font-semibold text-gray-800">{formatDate(cmd.date_commande)}</strong>
-                        </span>
-                        <span>
-                          Livraison :{' '}
-                          <strong
-                            className={`font-bold ${
-                              isOverdue
-                                ? 'text-brand'
-                                : cmd.date_livraison
-                                  ? 'text-amber-800'
-                                  : 'text-gray-400'
-                            }`}
-                          >
-                            {cmd.date_livraison ? formatDate(cmd.date_livraison) : 'Non définie'}
-                            {isOverdue ? ' (En retard)' : ''}
-                          </strong>
-                        </span>
                       </div>
-                    )}
-                  </div>
 
-                  <div
-                    className="flex flex-wrap shrink-0 items-center gap-1.5"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <span className="rounded-full bg-surface px-3 py-1 text-xs font-bold text-ink ring-1 ring-gray-200">
-                      {totalPcs} pcs{expPcs > 0 ? ` · ${expPcs} liv.` : ''}
-                    </span>
-                    {isExpanded && commercialCanEdit && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCmd(cmd))}
-                          className="min-h-[32px] rounded-md border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
-                        >
-                          {isEditingThis ? '✕ Fermer' : profile?.role === 'ordo' ? '✎ Confirmer / Produire' : '✎ Modifier'}
-                        </button>
-                        {!compact && canDeleteThisOrder && (
-                          <button
-                            type="button"
-                            disabled={deleteCmd.isPending}
-                            onClick={() => {
-                              const clientNom = cmd.clients?.nom || 'Client';
-                              if (
-                                window.confirm(
-                                  `Supprimer définitivement la commande ${cmd.reference} (${clientNom}) ?\n\nLes articles, tâches liées et logos associés seront également supprimés.`,
-                                )
-                              ) {
-                                deleteCmd.mutate(cmd);
-                              }
-                            }}
-                            className="min-h-[32px] rounded-md border border-red-200 bg-red-50 px-2.5 text-xs font-bold text-brand transition-colors hover:bg-brand hover:text-white disabled:opacity-50"
-                          >
-                            🗑 Supprimer
-                          </button>
-                        )}
-                      </>
-                    )}
-                    {!compact && canAccessDevis && (
+                      {!compact && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-4 text-xs text-gray-500">
+                          <span>
+                            Commercial : <strong className="font-semibold capitalize text-gray-800">{cmd.commercial_nom?.trim() || '—'}</strong>
+                          </span>
+                          {cmd.suivi_par && (
+                            <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-900">
+                              Suivi par : <strong>{cmd.suivi_par}</strong>
+                            </span>
+                          )}
+                          {(cmd.clients?.telephone || cmd.clients?.telephone_secours) && (() => {
+                            const ph = getActiveClientPhone(cmd.clients);
+                            return (
+                              <span>
+                                Tél :{' '}
+                                <strong className={`font-semibold ${ph.tousHorsService ? 'text-brand line-through' : 'text-gray-800'}`}>
+                                  {ph.resume || cmd.clients?.telephone}
+                                </strong>
+                              </span>
+                            );
+                          })()}
+                          {cmd.clients?.contact_partage_note && (
+                            <span
+                              title={cmd.clients.contact_partage_note}
+                              className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 ring-1 ring-amber-200"
+                            >
+                              👥 Même contact
+                            </span>
+                          )}
+                          <span>
+                            Créée le <strong className="font-semibold text-gray-800">{formatDate(cmd.date_commande)}</strong>
+                          </span>
+                          <span>
+                            Livraison :{' '}
+                            <strong
+                              className={`font-bold ${
+                                isOverdue
+                                  ? 'text-brand'
+                                  : cmd.date_livraison
+                                    ? 'text-amber-800'
+                                    : 'text-gray-400'
+                              }`}
+                            >
+                              {cmd.date_livraison ? formatDate(cmd.date_livraison) : 'Non définie'}
+                              {isOverdue ? ' (En retard)' : ''}
+                            </strong>
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div
+                      className="flex shrink-0 items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="rounded-full bg-surface px-3 py-1 text-xs font-bold text-ink ring-1 ring-gray-200">
+                        {totalPcs} pcs{expPcs > 0 ? ` · ${expPcs} liv.` : ''}
+                      </span>
                       <button
                         type="button"
-                        onClick={() =>
-                          setDevisCommande({
-                            id: cmd.id,
-                            reference: cmd.reference,
-                            clientNom: cmd.clients?.nom || 'Client',
-                            clientTel: cmd.clients?.telephone ?? null,
-                            lignes: rawLines.map((l) => {
-                              const offName = l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article';
-                              const details = [l.couleur, l.taille ? `T.${l.taille}` : ''].filter(Boolean).join(' · ');
-                              return {
-                                id: l.id,
-                                produit: details ? `${offName} (${details})` : offName,
-                                quantite: l.quantite,
-                              };
-                            }),
-                          })
-                        }
-                        className="min-h-[32px] rounded-md border border-brand/40 bg-red-50 px-2.5 text-xs font-bold text-brand transition-colors hover:bg-brand hover:text-white"
+                        onClick={() => toggleExpand(cmd.id)}
+                        className="min-h-[32px] rounded-md border border-gray-200 bg-surface px-2.5 text-xs font-semibold text-ink transition-colors hover:border-gray-400"
                       >
-                        🧾 Devis
+                        {isExpanded ? 'Masquer' : `Détails (${rawLines.length})`}
                       </button>
-                    )}
-                    {isExpanded && !compact && (
-                      <>
+                    </div>
+                  </div>
+
+                  {/* Ligne 2 : Barre d'actions dédiée (propre et aérée) */}
+                  {!compact && (isExpanded || canAccessDevis) && (
+                    <div
+                      className="flex flex-wrap items-center gap-1.5 border-t border-gray-100 pt-2 pl-4"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {canAccessDevis && (
                         <button
                           type="button"
                           onClick={() =>
-                            void generateBonCommandePdf({
+                            setDevisCommande({
+                              id: cmd.id,
                               reference: cmd.reference,
-                              client: cmd.clients?.nom || 'Client',
-                              telephone: cmd.clients?.telephone,
-                              commercial: cmd.commercial_nom,
-                              dateCommande: cmd.date_commande,
-                              dateLivraison: cmd.date_livraison,
-                              notes: cmd.notes,
-                              rows: rawLines.map((l) => {
+                              clientNom: cmd.clients?.nom || 'Client',
+                              clientTel: cmd.clients?.telephone ?? null,
+                              lignes: rawLines.map((l) => {
                                 const offName = l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article';
-                                const specTxt = formatSpecsSummary(l.specs);
+                                const details = [l.couleur, l.taille ? `T.${l.taille}` : ''].filter(Boolean).join(' · ');
                                 return {
-                                  article: specTxt ? `${offName} (${specTxt})` : offName,
-                                  taille: l.taille,
-                                  couleur: l.couleur,
+                                  id: l.id,
+                                  produit: details ? `${offName} (${details})` : offName,
                                   quantite: l.quantite,
-                                  type_ligne: l.type_ligne,
-                                  marquage: l.specs?.marquage || undefined,
                                 };
                               }),
-                              images: cmdImgs.map((im) => ({ url: im.url, titre: im.titre, source: im.source })),
-                            }).then(() => toast(`Bon de commande BC-${cmd.reference}.pdf téléchargé ✔`, 'ok'))
-                              .catch((e: Error) => toast(e?.message || 'Erreur lors de la génération du PDF', 'err'))
+                            })
                           }
-                          className="min-h-[32px] rounded-md bg-ink px-2.5 text-xs font-semibold text-white transition-colors hover:bg-gray-800"
+                          className="min-h-[32px] rounded-md border border-brand/40 bg-red-50 px-2.5 text-xs font-bold text-brand transition-colors hover:bg-brand hover:text-white"
                         >
-                          Bon de commande
+                          🧾 Devis
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setOpenHistoryCmdId(isHistoryOpen ? null : cmd.id)}
-                          className="min-h-[32px] rounded-md border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 transition-colors hover:border-gray-400 hover:text-ink"
-                        >
-                          Historique
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => toggleExpand(cmd.id)}
-                      className="min-h-[32px] rounded-md border border-gray-200 bg-surface px-2.5 text-xs font-semibold text-ink transition-colors hover:border-gray-400"
-                    >
-                      {isExpanded ? 'Masquer' : `Détails (${rawLines.length})`}
-                    </button>
-                  </div>
+                      )}
+                      {isExpanded && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void generateBonCommandePdf({
+                                reference: cmd.reference,
+                                client: cmd.clients?.nom || 'Client',
+                                telephone: cmd.clients?.telephone,
+                                commercial: cmd.commercial_nom,
+                                dateCommande: cmd.date_commande,
+                                dateLivraison: cmd.date_livraison,
+                                notes: cmd.notes,
+                                rows: rawLines.map((l) => {
+                                  const offName = l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article';
+                                  const specTxt = formatSpecsSummary(l.specs);
+                                  return {
+                                    article: specTxt ? `${offName} (${specTxt})` : offName,
+                                    taille: l.taille,
+                                    couleur: l.couleur,
+                                    quantite: l.quantite,
+                                    type_ligne: l.type_ligne,
+                                    marquage: l.specs?.marquage || undefined,
+                                  };
+                                }),
+                                images: cmdImgs.map((im) => ({ url: im.url, titre: im.titre, source: im.source })),
+                              }).then(() => toast(`Bon de commande BC-${cmd.reference}.pdf téléchargé ✔`, 'ok'))
+                                .catch((e: Error) => toast(e?.message || 'Erreur lors de la génération du PDF', 'err'))
+                            }
+                            className="min-h-[32px] rounded-md bg-ink px-2.5 text-xs font-semibold text-white transition-colors hover:bg-gray-800"
+                          >
+                            📄 Bon de commande
+                          </button>
+                          {commercialCanEdit && (
+                            <button
+                              type="button"
+                              onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCmd(cmd))}
+                              className="min-h-[32px] rounded-md border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                            >
+                              {isEditingThis ? '✕ Fermer' : profile?.role === 'ordo' ? '✎ Confirmer / Produire' : '✎ Modifier'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setOpenHistoryCmdId(isHistoryOpen ? null : cmd.id)}
+                            className="min-h-[32px] rounded-md border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 transition-colors hover:border-gray-400 hover:text-ink"
+                          >
+                            Historique
+                          </button>
+                          {commercialCanEdit && canDeleteThisOrder && (
+                            <button
+                              type="button"
+                              disabled={deleteCmd.isPending}
+                              onClick={() => {
+                                const clientNom = cmd.clients?.nom || 'Client';
+                                if (
+                                  window.confirm(
+                                    `Supprimer définitivement la commande ${cmd.reference} (${clientNom}) ?\n\nLes articles, tâches liées et logos associés seront également supprimés.`,
+                                  )
+                                ) {
+                                  deleteCmd.mutate(cmd);
+                                }
+                              }}
+                              className="min-h-[32px] rounded-md border border-red-200 bg-red-50 px-2.5 text-xs font-bold text-brand transition-colors hover:bg-brand hover:text-white disabled:opacity-50"
+                            >
+                              🗑 Supprimer
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* 2. Bandeau ÉTAT ACTUEL & AVANCEMENT (toujours visible même replié) */}
