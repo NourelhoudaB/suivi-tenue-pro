@@ -146,7 +146,7 @@ function StockRowCard({
             {row.articles_referentiel?.image_url && (
               <img src={row.articles_referentiel.image_url} alt="" className="h-8 w-8 shrink-0 rounded border object-cover" />
             )}
-            <span className="font-semibold text-ink">
+            <span className="break-words text-[15px] font-bold leading-snug text-ink">
               {row.articles_referentiel?.nom_officiel || row.article}
             </span>
             {row.type_sf === 'composant' && (

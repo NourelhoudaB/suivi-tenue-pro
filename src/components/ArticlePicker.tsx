@@ -71,7 +71,7 @@ export function ArticlePicker({
 
   const filtered = useMemo(() => {
     const q = normalizeText(query);
-    if (!q) return scopedArticles.slice(0, 50);
+    if (!q) return scopedArticles;
 
     const scored: { art: ArticleReferentiel; score: number }[] = [];
     for (const art of scopedArticles) {
@@ -91,7 +91,6 @@ export function ArticlePicker({
     }
     return scored
       .sort((a, b) => b.score - a.score || a.art.nom_officiel.localeCompare(b.art.nom_officiel))
-      .slice(0, 40)
       .map((s) => s.art);
   }, [scopedArticles, query]);
 
@@ -171,9 +170,9 @@ export function ArticlePicker({
             ) : (
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-surface text-sm">📦</span>
             )}
-            <div className="min-w-0">
-              <div className="truncate text-sm font-bold text-ink">{selectedArticle.nom_officiel}</div>
-              <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${CAT_BADGES[selectedArticle.categorie].cls}`}>
+            <div className="min-w-0 flex-1">
+              <div className="break-words text-sm font-bold leading-snug text-ink">{selectedArticle.nom_officiel}</div>
+              <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${CAT_BADGES[selectedArticle.categorie].cls}`}>
                 {CAT_BADGES[selectedArticle.categorie].label}
               </span>
             </div>
@@ -217,9 +216,24 @@ export function ArticlePicker({
       )}
 
       {open && (
-        <div className="absolute left-0 right-0 top-[calc(100%+2px)] z-40 max-h-72 overflow-y-auto rounded-xl border border-gray-300 bg-white shadow-2xl">
+        <div className="absolute left-0 right-0 top-[calc(100%+2px)] z-40 max-h-80 overflow-y-auto rounded-xl border border-gray-300 bg-white shadow-2xl sm:max-h-96">
+          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-surface/95 px-3 py-1.5 text-[11px] font-semibold text-gray-600 backdrop-blur">
+            <span>
+              {filtered.length} article{filtered.length > 1 ? 's' : ''} affiché{filtered.length > 1 ? 's' : ''} (sur {scopedArticles.length})
+            </span>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setOpen(false);
+              }}
+              className="rounded px-1.5 py-0.5 text-gray-500 hover:bg-gray-200 hover:text-ink"
+            >
+              ✕ Fermer
+            </button>
+          </div>
           {filtered.length === 0 ? (
-            <div className="p-3 text-xs text-gray-500">
+            <div className="p-3 text-sm text-gray-500">
               Aucun article officiel trouvé pour « {query.trim()} ».
             </div>
           ) : (
@@ -233,24 +247,26 @@ export function ArticlePicker({
                   setQuery('');
                   setOpen(false);
                 }}
-                className="flex w-full items-center gap-2.5 border-b border-gray-100 px-3 py-2 text-left text-xs hover:bg-surface last:border-0"
+                className="flex min-h-[52px] w-full items-center gap-3 border-b border-gray-100 px-3 py-2.5 text-left hover:bg-surface active:bg-surface last:border-0"
               >
                 {art.image_url ? (
-                  <img src={art.image_url} alt="" className="h-9 w-9 shrink-0 rounded border object-cover" />
+                  <img src={art.image_url} alt="" className="h-10 w-10 shrink-0 rounded-md border object-cover" />
                 ) : (
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-surface text-sm">📦</span>
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-surface text-base">📦</span>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-bold text-ink">{art.nom_officiel}</div>
-                  {art.alias?.length > 0 && (
-                    <div className="truncate text-[10px] text-gray-400">
-                      Variantes : {art.alias.slice(0, 3).join(', ')}
-                    </div>
-                  )}
+                  <div className="break-words text-sm font-bold leading-snug text-ink">{art.nom_officiel}</div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${CAT_BADGES[art.categorie].cls}`}>
+                      {CAT_BADGES[art.categorie].label}
+                    </span>
+                    {art.alias?.length > 0 && (
+                      <span className="break-words text-[11px] text-gray-500">
+                        {art.alias.slice(0, 3).join(', ')}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${CAT_BADGES[art.categorie].cls}`}>
-                  {CAT_BADGES[art.categorie].label}
-                </span>
               </button>
             ))
           )}
