@@ -20,7 +20,7 @@ import { useToast } from '../components/Toast';
 const TEP_ARTICLES = [
   { key: 'Polo manches longues', label: 'Polo manches longues', icon: '👕' },
   { key: 'Polo manches courtes', label: 'Polo manches courtes', icon: '👔' },
-  { key: 'Sweatshirt', label: 'Sweatshirt', icon: '🧥' },
+  { key: 'T-shirt', label: 'T-shirt', icon: '👕' },
 ] as const;
 
 const COULEURS_STANDARD = [
@@ -676,20 +676,42 @@ export default function InventaireJournalier() {
                   </Select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-gray-700">Couleur *</label>
-                  <Select
+                  <label className="mb-1 block text-xs font-bold text-gray-700">Couleur * (choisir ou écrire)</label>
+                  <Input
+                    list="tep-couleurs-datalist"
                     value={tepCouleur}
                     onChange={(e) => {
                       const c = e.target.value;
                       setTepCouleur(c);
                       setTepInit(String(findSuggestedInitial('tep', tepArticle, c, tepTaille)));
                     }}
+                    placeholder="Choisir ou saisir une couleur…"
                     className="!min-h-[44px] w-full text-xs font-semibold"
-                  >
+                  />
+                  <datalist id="tep-couleurs-datalist">
                     {COULEURS_STANDARD.map((c) => (
-                      <option key={c} value={c}>{c}</option>
+                      <option key={c} value={c} />
                     ))}
-                  </Select>
+                  </datalist>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {COULEURS_STANDARD.slice(0, 8).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => {
+                          setTepCouleur(c);
+                          setTepInit(String(findSuggestedInitial('tep', tepArticle, c, tepTaille)));
+                        }}
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                          tepCouleur.trim().toLowerCase() === c.toLowerCase()
+                            ? 'border-brand bg-brand text-white'
+                            : 'border-gray-300 bg-white text-ink hover:border-brand'
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-bold text-gray-700">Taille *</label>
@@ -742,14 +764,14 @@ export default function InventaireJournalier() {
                 type="button"
                 variant="green"
                 block
-                disabled={saveLigne.isPending}
+                disabled={saveLigne.isPending || !tepCouleur.trim()}
                 onClick={() =>
                   saveLigne.mutate({
                     date: selectedDate,
                     section: 'tep',
                     articleId: tepRefByName.get(tepArticle.toLowerCase())?.id ?? null,
                     article: tepArticle,
-                    couleur: tepCouleur,
+                    couleur: tepCouleur.trim(),
                     taille: tepTaille,
                     stockInitial: parseInt(tepInit, 10) || 0,
                     entrees: parseInt(tepEntrees, 10) || 0,
@@ -759,7 +781,7 @@ export default function InventaireJournalier() {
                 }
                 className="!min-h-[50px] text-sm font-extrabold"
               >
-                {saveLigne.isPending ? 'Enregistrement…' : `✔ Valider TEP (${tepArticle} · ${tepCouleur} · ${tepTaille})`}
+                {saveLigne.isPending ? 'Enregistrement…' : `✔ Valider TEP (${tepArticle} · ${tepCouleur.trim() || '—'} · ${tepTaille})`}
               </Btn>
             </Card>
           )}
