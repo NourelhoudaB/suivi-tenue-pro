@@ -265,7 +265,7 @@ export interface ReservationStock {
   created_by: string | null;
   created_at: string;
   updated_at: string;
-  commandes?: { reference: string; clients?: { nom: string } } | null;
+  commandes?: { reference: string; clients?: { nom: string; telephone?: string | null; telephone_secours?: string | null } } | null;
 }
 
 export interface ProduitFiniStock {
@@ -396,7 +396,7 @@ export interface TacheJour {
   tache_details?: TacheDetails | null;
   task_images?: TaskImage[];
   comptes_rendus?: CompteRendu[];
-  commandes?: { reference: string; clients?: { nom: string } } | null;
+  commandes?: { reference: string; clients?: { nom: string; telephone?: string | null; telephone_secours?: string | null } } | null;
   ordres_production?: { numero: string; stage: Etape } | null;
   assigne?: { id: string; full_name: string; role: AppRole } | null;
 }

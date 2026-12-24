@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { todayDateStr, useCatalogueProduits } from '../lib/planJour';
 import { STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
-import { formatDate } from '../lib/format';
+import { formatDate, matchesOrderSearch } from '../lib/format';
 import type { ProduitFiniStock, ReservationStock, StatutLigne, StatutReservation } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import { recordLastUpdate } from '../components/CommandeNotesAndUpdate';
@@ -154,7 +154,12 @@ interface CommandeLigneStockRow {
   qte_reservee: number;
   qte_manquante: number;
   modeles?: { nom: string } | null;
-  commandes?: { id: string; reference: string; date_livraison: string | null; clients?: { nom: string } | null } | null;
+  commandes?: {
+    id: string;
+    reference: string;
+    date_livraison: string | null;
+    clients?: { nom: string; telephone?: string | null; telephone_secours?: string | null } | null;
+  } | null;
 }
 
 interface ReservationItemDraft {
@@ -206,6 +211,8 @@ export function ReservationsStockPanel({
   const [ruptureQteDispo, setRuptureQteDispo] = useState('');
   const [ruptureNote, setRuptureNote] = useState('');
   const [commandeId, setCommandeId] = useState('');
+  const [commandeSearch, setCommandeSearch] = useState('');
+  const [commandeDropdownOpen, setCommandeDropdownOpen] = useState(false);
   const [resItems, setResItems] = useState<ReservationItemDraft[]>(() => [createEmptyResItem()]);
 
   // Transfert / réaffectation d'une réservation vers une autre commande
@@ -225,7 +232,7 @@ export function ReservationsStockPanel({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commande_lignes')
-        .select('id, commande_id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, produit_fini_id, reservation_id, qte_reservee, qte_manquante, modeles(nom), commandes(id, reference, date_livraison, clients(nom))')
+        .select('id, commande_id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, produit_fini_id, reservation_id, qte_reservee, qte_manquante, modeles(nom), commandes(id, reference, date_livraison, clients(nom, telephone, telephone_secours))')
         .eq('expedie', false)
         .eq('type_ligne', 'standard')
         .order('created_at', { ascending: false })
@@ -240,7 +247,7 @@ export function ReservationsStockPanel({
     queryFn: async () => {
       let q = supabase
         .from('reservations_stock')
-        .select('*, commandes(reference, clients(nom))')
+        .select('*, commandes(reference, clients(nom, telephone, telephone_secours))')
         .order('created_at', { ascending: false });
       if (dateFilter) q = q.eq('date_reservation', dateFilter);
       const { data, error } = await q.limit(100);
@@ -270,12 +277,36 @@ export function ReservationsStockPanel({
     queryFn: async () => {
       const { data } = await supabase
         .from('commandes')
-        .select('id, reference, clients(nom)')
+        .select('id, reference, clients(nom, telephone, telephone_secours)')
         .order('created_at', { ascending: false })
-        .limit(80);
-      return (data ?? []) as unknown as { id: string; reference: string; clients?: { nom: string } }[];
+        .limit(300);
+      return (data ?? []) as unknown as {
+        id: string;
+        reference: string;
+        clients?: { nom: string; telephone?: string | null; telephone_secours?: string | null } | null;
+      }[];
     },
   });
+
+  const filteredCommandesPicker = useMemo(() => {
+    const q = commandeSearch.trim();
+    if (!q) return commandes.slice(0, 30);
+    return commandes
+      .filter((c) =>
+        matchesOrderSearch(q, [
+          c.reference,
+          c.clients?.nom,
+          c.clients?.telephone,
+          c.clients?.telephone_secours,
+        ]),
+      )
+      .slice(0, 30);
+  }, [commandes, commandeSearch]);
+
+  const selectedCommandeObj = useMemo(
+    () => (commandeId ? commandes.find((c) => c.id === commandeId) ?? null : null),
+    [commandes, commandeId],
+  );
 
   function updateResItem(idx: number, patch: Partial<ReservationItemDraft>) {
     setResItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
@@ -620,12 +651,20 @@ export function ReservationsStockPanel({
   }, [activeLignes]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim();
     return reservations.filter((r) => {
       if (statutFilter !== 'all' && r.statut !== statutFilter) return false;
       if (!q) return true;
-      const hay = `${r.article} ${r.couleur} ${r.taille} ${r.remarque} ${r.commandes?.reference ?? ''} ${r.commandes?.clients?.nom ?? ''}`.toLowerCase();
-      return hay.includes(q);
+      return matchesOrderSearch(q, [
+        r.commandes?.reference,
+        r.commandes?.clients?.nom,
+        r.commandes?.clients?.telephone,
+        r.commandes?.clients?.telephone_secours,
+        r.article,
+        r.couleur,
+        r.taille,
+        r.remarque,
+      ]);
     });
   }, [reservations, search, statutFilter]);
 
@@ -662,6 +701,8 @@ export function ReservationsStockPanel({
       toast(`${cnt} article(s) ajouté(s) en attente de confirmation par le Responsable Stock ✔`, 'ok');
       setResItems([createEmptyResItem()]);
       setCommandeId('');
+      setCommandeSearch('');
+      setCommandeDropdownOpen(false);
       setShowAdd(false);
     },
     onError: (e: Error) => toast(e.message, 'err'),
@@ -915,12 +956,18 @@ export function ReservationsStockPanel({
   );
 
   const filteredLignesByCmd = useMemo(() => {
-    const q = verifSearch.trim().toLowerCase();
+    const q = verifSearch.trim();
     if (!q) return lignesByCommande;
     return lignesByCommande.filter((lines) => {
       const f = lines[0];
-      const hay = `${f.commandes?.reference ?? ''} ${f.commandes?.clients?.nom ?? ''} ${lines.map((l) => `${l.modeles?.nom ?? ''} ${l.couleur} ${l.taille}`).join(' ')}`.toLowerCase();
-      return hay.includes(q);
+      const arts = lines.map((l) => `${l.modeles?.nom ?? ''} ${l.couleur} ${l.taille}`).join(' ');
+      return matchesOrderSearch(q, [
+        f.commandes?.reference,
+        f.commandes?.clients?.nom,
+        f.commandes?.clients?.telephone,
+        f.commandes?.clients?.telephone_secours,
+        arts,
+      ]);
     });
   }, [lignesByCommande, verifSearch]);
 
@@ -1125,7 +1172,7 @@ export function ReservationsStockPanel({
         <div className="flex flex-col gap-2.5">
           <Input
             type="search"
-            placeholder="Rechercher client, référence, article…"
+            placeholder="Rechercher par référence, client, n° téléphone ou article…"
             value={verifSearch}
             onChange={(e) => setVerifSearch(e.target.value)}
             className="!min-h-[40px] w-full text-xs"
@@ -1458,20 +1505,98 @@ export function ReservationsStockPanel({
             </button>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-gray-700">Commande associée (commune aux articles)</label>
-            <Select
-              value={commandeId}
-              onChange={(e) => setCommandeId(e.target.value)}
-              className="!min-h-[42px] w-full text-sm"
-            >
-              <option value="">— Sans commande liée —</option>
-              {commandes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.reference}{c.clients?.nom ? ` · ${c.clients.nom}` : ''}
-                </option>
-              ))}
-            </Select>
+          <div className="relative">
+            <label className="mb-1 block text-xs font-semibold text-gray-700">
+              Commande associée (recherche par référence, client ou n° téléphone)
+            </label>
+            {selectedCommandeObj ? (
+              <div className="flex min-h-[42px] items-center justify-between gap-2 rounded-lg border border-brand/40 bg-red-50/50 px-3 py-1.5 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded bg-ink px-1.5 py-0.5 font-mono font-bold text-white">
+                    {selectedCommandeObj.reference}
+                  </span>
+                  {selectedCommandeObj.clients?.nom && (
+                    <span className="font-bold text-ink">{selectedCommandeObj.clients.nom}</span>
+                  )}
+                  {(selectedCommandeObj.clients?.telephone || selectedCommandeObj.clients?.telephone_secours) && (
+                    <span className="text-gray-600">
+                      · 📞 {[selectedCommandeObj.clients?.telephone, selectedCommandeObj.clients?.telephone_secours].filter(Boolean).join(' / ')}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommandeId('');
+                    setCommandeSearch('');
+                    setCommandeDropdownOpen(true);
+                  }}
+                  className="rounded px-2 py-0.5 text-xs font-bold text-brand hover:bg-red-100"
+                  title="Changer de commande"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : (
+              <div className="relative">
+                <Input
+                  type="search"
+                  value={commandeSearch}
+                  onFocus={() => setCommandeDropdownOpen(true)}
+                  onBlur={() => setTimeout(() => setCommandeDropdownOpen(false), 180)}
+                  onChange={(e) => {
+                    setCommandeSearch(e.target.value);
+                    setCommandeDropdownOpen(true);
+                  }}
+                  placeholder="Taper N° commande (ex: 911), nom client ou téléphone…"
+                  className="!min-h-[42px] w-full text-sm"
+                />
+                {commandeDropdownOpen && (
+                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-lg border border-gray-300 bg-white shadow-lg">
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setCommandeId('');
+                        setCommandeSearch('');
+                        setCommandeDropdownOpen(false);
+                      }}
+                      className="flex w-full items-center px-3 py-2 text-left text-xs text-gray-500 hover:bg-surface"
+                    >
+                      — Sans commande liée —
+                    </button>
+                    {filteredCommandesPicker.length === 0 ? (
+                      <div className="px-3 py-2.5 text-xs text-gray-500">
+                        Aucune commande trouvée pour « {commandeSearch} »
+                      </div>
+                    ) : (
+                      filteredCommandesPicker.map((c) => {
+                        const tels = [c.clients?.telephone, c.clients?.telephone_secours].filter(Boolean).join(' / ');
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setCommandeId(c.id);
+                              setCommandeSearch('');
+                              setCommandeDropdownOpen(false);
+                            }}
+                            className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-3 py-2 text-left text-xs hover:bg-red-50/60"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono font-bold text-ink">{c.reference}</span>
+                              {c.clients?.nom && <span className="font-semibold text-gray-800">· {c.clients.nom}</span>}
+                            </div>
+                            {tels && <span className="text-[11px] text-gray-500">📞 {tels}</span>}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col gap-3">
@@ -1567,7 +1692,7 @@ export function ReservationsStockPanel({
         <div className="flex flex-col gap-2">
           <Input
             type="search"
-            placeholder="Rechercher produit, couleur, taille, commande…"
+            placeholder="Rechercher par référence, client, n° téléphone ou produit…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="!min-h-[40px] w-full text-xs"
