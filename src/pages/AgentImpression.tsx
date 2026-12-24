@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
-import { formatTailles, useCommandeImages, useTachesRoleJourOuPeriode } from '../lib/planJour';
-import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
+import { formatTailles, useCommandeImages } from '../lib/planJour';
 import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatTaskDuration, matchesOrderSearch } from '../lib/format';
 import type { ConceptionLogo, TacheJour, TaskImage } from '../lib/types';
@@ -201,17 +200,34 @@ function AgentImpressionCard({
 
 export default function AgentImpression() {
   const { session } = useAuth();
-  const dp = useDateOrPeriodState();
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'a_faire' | 'en_cours' | 'termine' | 'all'>('all');
+  const [filter, setFilter] = useState<'a_faire' | 'en_cours' | 'termine' | 'all'>('a_faire');
 
-  const { data: tasks = [], isLoading } = useTachesRoleJourOuPeriode(
-    'agent_impression',
-    dp.mode,
-    dp.date,
-    dp.dateFrom,
-    dp.dateTo,
-  );
+  // Charge toutes les commandes envoyées à l'impression (agent_impression + responsable_impression)
+  const { data: rawTasks = [], isLoading } = useQuery({
+    queryKey: ['taches_jour', 'agent_impression_queue'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('taches_jour')
+        .select('*, tache_details(*), task_images(*), commandes(reference, clients(nom))')
+        .in('role_cible', ['agent_impression', 'responsable_impression'])
+        .order('date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(150);
+      if (error) throw error;
+      return (data ?? []) as unknown as TacheJour[];
+    },
+  });
+
+  // Si une tâche responsable_impression a déjà été dupliquée vers agent_impression (tache_parent_id), on évite le doublon
+  const tasks = useMemo(() => {
+    const parentIds = new Set(
+      rawTasks
+        .filter((t) => t.role_cible === 'agent_impression' && t.tache_parent_id)
+        .map((t) => t.tache_parent_id as string),
+    );
+    return rawTasks.filter((t) => !(t.role_cible === 'responsable_impression' && parentIds.has(t.id)));
+  }, [rawTasks]);
   const { data: conceptions = [] } = useConceptionsLogoByDestination('impression');
 
   const cmdIds = useMemo(
@@ -256,32 +272,20 @@ export default function AgentImpression() {
       <PageTitle>Poste Agent Impression</PageTitle>
 
       <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <DateOrPeriodPicker
-            mode={dp.mode}
-            onModeChange={dp.setMode}
-            date={dp.date}
-            onDateChange={dp.setDate}
-            dateFrom={dp.dateFrom}
-            onDateFromChange={dp.setDateFrom}
-            dateTo={dp.dateTo}
-            onDateToChange={dp.setDateTo}
-          />
-          <Input
-            type="search"
-            placeholder="Rechercher réf, client, article…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="!min-h-[36px] min-w-[180px] flex-1 text-xs"
-          />
-        </div>
+        <Input
+          type="search"
+          placeholder="Rechercher réf, client, article…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="!min-h-[38px] w-full text-xs"
+        />
 
         <div className="flex flex-wrap gap-1.5">
           {([
-            ['all', `Toutes (${counts.all})`],
             ['a_faire', `À commencer (${counts.aFaire})`],
             ['en_cours', `En cours (${counts.enCours})`],
             ['termine', `✔ Terminées (${counts.termine})`],
+            ['all', `Toutes (${counts.all})`],
           ] as const).map(([v, lbl]) => (
             <button
               key={v}
