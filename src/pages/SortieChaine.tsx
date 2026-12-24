@@ -8,6 +8,7 @@ import type { SemiFiniMouvement, SemiFiniStock, SortieChaine as SortieEntry } fr
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { QtyStepper } from '../components/QtyStepper';
+import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { useToast } from '../components/Toast';
 
 const CHAINES_DEST = [
@@ -48,7 +49,7 @@ export default function SortieChaine() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('semi_fini_stock')
-        .select('*')
+        .select('*, articles_referentiel(id, nom_officiel, image_url, categorie)')
         .order('date_entree', { ascending: false })
         .order('created_at', { ascending: true });
       if (error) throw error;
@@ -361,10 +362,18 @@ export default function SortieChaine() {
                         }`}
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="font-bold text-ink">{row.article}</div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
-                            {row.couleur && <span>🎨 {row.couleur}</span>}
-                            {row.taille && <span className="font-bold text-ink">📏 {row.taille}</span>}
+                          <div className="font-bold text-ink">
+                            {row.articles_referentiel?.nom_officiel || row.article}
+                          </div>
+                          <ArticleSpecsBadges
+                            couleur={row.couleur}
+                            taille={row.taille}
+                            specs={row.specs}
+                            texteOrigine={row.article_texte_origine}
+                            nomOfficiel={row.articles_referentiel?.nom_officiel || row.article}
+                            compact
+                          />
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
                             {row.emplacement && <span>📍 {row.emplacement}</span>}
                             <span className="rounded bg-surface px-1.5 py-0.5 font-bold text-brand">
                               Dispo : {restant != null ? `${restant} pcs` : 'Illimité'}

@@ -11,6 +11,8 @@ import { formatDate, formatDateTime, formatTaskDuration, matchesOrderSearch } fr
 import type { ConceptionLogo, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
+import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
+import { extractSpecsFromTask } from '../lib/articleSpecs';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
 import { uploadToTaskImages } from '../components/ImagePicker';
@@ -325,6 +327,7 @@ function FicheBroderieCard({
             )}
             <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
           </div>
+          <ArticleSpecsBadges {...extractSpecsFromTask(task)} compact />
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-gray-700">
             {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
             {client && <span className="rounded bg-surface px-2 py-0.5 text-ink">👤 {client}</span>}

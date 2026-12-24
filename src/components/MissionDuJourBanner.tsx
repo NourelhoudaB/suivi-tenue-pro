@@ -11,10 +11,23 @@ import {
   type BonCommandePdfData,
 } from '../lib/bonCommandePdf';
 import { formatDate } from '../lib/format';
-import type { CatalogueProduit, MissionJour, TaskImage, TypeLigne } from '../lib/types';
+import { ROLE_LABELS } from '../lib/constants';
+import type { CatalogueProduit, MissionJour, MissionJourReponse, TaskImage, TypeLigne } from '../lib/types';
 import { Btn, Input, Select } from './ui';
 import { ImageLightbox, type PickedImage } from './ImagePicker';
 import { useToast } from './Toast';
+
+const PROBLEME_CATEGORIES = [
+  { v: 'manque_tissu', label: 'Manque tissu' },
+  { v: 'manque_stock', label: 'Manque stock / pièce' },
+  { v: 'probleme_fichier', label: 'Problème fichier / logo' },
+  { v: 'capacite_machine', label: 'Capacité / machine' },
+  { v: 'autre', label: 'Autre problème' },
+] as const;
+
+const PROBLEME_LABELS: Record<string, string> = Object.fromEntries(
+  PROBLEME_CATEGORIES.map((c) => [c.v, c.label]),
+);
 
 export interface MissionCommandeLigne {
   id: string;
@@ -693,6 +706,9 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
   const [rang, setRang] = useState('1');
   const [zoomImg, setZoomImg] = useState<PickedImage | null>(null);
   const [bonMissionId, setBonMissionId] = useState<string | null>(null);
+  const [nonFormMissionId, setNonFormMissionId] = useState<string | null>(null);
+  const [nonCategorie, setNonCategorie] = useState<string>('manque_stock');
+  const [nonMotif, setNonMotif] = useState('');
 
   const { data: missionsByDate = [] } = useMissionsJour(selectedDate);
   const { data: activeAllMissions = [] } = useActiveMissionsJour();
@@ -708,6 +724,99 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
     return merged;
   }, [canManage, missionsByDate, activeAllMissions]);
   const enriched = useMissionsEnriched(missions);
+
+  const missionIds = useMemo(() => missions.map((m) => m.id), [missions]);
+  const { data: reponses = [] } = useQuery({
+    queryKey: ['missions_jour_reponses', missionIds.join(',')],
+    enabled: missionIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('missions_jour_reponses')
+        .select('*')
+        .in('mission_id', missionIds)
+        .order('updated_at', { ascending: false });
+      if (error) return [] as MissionJourReponse[];
+      return (data ?? []) as MissionJourReponse[];
+    },
+  });
+
+  const reponsesByMission = useMemo(() => {
+    const map = new Map<string, MissionJourReponse[]>();
+    for (const r of reponses) {
+      const list = map.get(r.mission_id) ?? [];
+      list.push(r);
+      map.set(r.mission_id, list);
+    }
+    return map;
+  }, [reponses]);
+
+  const unresolvedBlocks = useMemo(
+    () => reponses.filter((r) => r.statut === 'non' && !r.resolu),
+    [reponses],
+  );
+
+  const submitServiceResponse = useMutation({
+    mutationFn: async ({
+      missionId,
+      statut,
+      categorie,
+      motif,
+    }: {
+      missionId: string;
+      statut: 'ok' | 'non';
+      categorie?: string;
+      motif?: string;
+    }) => {
+      if (!profile) throw new Error('Compte requis');
+      if (statut === 'non' && !(motif ?? '').trim()) {
+        throw new Error('Précisez le manque ou le problème pour alerter le Manager');
+      }
+      const { error } = await supabase
+        .from('missions_jour_reponses')
+        .upsert(
+          {
+            mission_id: missionId,
+            service_role: profile.role,
+            statut,
+            categorie_probleme: statut === 'non' ? (categorie || 'autre') : '',
+            motif: statut === 'non' ? (motif ?? '').trim() : '',
+            resolu: false,
+            auteur_nom: profile.full_name || ROLE_LABELS[profile.role],
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'mission_id,service_role' },
+        );
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: ['missions_jour_reponses'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      setNonFormMissionId(null);
+      setNonMotif('');
+      toast(
+        vars.statut === 'ok'
+          ? 'Réponse OK enregistrée — commande prête pour votre service ✔'
+          : 'Problème signalé — le Manager et Ordo ont été alertés 🚨',
+        vars.statut === 'ok' ? 'ok' : 'info',
+      );
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const resolveBlock = useMutation({
+    mutationFn: async (reponseId: string) => {
+      const { error } = await supabase
+        .from('missions_jour_reponses')
+        .update({ resolu: true, resolu_at: new Date().toISOString() })
+        .eq('id', reponseId);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['missions_jour_reponses'] });
+      toast('Blocage marqué comme résolu ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
 
   const { data: commandes = [] } = useQuery({
     queryKey: ['commandes', 'missions_picker'],
@@ -947,6 +1056,48 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
         </div>
       )}
 
+      {/* Alerte dédiée Manager / Ordo / Admin dès qu'un service clique NON sur une priorité */}
+      {(canManage || profile?.role === 'admin') && unresolvedBlocks.length > 0 && (
+        <div className="mt-3 flex flex-col gap-2 rounded-xl border-2 border-brand bg-red-50 p-3 text-xs">
+          <div className="font-extrabold text-brand">
+            🚨 {unresolvedBlocks.length} blocage(s) signalé(s) sur les commandes prioritaires
+          </div>
+          {unresolvedBlocks.map((b) => {
+            const mRef = missions.find((x) => x.id === b.mission_id);
+            return (
+              <div
+                key={b.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-white px-2.5 py-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="mr-1.5 rounded bg-brand px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                    Priorité #{mRef?.priorite_rang ?? '?'}
+                  </span>
+                  <strong className="text-ink">{mRef?.commande_ref || 'Commande'}</strong>
+                  {mRef?.client_nom && <span className="text-gray-600"> · {mRef.client_nom}</span>}
+                  <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-brand">
+                    ✕ {ROLE_LABELS[b.service_role] ?? b.service_role}
+                  </span>
+                  <div className="mt-0.5 text-[11px] text-amber-950">
+                    <strong>{PROBLEME_LABELS[b.categorie_probleme] || 'Problème'} :</strong> {b.motif}
+                  </div>
+                </div>
+                {canManage && (
+                  <button
+                    type="button"
+                    disabled={resolveBlock.isPending}
+                    onClick={() => resolveBlock.mutate(b.id)}
+                    className="min-h-[30px] shrink-0 rounded bg-green-600 px-2.5 text-[11px] font-bold text-white hover:bg-green-700"
+                  >
+                    ✔ Résolu
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {missions.length === 0 ? (
         <p className="mt-3 rounded-lg border border-dashed border-amber-300 bg-white/80 px-3 py-2 text-xs text-gray-600">
           Aucune mission prioritaire définie pour le {formatDate(selectedDate)}. Cliquez sur <strong>+ Priorité</strong> pour indiquer à toute l&apos;équipe quelles commandes livrer en premier.
@@ -1020,6 +1171,133 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
                       {m.objectif && (
                         <p className="mt-0.5 text-xs font-medium text-gray-700">{m.objectif}</p>
                       )}
+
+                      {/* Réponses des services (OK / NON) + boutons d'action pour mon service */}
+                      {!isLivree && (() => {
+                        const reps = reponsesByMission.get(m.id) ?? [];
+                        const myRep = profile ? reps.find((r) => r.service_role === profile.role) : null;
+                        const canRespond = Boolean(profile && profile.role !== 'admin');
+                        const isNonOpen = nonFormMissionId === m.id;
+                        return (
+                          <div className="mt-2 flex flex-col gap-1.5">
+                            {reps.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {reps.map((r) => (
+                                  <span
+                                    key={r.id}
+                                    title={r.motif || undefined}
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                      r.statut === 'ok'
+                                        ? 'border-green-300 bg-green-50 text-green-800'
+                                        : r.resolu
+                                          ? 'border-gray-300 bg-gray-100 text-gray-500 line-through'
+                                          : 'border-red-300 bg-red-100 text-brand'
+                                    }`}
+                                  >
+                                    {r.statut === 'ok' ? '✔' : '✕'} {ROLE_LABELS[r.service_role] ?? r.service_role}
+                                    {r.statut === 'non' && !r.resolu
+                                      ? ` : ${PROBLEME_LABELS[r.categorie_probleme] || r.motif}`
+                                      : ' OK'}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {canRespond && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={submitServiceResponse.isPending}
+                                  onClick={() => {
+                                    setNonFormMissionId(null);
+                                    submitServiceResponse.mutate({ missionId: m.id, statut: 'ok' });
+                                  }}
+                                  className={`min-h-[34px] rounded-lg border px-3 text-[11px] font-extrabold transition-colors ${
+                                    myRep?.statut === 'ok'
+                                      ? 'border-green-700 bg-green-600 text-white shadow-sm'
+                                      : 'border-green-400 bg-green-50 text-green-900 hover:bg-green-600 hover:text-white'
+                                  }`}
+                                >
+                                  ✔ OK — Peut sortir
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isNonOpen) {
+                                      setNonFormMissionId(null);
+                                    } else {
+                                      setNonFormMissionId(m.id);
+                                      setNonCategorie(myRep?.categorie_probleme || 'manque_stock');
+                                      setNonMotif(myRep?.statut === 'non' ? myRep.motif : '');
+                                    }
+                                  }}
+                                  className={`min-h-[34px] rounded-lg border px-3 text-[11px] font-extrabold transition-colors ${
+                                    myRep?.statut === 'non' && !myRep.resolu
+                                      ? 'border-brand bg-brand text-white shadow-sm'
+                                      : 'border-red-300 bg-red-50 text-brand hover:bg-brand hover:text-white'
+                                  }`}
+                                >
+                                  ✕ NON — Manque / Problème
+                                </button>
+                              </div>
+                            )}
+
+                            {isNonOpen && (
+                              <div className="mt-1 flex flex-col gap-2 rounded-xl border-2 border-brand/50 bg-white p-2.5 text-xs shadow-sm">
+                                <div className="font-bold text-brand">
+                                  🚨 Signaler que la commande ne peut pas passer tout de suite :
+                                </div>
+                                <div className="flex flex-wrap gap-1">
+                                  {PROBLEME_CATEGORIES.map((cat) => (
+                                    <button
+                                      key={cat.v}
+                                      type="button"
+                                      onClick={() => setNonCategorie(cat.v)}
+                                      className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                                        nonCategorie === cat.v
+                                          ? 'border-brand bg-brand text-white'
+                                          : 'border-gray-300 bg-surface text-ink'
+                                      }`}
+                                    >
+                                      {cat.label}
+                                    </button>
+                                  ))}
+                                </div>
+                                <Input
+                                  value={nonMotif}
+                                  onChange={(e) => setNonMotif(e.target.value)}
+                                  placeholder="Précisez le manque ou le problème (obligatoire)…"
+                                  className="!min-h-[38px] text-xs"
+                                />
+                                <div className="flex justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setNonFormMissionId(null)}
+                                    className="min-h-[34px] rounded border border-gray-300 bg-white px-2.5 text-[11px] font-semibold text-gray-600"
+                                  >
+                                    Annuler
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={submitServiceResponse.isPending || !nonMotif.trim()}
+                                    onClick={() =>
+                                      submitServiceResponse.mutate({
+                                        missionId: m.id,
+                                        statut: 'non',
+                                        categorie: nonCategorie,
+                                        motif: nonMotif,
+                                      })
+                                    }
+                                    className="min-h-[34px] rounded bg-brand px-3 text-[11px] font-extrabold text-white hover:bg-brand-dark disabled:opacity-45"
+                                  >
+                                    🚨 Alerter le Manager
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 

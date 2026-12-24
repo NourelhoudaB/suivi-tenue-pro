@@ -343,6 +343,8 @@ export interface TacheJour {
   assigne_a: string | null;
   ordre_id: string | null;
   commande_id: string | null;
+  article_id?: string | null;
+  specs?: ArticleSpecs | null;
   modele: string;
   titre: string;
   instructions: string;
@@ -706,6 +708,23 @@ export interface InventaireJournalierHisto {
   auteur_id: string | null;
   auteur_nom: string;
   created_at: string;
+}
+
+export interface MissionJourReponse {
+  id: string;
+  mission_id: string;
+  service_role: AppRole;
+  statut: 'ok' | 'non';
+  categorie_probleme: string;
+  motif: string;
+  resolu: boolean;
+  resolu_by: string | null;
+  resolu_at: string | null;
+  auteur_id: string | null;
+  auteur_nom: string;
+  created_at: string;
+  updated_at: string;
+  missions_jour?: Pick<MissionJour, 'id' | 'date' | 'commande_id' | 'commande_ref' | 'client_nom' | 'priorite_rang' | 'statut'> | null;
 }
 
 export interface MissionJour {

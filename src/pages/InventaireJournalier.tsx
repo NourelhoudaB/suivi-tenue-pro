@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { todayDateStr, useCatalogueProduits } from '../lib/planJour';
+import { todayDateStr } from '../lib/planJour';
+import { useArticlesReferentiel } from '../lib/articleSpecs';
 import { formatDate, formatDateTime } from '../lib/format';
 import type {
-  CatalogueProduit,
+  ArticleReferentiel,
   InventaireJournalierHisto,
   InventaireJournalierRow,
   MouvementStock,
@@ -13,6 +14,7 @@ import type {
 } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import { QtyStepper } from '../components/QtyStepper';
+import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { useToast } from '../components/Toast';
 
 const TEP_ARTICLES = [
@@ -40,8 +42,8 @@ export default function InventaireJournalier() {
   const [searchCat, setSearchCat] = useState('');
   const [searchTep, setSearchTep] = useState('');
 
-  // Formulaire saisie Catalogue Tenue Pro
-  const [pickedCat, setPickedCat] = useState<CatalogueProduit | null>(null);
+  // Formulaire saisie Référentiel / Catalogue Tenue Pro
+  const [pickedCat, setPickedCat] = useState<ArticleReferentiel | null>(null);
   const [catCouleur, setCatCouleur] = useState('');
   const [catTaille, setCatTaille] = useState('M');
   const [catInit, setCatInit] = useState('0');
@@ -66,7 +68,15 @@ export default function InventaireJournalier() {
   const [editRemarque, setEditRemarque] = useState('');
   const [editMotif, setEditMotif] = useState('');
 
-  const { data: catalogue = [], isLoading: loadingCat } = useCatalogueProduits();
+  const { data: referentiel = [], isLoading: loadingCat } = useArticlesReferentiel();
+  const catalogue = useMemo(
+    () => referentiel.filter((a) => a.categorie === 'catalogue' || a.categorie === 'valide'),
+    [referentiel],
+  );
+  const tepRefByName = useMemo(
+    () => new Map(referentiel.filter((a) => a.categorie === 'tep').map((a) => [a.nom_officiel.toLowerCase(), a])),
+    [referentiel],
+  );
 
   const { data: produitsFinis = [] } = useQuery({
     queryKey: ['produits_finis_stock'],
@@ -148,13 +158,13 @@ export default function InventaireJournalier() {
     return pf?.quantite_dispo ?? 0;
   }
 
-  function pickCatalogueItem(prod: CatalogueProduit) {
+  function pickCatalogueItem(prod: ArticleReferentiel) {
     const defaultColor = prod.couleurs?.[0] ?? '';
     const defaultSize = prod.tailles?.[0] ?? 'M';
     setPickedCat(prod);
     setCatCouleur(defaultColor);
     setCatTaille(defaultSize);
-    setCatInit(String(findSuggestedInitial('catalogue', prod.titre, defaultColor, defaultSize)));
+    setCatInit(String(findSuggestedInitial('catalogue', prod.nom_officiel, defaultColor, defaultSize)));
     setCatEntrees('0');
     setCatSorties('0');
     setCatRemarque('');
@@ -164,6 +174,7 @@ export default function InventaireJournalier() {
     mutationFn: async (params: {
       date: string;
       section: 'catalogue' | 'tep';
+      articleId?: string | null;
       article: string;
       couleur: string;
       taille: string;
@@ -188,6 +199,7 @@ export default function InventaireJournalier() {
         p_motif: params.motif ?? '',
         p_catalogue_produit_id: params.catalogueProduitId ?? null,
         p_image_url: params.imageUrl ?? '',
+        p_article_id: params.articleId ?? null,
       });
       if (error) throw new Error(error.message);
     },
@@ -246,21 +258,15 @@ export default function InventaireJournalier() {
     });
   }, [dayRows]);
 
-  // Catalogue filtré (dédoublonné par titre)
+  // Catalogue officiel filtré (reconnaît aussi les alias/variantes)
   const filteredCatalogue = useMemo(() => {
     const q = searchCat.trim().toLowerCase();
-    const seen = new Set<string>();
-    const out: CatalogueProduit[] = [];
-    for (const c of catalogue) {
-      const k = c.titre.trim().toLowerCase();
-      if (!k || seen.has(k)) continue;
-      if (q && !`${c.titre} ${c.collection ?? ''} ${(c.couleurs ?? []).join(' ')}`.toLowerCase().includes(q)) {
-        continue;
-      }
-      seen.add(k);
-      out.push(c);
-    }
-    return out;
+    return catalogue.filter((c) => {
+      if (!q) return true;
+      return `${c.nom_officiel} ${c.code} ${(c.alias ?? []).join(' ')} ${(c.couleurs ?? []).join(' ')}`
+        .toLowerCase()
+        .includes(q);
+    });
   }, [catalogue, searchCat]);
 
   // Récapitulatif par jour (onglet Historique)
@@ -318,11 +324,8 @@ export default function InventaireJournalier() {
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-bold text-ink">{r.article}</span>
-            {r.couleur && <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] text-gray-700">🎨 {r.couleur}</span>}
-            {r.taille && <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-bold text-ink">T. {r.taille}</span>}
-          </div>
+          <div className="font-bold text-ink">{r.article}</div>
+          <ArticleSpecsBadges couleur={r.couleur} taille={r.taille} compact />
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-gray-500">
             <span>📅 {formatDate(r.date_inventaire)}</span>
             <span>👤 {r.auteur_nom || 'Stock'}</span>
@@ -480,7 +483,7 @@ export default function InventaireJournalier() {
                           {prod.image_url ? (
                             <img
                               src={prod.image_url}
-                              alt={prod.titre}
+                              alt={prod.nom_officiel}
                               loading="lazy"
                               className="h-24 w-full object-cover bg-surface"
                             />
@@ -488,10 +491,8 @@ export default function InventaireJournalier() {
                             <div className="flex h-24 w-full items-center justify-center bg-surface text-2xl">📦</div>
                           )}
                           <div className="p-2">
-                            <div className="line-clamp-2 text-xs font-bold leading-tight text-ink">{prod.titre}</div>
-                            {prod.collection && (
-                              <div className="mt-0.5 truncate text-[10px] text-gray-500">{prod.collection}</div>
-                            )}
+                            <div className="line-clamp-2 text-xs font-bold leading-tight text-ink">{prod.nom_officiel}</div>
+                            <div className="mt-0.5 truncate text-[10px] uppercase text-gray-400">{prod.categorie}</div>
                           </div>
                         </button>
                       ))}
@@ -503,14 +504,14 @@ export default function InventaireJournalier() {
                   <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-surface/60 p-2.5">
                     {pickedCat.image_url && (
                       <img
-                        src={(catCouleur && pickedCat.couleurs_images?.[catCouleur]) || pickedCat.image_url}
-                        alt={pickedCat.titre}
+                        src={pickedCat.image_url}
+                        alt={pickedCat.nom_officiel}
                         className="h-16 w-16 shrink-0 rounded-lg border object-cover"
                       />
                     )}
                     <div className="min-w-0 flex-1">
-                      <div className="font-serif text-sm font-bold text-ink">{pickedCat.titre}</div>
-                      {pickedCat.collection && <div className="text-[11px] text-gray-500">{pickedCat.collection}</div>}
+                      <div className="font-serif text-sm font-bold text-ink">{pickedCat.nom_officiel}</div>
+                      <div className="text-[11px] uppercase text-gray-500">Référentiel officiel · {pickedCat.categorie}</div>
                     </div>
                   </div>
 
@@ -522,7 +523,7 @@ export default function InventaireJournalier() {
                         onChange={(e) => {
                           const c = e.target.value;
                           setCatCouleur(c);
-                          setCatInit(String(findSuggestedInitial('catalogue', pickedCat.titre, c, catTaille)));
+                          setCatInit(String(findSuggestedInitial('catalogue', pickedCat.nom_officiel, c, catTaille)));
                         }}
                         className="!min-h-[44px] w-full text-xs font-semibold"
                       >
@@ -539,7 +540,7 @@ export default function InventaireJournalier() {
                         onChange={(e) => {
                           const t = e.target.value;
                           setCatTaille(t);
-                          setCatInit(String(findSuggestedInitial('catalogue', pickedCat.titre, catCouleur, t)));
+                          setCatInit(String(findSuggestedInitial('catalogue', pickedCat.nom_officiel, catCouleur, t)));
                         }}
                         className="!min-h-[44px] w-full text-xs font-semibold"
                       >
@@ -588,15 +589,16 @@ export default function InventaireJournalier() {
                       saveLigne.mutate({
                         date: selectedDate,
                         section: 'catalogue',
-                        article: pickedCat.titre,
+                        articleId: pickedCat.id,
+                        article: pickedCat.nom_officiel,
                         couleur: catCouleur,
                         taille: catTaille,
                         stockInitial: parseInt(catInit, 10) || 0,
                         entrees: parseInt(catEntrees, 10) || 0,
                         sorties: parseInt(catSorties, 10) || 0,
                         remarque: catRemarque,
-                        catalogueProduitId: pickedCat.id,
-                        imageUrl: (catCouleur && pickedCat.couleurs_images?.[catCouleur]) || pickedCat.image_url || '',
+                        catalogueProduitId: pickedCat.catalogue_produit_id,
+                        imageUrl: pickedCat.image_url || '',
                       })
                     }
                     className="!min-h-[50px] text-sm font-extrabold"
@@ -745,6 +747,7 @@ export default function InventaireJournalier() {
                   saveLigne.mutate({
                     date: selectedDate,
                     section: 'tep',
+                    articleId: tepRefByName.get(tepArticle.toLowerCase())?.id ?? null,
                     article: tepArticle,
                     couleur: tepCouleur,
                     taille: tepTaille,

@@ -52,6 +52,7 @@ export const ROUTE_ROLES: Record<string, AppRole[]> = {
   rdCollections: ['rd', 'responsable_rd_express', 'responsable', 'ordo', 'admin', 'traceur'],
   reservations: ['responsable', 'ordo', 'responsable_stock', 'commercial', 'admin'],
   inventaireJournalier: ['responsable_stock', 'commercial', 'ordo', 'responsable', 'admin'],
+  referentielArticles: ['ordo', 'responsable', 'admin'],
   impression: ['responsable', 'ordo', 'responsable_impression'],
   picage: ['responsable', 'ordo', 'responsable_picage'],
   broderie: ['responsable', 'ordo', 'responsable_broderie'],

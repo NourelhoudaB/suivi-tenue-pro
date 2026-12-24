@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ImageLightbox } from './ImagePicker';
 import { mergeTaskAndCommandeImages, useCommandeImages } from '../lib/planJour';
-import type { TailleQte, TaskImage } from '../lib/types';
+import type { ArticleSpecs, TailleQte, TaskImage } from '../lib/types';
+import { ArticleSpecsBadges } from './ArticleSpecsBadges';
 
 export interface FicheMatelassageRow {
   taille: string;
@@ -50,7 +51,7 @@ export function parseFicheRows(raw: string | undefined, fallbackTailles?: Taille
  * Bloc « Commande | QUANTITÉ | PHOTO » fidèle aux fiches Tenue Pro (Impression / Broderie).
  */
 export function FicheCommandeCard({
-  client, telephone, typeMarquage, emplacements, dateMax, modele, tailles, images, commandeId,
+  client, telephone, typeMarquage, emplacements, dateMax, modele, tailles, images, commandeId, specs,
 }: {
   client: string;
   telephone?: string;
@@ -61,6 +62,7 @@ export function FicheCommandeCard({
   tailles?: TailleQte[];
   images?: TaskImage[];
   commandeId?: string | null;
+  specs?: ArticleSpecs | null;
 }) {
   const [zoom, setZoom] = useState<TaskImage | null>(null);
   const { data: fallbackByCmd } = useCommandeImages(commandeId && (!images || images.length === 0) ? [commandeId] : []);
@@ -94,6 +96,14 @@ export function FicheCommandeCard({
         <div className="bg-[#f5f3ec] p-3">
           <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">Commande</div>
           <div className="text-base font-bold text-ink">{modele || '—'}</div>
+          <ArticleSpecsBadges
+            specs={{
+              ...specs,
+              marquage: specs?.marquage || typeMarquage || undefined,
+              emplacement: specs?.emplacement || emplacements || undefined,
+            }}
+            compact
+          />
         </div>
 
         <div className="p-3">

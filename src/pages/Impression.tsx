@@ -11,6 +11,8 @@ import { formatDate, formatDateTime, formatTaskDuration, matchesOrderSearch } fr
 import type { ConceptionLogo, TacheJour } from '../lib/types';
 import { Btn, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
+import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
+import { extractSpecsFromTask } from '../lib/articleSpecs';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
 import { useToast } from '../components/Toast';
@@ -219,6 +221,7 @@ function FicheImpressionCard({
             )}
           </div>
           <h3 className="mt-2 font-serif text-lg font-bold leading-snug text-ink">{task.titre}</h3>
+          <ArticleSpecsBadges {...extractSpecsFromTask(task)} compact />
         </div>
         <div className="no-print shrink-0">
           <PrintFicheBtn cardId={`fiche-${task.id}`} />

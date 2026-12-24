@@ -18,6 +18,7 @@ import { formatDate, formatTaskDuration, matchesOrderSearch } from '../lib/forma
 import type { AppRole, Priorite, ProductionRole, SemiFiniStock, TacheJour, TacheModele, TypeTravail, UserRoleRow } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
+import { ArticlePicker } from '../components/ArticlePicker';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { OrdoManquesPanel } from '../components/OrdoManquesPanel';
 import { MissionDuJourPanel } from '../components/MissionDuJourBanner';
@@ -1659,8 +1660,20 @@ export default function PlanDuJour() {
               <div className="flex flex-col gap-2.5 rounded-lg border border-gray-200 bg-white p-3.5">
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <div>
-                    <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Modèle</label>
-                    <Input placeholder="Nom du modèle" value={form.modele} onChange={(e) => setForm({ ...form, modele: e.target.value })} className="w-full" />
+                    <ArticlePicker
+                      label="Article officiel (Référentiel)"
+                      selectedId={null}
+                      selectedName={form.modele}
+                      categories={['catalogue', 'tep', 'valide', 'composant']}
+                      placeholder="Choisir un article officiel…"
+                      onSelect={(refArt) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          modele: refArt.nom_officiel,
+                          titre: prev.titre || refArt.nom_officiel,
+                        }))
+                      }
+                    />
                   </div>
                   <div>
                     <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Échéance</label>

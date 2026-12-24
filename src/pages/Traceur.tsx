@@ -16,6 +16,8 @@ import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { ConsoModele, DemandeTissu, Matiere, Override, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn, type FicheHeaderData } from '../components/FicheTenuePro';
+import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
+import { extractSpecsFromTask } from '../lib/articleSpecs';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import ImagePicker, { uploadToTaskImages, type PickedImage } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
@@ -334,7 +336,8 @@ function FicheTraceurCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
-          <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+          <ArticleSpecsBadges {...extractSpecsFromTask(task)} compact />
+          <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] font-semibold">
             <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-900">
               📚 Nombre de plis : {displayedPlis || '—'}
             </span>

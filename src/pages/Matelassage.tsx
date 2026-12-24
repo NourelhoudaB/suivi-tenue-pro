@@ -15,6 +15,8 @@ import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import type { Etape, Ordre, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ORDRE_SELECT } from '../components/Ordre';
+import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
+import { extractSpecsFromTask } from '../lib/articleSpecs';
 import {
   FicheCommandeCard, FichePapierTable, parseFicheRows, PrintFicheBtn,
   type FicheHeaderData, type FicheMatelassageRow,
@@ -207,6 +209,7 @@ function FicheMatelassageEditor({
           <h3 className="mt-2 font-serif text-lg font-bold leading-snug text-ink sm:text-xl">
             {task.titre}
           </h3>
+          <ArticleSpecsBadges {...extractSpecsFromTask(task)} compact />
         </div>
 
         <div className="no-print flex shrink-0 flex-wrap items-center gap-1.5">

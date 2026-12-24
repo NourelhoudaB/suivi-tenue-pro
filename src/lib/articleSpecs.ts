@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from './supabase';
-import type { ArticleReferentiel, ArticleSpecs } from './types';
+import type { ArticleReferentiel, ArticleSpecs, TacheJour } from './types';
 
 export const TISSUS_LIST = [
   'Serge',
@@ -104,6 +104,33 @@ export function useArticlesReferentiel(enabled = true) {
       return (data ?? []) as ArticleReferentiel[];
     },
   });
+}
+
+export function extractSpecsFromTask(task: Pick<TacheJour, 'specs' | 'instructions' | 'tache_details'>): {
+  couleur?: string;
+  taille?: string;
+  specs: ArticleSpecs;
+} {
+  const d = task.tache_details;
+  const ex = d?.extras ?? {};
+  const base = task.specs ?? {};
+  const taillesTxt = d?.tailles?.length
+    ? d.tailles.map((t) => (t.quantite > 0 ? `${t.taille}×${t.quantite}` : t.taille)).join(', ')
+    : undefined;
+  return {
+    couleur: d?.tissu_couleur || undefined,
+    taille: taillesTxt,
+    specs: {
+      tissu: base.tissu || d?.tissu_ref || undefined,
+      bande_fluo: base.bande_fluo || undefined,
+      poches: base.poches || undefined,
+      col: base.col || undefined,
+      fermeture: base.fermeture || undefined,
+      marquage: base.marquage || ex.type_marquage || undefined,
+      emplacement: base.emplacement || ex.emplacements || undefined,
+      note_exceptionnelle: base.note_exceptionnelle || ex.rque || undefined,
+    },
+  };
 }
 
 export function formatSpecsSummary(specs?: ArticleSpecs | null): string {

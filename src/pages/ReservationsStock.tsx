@@ -8,6 +8,7 @@ import { formatDate } from '../lib/format';
 import type { ProduitFiniStock, ReservationStock, StatutLigne, StatutReservation } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import { recordLastUpdate } from '../components/CommandeNotesAndUpdate';
+import { ArticlePicker } from '../components/ArticlePicker';
 import { useToast } from '../components/Toast';
 
 const STATUT_RES_LABELS: Record<StatutReservation, string> = {
@@ -1481,20 +1482,23 @@ export function ReservationsStockPanel({
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div>
-                      <SearchableCombo
-                        label="Produit existant (Tenue Pro) *"
-                        placeholder="Rechercher ou saisir (ex: Blouse, Veste, Polo…)"
-                        value={it.article}
-                        options={produitOptions}
-                        onChangeText={(txt) => updateResItem(idx, { article: txt, produitFiniId: '' })}
-                        onSelect={(opt) =>
+                      <ArticlePicker
+                        label="Article officiel (Référentiel) *"
+                        selectedId={null}
+                        selectedName={it.article}
+                        categories={['catalogue', 'tep', 'valide']}
+                        placeholder="Choisir un article officiel…"
+                        onSelect={(refArt) => {
+                          const pfMatch = produitsFinis.find(
+                            (p) => p.article.trim().toLowerCase() === refArt.nom_officiel.toLowerCase(),
+                          );
                           updateResItem(idx, {
-                            article: opt.label,
-                            couleur: opt.couleur || it.couleur,
-                            taille: opt.taille || it.taille,
-                            produitFiniId: opt.pfId || '',
-                          })
-                        }
+                            article: refArt.nom_officiel,
+                            couleur: refArt.couleurs?.[0] || pfMatch?.couleur || it.couleur,
+                            taille: refArt.tailles?.[0] || pfMatch?.taille || it.taille,
+                            produitFiniId: pfMatch?.id || '',
+                          });
+                        }}
                       />
                       {pfSel && (
                         <p className="mt-1 text-[11px] font-semibold text-blue-800">

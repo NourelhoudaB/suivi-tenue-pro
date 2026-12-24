@@ -264,6 +264,12 @@ export default function Home() {
               sub="Consulter les entrées/sorties du jour, catalogue Tenue Pro et TEP"
             />
             <RowLink
+              to="/referentiel-articles"
+              icon={<IconLayers />}
+              title="Référentiel Articles & Arbitrage"
+              sub="Arbitrer les anciennes écritures avec photo, gérer les articles officiels"
+            />
+            <RowLink
               to="/reservations"
               icon={<IconStock />}
               title="Stock produits finis & Réservations"
@@ -365,6 +371,7 @@ export default function Home() {
 
             {showMore && (
               <div className="mt-2 flex flex-col gap-2">
+                <RowLink to="/referentiel-articles" icon={<IconLayers />} title="Référentiel Articles & Arbitrage" sub="Arbitrer les lignes incertaines avec photo et gérer les articles officiels" />
                 <RowLink to="/inventaire-journalier" icon={<IconStock />} title="Inventaire journalier & TEP (lecture)" sub="Consulter l'inventaire du jour, catalogue Tenue Pro et TEP" />
                 <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Produits finis réservés depuis le stock" />
                 <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
