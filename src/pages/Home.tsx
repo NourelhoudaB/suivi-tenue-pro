@@ -484,6 +484,7 @@ export default function Home() {
                 <RowLink to="/etape/coupe" icon={<IconLayers />} title="Poste Coupe" sub="File de coupe et pièces coupées envoyées en semi-fini" />
                 <RowLink to="/etape/etiquetage" icon={<IconLayers />} title="Poste Étiquetage" sub="Reste coupé, prêt couture & chaînes" />
                 <RowLink to="/etape/impression" icon={<IconLayers />} title="Poste Impression (DTF)" sub="Test, validation, lancement & presse DTF" />
+                <RowLink to="/etape/agent-impression" icon={<IconLayers />} title="Poste Agent Impression" sub="Commencer / Fin d'impression + conception + alerte Stock" />
                 <RowLink to="/etape/picage" icon={<IconLayers />} title="Poste Picage (Broderie)" sub="Test, validation & fiche technique Wilcom" />
                 <RowLink to="/etape/broderie" icon={<IconLayers />} title="Poste Machine Broderie" sub="Démarrer / Terminer & durée automatique" />
                 <RowLink to="/etape/semi_fini" icon={<IconStock />} title="Stock Semi-fini & Sorties chaîne" sub="État actuel coupé / prêt à couture et sorties" />
@@ -599,7 +600,24 @@ export default function Home() {
             </div>
             <IconChevron width={22} height={22} />
           </Link>
+          <RowLink to="/etape/agent-impression" icon={<IconLayers />} title="Suivi Agent Impression" sub="Voir les commandes envoyées à l'Agent Impression" />
           <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Liste rapide et comptes rendus" />
+        </>
+      )}
+
+      {r === 'agent_impression' && (
+        <>
+          <Link
+            to="/etape/agent-impression"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Poste Agent Impression</div>
+              <div className="text-xs text-white/85">Commandes à imprimer, conceptions logo, Commencer &amp; Fin (alerte Stock)</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Nouvelles commandes envoyées à imprimer" badge={unreadNotifs} />
         </>
       )}
 

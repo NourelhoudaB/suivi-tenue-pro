@@ -1,12 +1,12 @@
 export type AppRole =
   | 'admin' | 'responsable' | 'ordo' | 'commercial' | 'graphiste' | 'rd' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
   | 'etiquetage' | 'semi_fini' | 'magasin'
-  | 'responsable_stock' | 'responsable_impression' | 'responsable_picage' | 'responsable_broderie'
+  | 'responsable_stock' | 'responsable_impression' | 'agent_impression' | 'responsable_picage' | 'responsable_broderie'
   | 'responsable_rd_express' | 'chef_chaine_1' | 'chef_chaine_2';
 export type Etape = 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini';
 export type ProductionRole =
   | 'modeliste' | 'traceur' | 'matelassage' | 'coupe' | 'etiquetage'
-  | 'responsable_picage' | 'responsable_broderie' | 'responsable_impression' | 'responsable_stock';
+  | 'responsable_picage' | 'responsable_broderie' | 'responsable_impression' | 'agent_impression' | 'responsable_stock';
 export type Statut = 'a_faire' | 'en_cours' | 'termine' | 'bloque';
 export type StatutTacheJour = 'a_faire' | 'en_cours' | 'termine' | 'bloque' | 'non_fait';
 export type OrigineTache = 'manuelle' | 'automatique';

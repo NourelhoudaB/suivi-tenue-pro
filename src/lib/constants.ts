@@ -19,6 +19,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   magasin: 'Magasin',
   responsable_stock: 'Responsable Stock',
   responsable_impression: 'Responsable Impression',
+  agent_impression: 'Agent Impression',
   responsable_picage: 'Responsable Picage',
   responsable_broderie: 'Responsable Machine Broderie',
   responsable_rd_express: 'Responsable R&D / Chaîne Express',
@@ -28,7 +29,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
 
 export const PRODUCTION_ROLES: ProductionRole[] = [
   'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage',
-  'responsable_picage', 'responsable_broderie', 'responsable_impression', 'responsable_stock',
+  'responsable_picage', 'responsable_broderie', 'responsable_impression', 'agent_impression', 'responsable_stock',
 ];
 
 export const STAGES: Etape[] = ['matelassage', 'coupe', 'etiquetage'];

@@ -107,7 +107,82 @@ function FicheImpressionCard({
   });
   const [remarque, setRemarque] = useState(ex.dtf_remarque ?? '');
   const [saving, setSaving] = useState(false);
+  const [sendingAgent, setSendingAgent] = useState(false);
+  const [sentToAgent, setSentToAgent] = useState(ex.envoye_agent_impression === '1');
   const [showExtras, setShowExtras] = useState(false);
+
+  async function sendToAgentImpression() {
+    if (!navigator.onLine) {
+      toast('Connexion requise pour envoyer vers Agent Impression', 'err');
+      return;
+    }
+    setSendingAgent(true);
+    try {
+      const { data: created, error: insErr } = await supabase
+        .from('taches_jour')
+        .insert({
+          date: todayDateStr(),
+          role_cible: 'agent_impression',
+          commande_id: task.commande_id,
+          ordre_id: task.ordre_id,
+          article_id: task.article_id ?? null,
+          specs: task.specs ?? null,
+          modele: task.modele,
+          titre: task.titre,
+          instructions: task.instructions || remarque.trim(),
+          priorite: task.priorite,
+          statut: 'a_faire',
+          origine: 'manuelle',
+          origine_note: 'Envoyé depuis Responsable Impression',
+          type_travail: task.type_travail ?? 'fabrication',
+          tache_parent_id: task.id,
+        })
+        .select('id')
+        .single();
+      if (insErr) throw insErr;
+
+      if (created?.id) {
+        await supabase.from('tache_details').upsert(
+          {
+            tache_id: created.id,
+            tissu_ref: d?.tissu_ref ?? '',
+            tissu_couleur: d?.tissu_couleur ?? '',
+            tailles: d?.tailles ?? [],
+            quantite_prevue: d?.quantite_prevue ?? 0,
+            extras: {
+              ...ex,
+              dtf_remarque: remarque.trim(),
+            },
+          },
+          { onConflict: 'tache_id' },
+        );
+      }
+
+      // Marquer la fiche source comme déjà envoyée
+      await supabase
+        .from('tache_details')
+        .upsert(
+          {
+            tache_id: task.id,
+            tissu_ref: d?.tissu_ref ?? '',
+            tissu_couleur: d?.tissu_couleur ?? '',
+            tailles: d?.tailles ?? [],
+            quantite_prevue: d?.quantite_prevue ?? 0,
+            extras: { ...ex, envoye_agent_impression: '1' },
+          },
+          { onConflict: 'tache_id' },
+        );
+
+      setSentToAgent(true);
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(task.commande_id, task.id, 'Impression DTF : envoyé vers Agent Impression');
+      toast('🖨 Commande envoyée vers Agent Impression ✔', 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur', 'err');
+    } finally {
+      setSendingAgent(false);
+    }
+  }
 
   const isDone = task.statut === 'termine';
   const completedCount = activeSteps.filter((s) => stepsState[s.key]).length;
@@ -346,6 +421,25 @@ function FicheImpressionCard({
           </Btn>
         </div>
       )}
+
+      {/* Envoi 1-clic vers le poste Agent Impression */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-2 text-xs">
+        <span className="font-semibold text-blue-950">
+          {sentToAgent ? '✔ Envoyé vers Agent Impression' : 'Envoyer cette commande (+ conception) vers Agent Impression'}
+        </span>
+        <button
+          type="button"
+          disabled={sendingAgent || sentToAgent}
+          onClick={sendToAgentImpression}
+          className={`min-h-[34px] rounded-md px-3 text-xs font-bold transition-colors ${
+            sentToAgent
+              ? 'border border-green-300 bg-green-50 text-green-800'
+              : 'bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50'
+          }`}
+        >
+          {sendingAgent ? 'Envoi…' : sentToAgent ? '✔ Envoyé' : '➡ Envoyer à Agent Impression'}
+        </button>
+      </div>
 
       {/* Détails secondaires repliés par défaut */}
       <div className="no-print border-t border-gray-100 pt-2">
