@@ -1,5 +1,3 @@
-import Papa from 'papaparse';
-
 export interface ImportRow {
   line: number;
   client: string; reference: string; dateLivraison: string | null;
@@ -89,8 +87,11 @@ export async function parseFile(file: File): Promise<Record<string, unknown>[]> 
   if (/\.(xlsx|xls)$/i.test(file.name)) {
     const XLSX = await import('xlsx');
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
-    return XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: true });
+    const firstSheetName = wb.SheetNames[0];
+    if (!firstSheetName || !wb.Sheets[firstSheetName]) return [];
+    return XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheetName], { defval: '', raw: true });
   }
+  const { default: Papa } = await import('papaparse');
   return new Promise((resolve, reject) => {
     Papa.parse<Record<string, unknown>>(file, {
       header: true, skipEmptyLines: true, delimiter: '', // auto : « ; » ou « , »

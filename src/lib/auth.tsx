@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from './supabase';
+import { clearOfflineQueue } from './offline';
 import type { AppRole, Profile } from './types';
 
 interface AuthState {
@@ -23,9 +24,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
+    let active = true;
+    let authEventSeen = false;
+    supabase.auth.getSession()
+      .then(({ data }) => {
+        if (!active) return;
+        if (!authEventSeen) setSession(data.session);
+        setReady(true);
+      })
+      .catch(() => {
+        if (active) setReady(true);
+      });
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => {
+      authEventSeen = true;
+      if (active) setSession(s);
+    });
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   const uid = session?.user.id;
@@ -39,7 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
   });
 
-  const { data: extraRoles = [] } = useQuery({
+  const { data: extraRoles = [], isLoading: isLoadingRoles } = useQuery({
     queryKey: ['user_roles', uid],
     enabled: !!uid && !!profile?.actif,
     queryFn: async () => {
@@ -54,26 +71,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return Array.from(new Set<AppRole>([profile.role, ...extraRoles]));
   }, [profile, extraRoles]);
 
-  const hasRole = (r: AppRole) => roles.includes(r);
-  const hasAnyRole = (rs: AppRole[]) => rs.some((r) => roles.includes(r));
+  const hasRole = useCallback((r: AppRole) => roles.includes(r), [roles]);
+  const hasAnyRole = useCallback((rs: AppRole[]) => rs.some((r) => roles.includes(r)), [roles]);
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = useCallback(async (email: string, password: string) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
     if (error) return 'E-mail ou mot de passe incorrect';
     const expMs = (data.session?.expires_at ?? 0) * 1000;
     if (expMs > 0 && expMs - Date.now() < 5 * 60 * 1000) {
+      await supabase.auth.signOut({ scope: 'local' });
       return "L'horloge ou le fuseau horaire de ce PC est décalé(e). Activez « Définir l'heure automatiquement » (UTC+01:00 Tunis) dans Windows puis réessayez.";
     }
     return null;
-  };
-  const signOut = async () => {
+  }, []);
+
+  const signOut = useCallback(async () => {
     await supabase.auth.signOut({ scope: 'local' });
     qc.clear();
-    localStorage.removeItem('stp_query_cache');
-  };
+    clearOfflineQueue();
+    try {
+      localStorage.removeItem('stp_query_cache');
+      sessionStorage.removeItem('stp_late_alerts');
+    } catch {
+      // ignore storage errors
+    }
+  }, [qc]);
+
+  const loading = !ready || (!!uid && isLoading) || (!!uid && !!profile?.actif && isLoadingRoles);
+
+  const value = useMemo<AuthState>(() => ({
+    session,
+    profile: profile ?? null,
+    roles,
+    hasRole,
+    hasAnyRole,
+    loading,
+    signIn,
+    signOut,
+  }), [session, profile, roles, hasRole, hasAnyRole, loading, signIn, signOut]);
 
   return (
-    <Ctx.Provider value={{ session, profile: profile ?? null, roles, hasRole, hasAnyRole, loading: !ready || (!!uid && isLoading), signIn, signOut }}>
+    <Ctx.Provider value={value}>
       {children}
     </Ctx.Provider>
   );

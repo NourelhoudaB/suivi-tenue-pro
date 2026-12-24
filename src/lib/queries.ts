@@ -3,9 +3,10 @@ import { supabase } from './supabase';
 import { useAuth } from './auth';
 import type { Profile, Tache } from './types';
 
-export function useProfiles() {
+export function useProfiles(enabled = true) {
   return useQuery({
     queryKey: ['profiles'],
+    enabled,
     queryFn: async () => {
       const { data, error } = await supabase.from('profiles').select('*').order('full_name');
       if (error) throw error;

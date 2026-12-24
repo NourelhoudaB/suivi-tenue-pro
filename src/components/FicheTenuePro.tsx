@@ -328,17 +328,25 @@ export function printFiche(cardId?: string, format: 'default' | 'a5' = 'default'
     el.classList.add('print-target');
   }
 
+  let cleaned = false;
   const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
     document.body.classList.remove('printing-single-fiche');
     document.body.classList.remove('printing-a5');
     if (el) el.classList.remove('print-target');
     if (a5StyleEl) a5StyleEl.remove();
     window.removeEventListener('afterprint', cleanup);
+    window.removeEventListener('focus', onFocusCleanup);
+  };
+  const onFocusCleanup = () => {
+    setTimeout(cleanup, 300);
   };
 
   window.addEventListener('afterprint', cleanup);
+  window.addEventListener('focus', onFocusCleanup, { once: true });
   window.print();
-  setTimeout(cleanup, 1500);
+  setTimeout(cleanup, 60_000);
 }
 
 export function PrintFicheBtn({

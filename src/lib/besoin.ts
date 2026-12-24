@@ -1,3 +1,5 @@
+import { escapeCsvCell } from './format';
+
 /** Calcul du besoin matière : Σ(qté × conso) × (1 + perte%) – fonction pure (testée). */
 export interface LigneQte { modeleId: string; quantite: number }
 export interface Conso { modeleId: string; matiereId: string; consoParPiece: number; pertePct: number }
@@ -50,9 +52,8 @@ export function calculerBesoin(
 }
 
 export function besoinToCsv(rows: BesoinResult[]): string {
-  const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
   const head = ['Matière', 'Unité', 'Besoin calculé', 'Correction manuelle', 'Note', 'Besoin retenu', 'Stock dispo', 'Manque'];
   const lines = rows.map((r) =>
-    [r.nom, r.unite, r.calcule, r.override ?? '', r.note, r.retenu, r.dispo, r.manque].map(esc).join(';'));
-  return '\uFEFF' + [head.map(esc).join(';'), ...lines].join('\r\n');
+    [r.nom, r.unite, r.calcule, r.override ?? '', r.note, r.retenu, r.dispo, r.manque].map(escapeCsvCell).join(';'));
+  return '\uFEFF' + [head.map(escapeCsvCell).join(';'), ...lines].join('\r\n');
 }

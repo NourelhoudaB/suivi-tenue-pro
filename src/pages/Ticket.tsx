@@ -10,7 +10,13 @@ import { formatDate } from '../lib/format';
 
 function Qr({ text }: { text: string }) {
   const [src, setSrc] = useState('');
-  useEffect(() => { QRCode.toDataURL(text, { margin: 1, width: 220, errorCorrectionLevel: 'M' }).then(setSrc); }, [text]);
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(text, { margin: 1, width: 220, errorCorrectionLevel: 'M' })
+      .then((url) => { if (active) setSrc(url); })
+      .catch(() => { if (active) setSrc(''); });
+    return () => { active = false; };
+  }, [text]);
   return src ? <img src={src} alt={`QR ${text}`} className="h-32 w-32" /> : <div className="h-32 w-32" />;
 }
 

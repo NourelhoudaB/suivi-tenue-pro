@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { shiftDate, todayDateStr } from '../lib/planJour';
@@ -49,6 +49,15 @@ export function PlanCalendar({
 
   const [viewYear, setViewYear] = useState(initialYear);
   const [viewMonth, setViewMonth] = useState(initialMonth);
+
+  useEffect(() => {
+    const y = parseInt(selectedDate.slice(0, 4), 10);
+    const m = parseInt(selectedDate.slice(5, 7), 10) - 1;
+    if (Number.isFinite(y) && Number.isFinite(m) && m >= 0 && m <= 11) {
+      setViewYear(y);
+      setViewMonth(m);
+    }
+  }, [selectedDate]);
 
   const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
   const monthStart = toIso(viewYear, viewMonth, 1);

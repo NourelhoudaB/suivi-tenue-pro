@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from './supabase';
 import { DESTINATION_LABELS, hasBroderie, hasDTF, ROLE_LABELS, STATUT_JOUR_LABELS, STATUT_LIGNE_LABELS } from './constants';
-import { calcDurationMinutes, formatTaskDuration } from './format';
+import { calcDurationMinutes, escapeCsvCell, formatTaskDuration } from './format';
 import type {
   AppRole, CatalogueProduit, Priorite, RegleWorkflow,
   StatutLigne, StatutTacheJour, TacheDetails, TacheJour, TacheModele, TailleQte, TaskImage, TypeLigne,
@@ -193,6 +193,16 @@ export interface BilanStats {
   qteFaite: number;
 }
 
+function getLatestCompteRendu(t: TacheJour) {
+  const list = t.comptes_rendus ?? [];
+  if (list.length <= 1) return list[0];
+  let latest = list[0];
+  for (let i = 1; i < list.length; i++) {
+    if ((list[i].created_at ?? '') > (latest.created_at ?? '')) latest = list[i];
+  }
+  return latest;
+}
+
 export function computeBilanStats(tasks: TacheJour[]): BilanStats {
   const total = tasks.length;
   const terminees = tasks.filter((t) => t.statut === 'termine').length;
@@ -208,7 +218,7 @@ export function computeBilanStats(tasks: TacheJour[]): BilanStats {
   for (const t of tasks) {
     const prev = t.tache_details?.quantite_prevue ?? 0;
     qtePrevue += prev;
-    const latestCr = t.comptes_rendus?.[0];
+    const latestCr = getLatestCompteRendu(t);
     if (latestCr && latestCr.quantite_faite !== null) {
       qteFaite += latestCr.quantite_faite;
     } else if (t.statut === 'termine') {
@@ -231,7 +241,7 @@ export function buildWhatsAppSummary(date: string, tasks: TacheJour[]): string {
   if (nonRealisees.length > 0) {
     lines.push('', '*Non réalisées :*');
     for (const t of nonRealisees.slice(0, 12)) {
-      const cr = t.comptes_rendus?.[0];
+      const cr = getLatestCompteRendu(t);
       const motif = cr?.probleme || cr?.commentaire || STATUT_JOUR_LABELS[t.statut];
       lines.push(`- [${ROLE_LABELS[t.role_cible]}] ${t.titre} (${motif})`);
     }
@@ -242,10 +252,9 @@ export function buildWhatsAppSummary(date: string, tasks: TacheJour[]): string {
 
 /** Formate le CSV du bilan journalier (séparateur « ; » compatible Excel FR). */
 export function buildBilanCsv(date: string, tasks: TacheJour[]): string {
-  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const header = ['Date', 'Rôle', 'Assigné', 'Titre', 'Modèle', 'Origine', 'Statut', 'Qté prévue', 'Qté faite', 'Durée', 'Problème', 'Commentaire'];
   const rows = tasks.map((t) => {
-    const cr = t.comptes_rendus?.[0];
+    const cr = getLatestCompteRendu(t);
     return [
       date,
       ROLE_LABELS[t.role_cible],
@@ -259,9 +268,9 @@ export function buildBilanCsv(date: string, tasks: TacheJour[]): string {
       formatTaskDuration(t.started_at, t.finished_at),
       cr?.probleme ?? '',
       cr?.commentaire ?? '',
-    ].map(esc).join(';');
+    ].map(escapeCsvCell).join(';');
   });
-  return '\uFEFF' + [header.map(esc).join(';'), ...rows].join('\r\n');
+  return '\uFEFF' + [header.map(escapeCsvCell).join(';'), ...rows].join('\r\n');
 }
 
 /** Parse une chaîne "S:10, M:20, L:30" ou "S, M, L" en TailleQte[]. */
@@ -459,9 +468,10 @@ export function useTacheModeles() {
   });
 }
 
-export function useCatalogueProduits(search = '') {
+export function useCatalogueProduits(search = '', enabled = true) {
   return useQuery({
     queryKey: ['catalogue_produits', search],
+    enabled,
     queryFn: async () => {
       let q = supabase.from('catalogue_produits').select('*').order('titre').limit(500);
       if (search.trim()) q = q.ilike('titre', `%${search.trim()}%`);

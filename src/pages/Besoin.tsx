@@ -1256,7 +1256,7 @@ export default function Besoin() {
     enabled: !!commandeId,
     queryFn: async () => {
       const [l, c, s, o] = await Promise.all([
-        supabase.from('commande_lignes').select('modele_id, quantite').eq('commande_id', commandeId),
+        supabase.from('commande_lignes').select('modele_id, quantite, quantite_a_produire').eq('commande_id', commandeId),
         supabase.from('besoins_matiere').select('*'),
         supabase.from('stock_matieres').select('*'),
         supabase.from('besoin_overrides').select('*').eq('commande_id', commandeId),
@@ -1265,7 +1265,10 @@ export default function Besoin() {
       if (err) throw err;
       const stock = s.data as Matiere[];
       return calculerBesoin(
-        (l.data as { modele_id: string; quantite: number }[]).map((x) => ({ modeleId: x.modele_id, quantite: x.quantite })),
+        (l.data as { modele_id: string; quantite: number; quantite_a_produire?: number | null }[]).map((x) => ({
+          modeleId: x.modele_id,
+          quantite: x.quantite_a_produire ?? x.quantite,
+        })),
         (c.data as ConsoModele[]).map((x) => ({ modeleId: x.modele_id, matiereId: x.matiere_id, consoParPiece: Number(x.conso_par_piece), pertePct: Number(x.perte_pct) })),
         stock.map((x) => ({ matiereId: x.id, nom: x.nom, unite: x.unite, dispo: Number(x.stock_dispo) })),
         (o.data as Override[]).map((x) => ({ matiereId: x.matiere_id, quantite: Number(x.quantite), note: x.note })),

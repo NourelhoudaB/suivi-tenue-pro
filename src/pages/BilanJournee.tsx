@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
@@ -28,11 +28,15 @@ export default function BilanJournee() {
 
   const date = searchParams.get('date') || todayDateStr();
   const [dateTo, setDateTo] = useState<string>(date);
+  useEffect(() => {
+    setDateTo((prev) => (prev < date ? date : prev));
+  }, [date]);
   const setDate = (d: string) => {
     setSearchParams({ date: d });
     setDateTo(d);
   };
   const isRange = dateTo !== date;
+  const periodSlug = isRange ? `${date}_au_${dateTo}` : date;
 
   const [tab, setTab] = useState<'depts' | 'todo' | 'equipe' | 'history'>('depts');
   const [showFilters, setShowFilters] = useState(false);
@@ -133,7 +137,9 @@ export default function BilanJournee() {
       const pageH = 297;
       const margin = 14;
       const contentW = pageW - margin * 2;
-      const dateFr = date.split('-').reverse().join('/');
+      const dateFr = isRange
+        ? `${date.split('-').reverse().join('/')} au ${dateTo.split('-').reverse().join('/')}`
+        : date.split('-').reverse().join('/');
       const generatedAt = new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 
       const clean = (s: string) =>
@@ -375,7 +381,7 @@ export default function BilanJournee() {
         doc.text(`Page ${p} / ${totalPages}`, pageW - margin, pageH - 7.5, { align: 'right' });
       }
 
-      doc.save(`bilan-tenue-pro-${date}.pdf`);
+      doc.save(`bilan-tenue-pro-${periodSlug}.pdf`);
       toast('PDF téléchargé ✔', 'ok');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur PDF', 'err');
@@ -385,12 +391,12 @@ export default function BilanJournee() {
   }
 
   function exportCsv() {
-    const csv = buildBilanCsv(date, filtered);
+    const csv = buildBilanCsv(isRange ? `${date}..${dateTo}` : date, filtered);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `bilan-tenue-pro-${date}.csv`;
+    a.download = `bilan-tenue-pro-${periodSlug}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }

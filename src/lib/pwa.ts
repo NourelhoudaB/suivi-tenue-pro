@@ -5,7 +5,11 @@ import { registerSW } from 'virtual:pwa-register';
  * vérifie au démarrage, à chaque retour sur l'onglet et toutes les 60s, puis recharge
  * automatiquement dès qu'une nouvelle version du Service Worker prend le contrôle.
  */
+let pwaInitialized = false;
+
 export function initPwaAutoUpdate() {
+  if (pwaInitialized) return;
+  pwaInitialized = true;
   const hadSwController = 'serviceWorker' in navigator && Boolean(navigator.serviceWorker.controller);
   let swReloading = false;
 

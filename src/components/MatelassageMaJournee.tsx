@@ -170,16 +170,6 @@ function DetailsDrawer({
               </button>
             ))}
           </div>
-          {images.length > 3 && (
-            <ImageThumbs
-              images={images.map((i) => ({
-                source: i.source,
-                url: i.url,
-                titre: i.titre,
-                produit_url: i.produit_url,
-              }))}
-            />
-          )}
         </div>
       )}
 
@@ -860,6 +850,7 @@ export function MatelassageMaJournee({
                       rawTask={t}
                       userId={userId}
                       notesCount={notesCountMap.get(t.id) ?? 0}
+                      cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
                       onOpenCr={onOpenCr}
                     />
                   ))

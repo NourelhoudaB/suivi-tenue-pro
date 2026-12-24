@@ -7,6 +7,7 @@ import { formatDate } from '../lib/format';
 import type { SemiFiniMouvement, SemiFiniStock, SortieChaine as SortieEntry } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
+import { QtyStepper } from '../components/QtyStepper';
 import { useToast } from '../components/Toast';
 
 const CHAINES_DEST = [
@@ -370,17 +371,17 @@ export default function SortieChaine() {
                             </span>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <Input
-                            type="number"
+                        <div className="flex w-full items-center gap-2 sm:w-auto">
+                          <QtyStepper
+                            value={val}
+                            onChange={(next) =>
+                              setSelectedQty((prev) => ({ ...prev, [row.id]: next }))
+                            }
                             min={0}
                             max={restant ?? undefined}
-                            placeholder="Qté"
-                            value={val}
-                            onChange={(e) =>
-                              setSelectedQty((prev) => ({ ...prev, [row.id]: e.target.value }))
-                            }
-                            className="!min-h-[36px] w-20 text-xs font-bold"
+                            placeholder="0"
+                            ariaLabel={`Quantité pour ${row.article} ${row.taille}`}
+                            className="flex-1 sm:w-[172px] sm:flex-none"
                           />
                           {restant != null && restant > 0 && (
                             <button
@@ -391,7 +392,7 @@ export default function SortieChaine() {
                                   [row.id]: prev[row.id] === String(restant) ? '' : String(restant),
                                 }))
                               }
-                              className={`min-h-[36px] rounded border px-2 text-[11px] font-bold ${
+                              className={`min-h-[48px] shrink-0 rounded-xl border-2 px-3 text-xs font-extrabold ${
                                 val === String(restant)
                                   ? 'border-green-600 bg-green-600 text-white'
                                   : 'border-gray-300 bg-surface text-ink hover:border-green-600'
@@ -423,9 +424,9 @@ export default function SortieChaine() {
                   variant="green"
                   disabled={confirmSortie.isPending || selectedEntries.length === 0}
                   onClick={() => confirmSortie.mutate()}
-                  className="!min-h-[40px] text-xs"
+                  className="!min-h-[48px] flex-1 px-4 text-sm font-extrabold shadow-md sm:flex-none"
                 >
-                  {confirmSortie.isPending ? 'Enregistrement…' : `✔ Confirmer la sortie (${totalSelectedPcs} pcs)`}
+                  {confirmSortie.isPending ? 'Enregistrement…' : `✔ Valider la sortie (${totalSelectedPcs} pcs)`}
                 </Btn>
               </div>
             </div>

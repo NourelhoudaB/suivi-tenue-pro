@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
@@ -34,6 +34,7 @@ export default function EchangesCommandes() {
   const [replyText, setReplyText] = useState('');
   const [replyRecipientId, setReplyRecipientId] = useState('');
   const [replyIsNote, setReplyIsNote] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const { data: profiles = [] } = useProfiles();
   const { data: allUserRoles = [] } = useQuery({
@@ -142,14 +143,16 @@ export default function EchangesCommandes() {
     }
 
     const q = search.trim().toLowerCase();
-    return [...map.values()].filter((th) => {
-      if (roleFilter === 'notes' && !th.hasNotes) return false;
-      if (roleFilter === 'commercial' && !th.rolesInvolved.has('commercial')) return false;
-      if (roleFilter === 'graphiste' && !th.rolesInvolved.has('graphiste')) return false;
-      if (!q) return true;
-      const hay = `${th.commandeRef} ${th.clientNom} ${th.items.map((x) => `${x.message} ${x.auteur_nom} ${x.destinataire_nom}`).join(' ')}`.toLowerCase();
-      return hay.includes(q);
-    });
+    return [...map.values()]
+      .filter((th) => {
+        if (roleFilter === 'notes' && !th.hasNotes) return false;
+        if (roleFilter === 'commercial' && !th.rolesInvolved.has('commercial')) return false;
+        if (roleFilter === 'graphiste' && !th.rolesInvolved.has('graphiste')) return false;
+        if (!q) return true;
+        const hay = `${th.commandeRef} ${th.clientNom} ${th.items.map((x) => `${x.message} ${x.auteur_nom} ${x.destinataire_nom}`).join(' ')}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
   }, [echanges, uid, isOrdoOrManager, search, roleFilter]);
 
   const activeThread = useMemo(
@@ -164,6 +167,15 @@ export default function EchangesCommandes() {
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['commande_echanges'] }),
   });
+
+  // Ouvrir directement en bas sur le dernier message
+  useEffect(() => {
+    if (!activeThread) return;
+    const timer = setTimeout(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [activeThread?.commandeId, activeThread?.items.length]);
 
   // Marquer automatiquement comme lu à l'ouverture d'un fil + pré-sélectionner l'interlocuteur pour la réponse
   useEffect(() => {
@@ -534,48 +546,50 @@ export default function EchangesCommandes() {
                   </div>
                 </div>
 
-                <div className="flex max-h-[420px] flex-col gap-2.5 overflow-y-auto pr-1">
-                  {[...activeThread.items].reverse().map((m) => {
-                    const isMine = m.created_by === uid;
-                    return (
-                      <div
-                        key={m.id}
-                        className={`flex flex-col gap-1 rounded-xl border p-3 text-xs ${
-                          m.is_note
-                            ? 'border-amber-300 bg-amber-50/70'
-                            : isMine
-                              ? 'border-blue-200 bg-blue-50/50'
-                              : 'border-gray-200 bg-surface/60'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex max-h-[440px] flex-col gap-2.5 overflow-y-auto rounded-xl bg-[#F4F5F7] p-3">
+                  {[...activeThread.items]
+                    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+                    .map((m) => {
+                      const isMine = m.created_by === uid;
+                      return (
+                        <div
+                          key={m.id}
+                          className={`flex max-w-[86%] flex-col gap-0.5 ${isMine ? 'self-end items-end' : 'self-start items-start'}`}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5 px-1 text-[10px] text-gray-500">
                             {m.is_note && (
-                              <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                              <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
                                 📝 NOTE
                               </span>
                             )}
                             <span className="font-bold text-ink">{m.auteur_nom || 'Utilisateur'}</span>
                             {m.auteur_role && (
-                              <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-gray-600 ring-1 ring-gray-200">
-                                {ROLE_LABELS[m.auteur_role as keyof typeof ROLE_LABELS] ?? m.auteur_role}
-                              </span>
+                              <span>· {ROLE_LABELS[m.auteur_role as keyof typeof ROLE_LABELS] ?? m.auteur_role}</span>
                             )}
                             {m.destinataire_nom && (
-                              <span className="text-[11px] font-semibold text-brand">
-                                → {m.destinataire_nom}
-                              </span>
+                              <span className="font-semibold text-brand">→ {m.destinataire_nom}</span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] text-gray-400">{formatDateTime(m.created_at)}</span>
+                          <div
+                            className={`rounded-2xl px-3.5 py-2 text-xs leading-relaxed shadow-sm ${
+                              m.is_note
+                                ? 'border border-amber-300 bg-amber-50 text-amber-950'
+                                : isMine
+                                  ? 'rounded-br-sm bg-brand text-white'
+                                  : 'rounded-bl-sm border border-gray-200 bg-white text-ink'
+                            }`}
+                          >
+                            <p className="whitespace-pre-wrap break-words">{m.message}</p>
+                          </div>
+                          <div className="flex items-center gap-1.5 px-1 text-[10px] text-gray-400">
+                            <span>{formatDateTime(m.created_at)}</span>
                             {(isOrdoOrManager || isMine) && !isReadOnlyAdmin && (
                               <button
                                 type="button"
                                 onClick={() => {
                                   if (confirm('Supprimer ce message ?')) deleteMsg.mutate(m.id);
                                 }}
-                                className="text-[11px] text-gray-400 hover:text-brand"
+                                className="text-[10px] text-gray-400 hover:text-brand"
                                 title="Supprimer"
                               >
                                 ✕
@@ -583,10 +597,9 @@ export default function EchangesCommandes() {
                             )}
                           </div>
                         </div>
-                        <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink">{m.message}</p>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  <div ref={messagesEndRef} />
                 </div>
 
                 {/* Zone de réponse */}

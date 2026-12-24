@@ -258,6 +258,24 @@ export default function Home() {
               sub="Vue globale en lecture seule + notes internes"
             />
             <RowLink
+              to="/inventaire-journalier"
+              icon={<IconStock />}
+              title="Inventaire journalier & TEP (lecture)"
+              sub="Consulter les entrées/sorties du jour, catalogue Tenue Pro et TEP"
+            />
+            <RowLink
+              to="/reservations"
+              icon={<IconStock />}
+              title="Stock produits finis & Réservations"
+              sub="Consulter le stock fini et les réservations"
+            />
+            <RowLink
+              to="/etape/semi_fini"
+              icon={<IconLayers />}
+              title="Stock Semi-fini (lecture)"
+              sub="Consulter le stock semi-fini et son bilan journalier"
+            />
+            <RowLink
               to="/alertes"
               icon={<IconBell />}
               title="Messages internes & Alertes"
@@ -347,7 +365,7 @@ export default function Home() {
 
             {showMore && (
               <div className="mt-2 flex flex-col gap-2">
-                <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="État par commande, branches Broderie/DTF & chaîne" />
+                <RowLink to="/inventaire-journalier" icon={<IconStock />} title="Inventaire journalier & TEP (lecture)" sub="Consulter l'inventaire du jour, catalogue Tenue Pro et TEP" />
                 <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Produits finis réservés depuis le stock" />
                 <RowLink to="/workflow" icon={<IconSettings />} title="Règles d'enchaînement" sub="Chaîne auto & horaires d'alertes" />
                 <RowLink to="/etape/impression" icon={<IconLayers />} title="Poste Impression (DTF)" sub="Test, validation, lancement & presse DTF" />
@@ -384,6 +402,12 @@ export default function Home() {
             <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Consulter, modifier ou supprimer les commandes non livrées" />
             <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes restantes en temps réel" badge={toShip.data} />
             <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Importer le sheet commercial" />
+          </Section>
+
+          <Section title="Consultation stocks & inventaire">
+            <RowLink to="/inventaire-journalier" icon={<IconStock />} title="Inventaire journalier & TEP" sub="Consulter les entrées/sorties du jour (lecture seule)" />
+            <RowLink to="/reservations" icon={<IconStock />} title="Stock produits finis" sub="Consulter les produits finis disponibles (lecture seule)" />
+            <RowLink to="/etape/semi_fini" icon={<IconLayers />} title="Stock Semi-fini" sub="Consulter le stock semi-fini disponible (lecture seule)" />
           </Section>
         </>
       )}
@@ -431,6 +455,7 @@ export default function Home() {
           </Section>
 
           <Section title="2 · Stock & Réservations">
+            <RowLink to="/inventaire-journalier" icon={<IconStock />} title="Inventaire journalier & TEP" sub="Saisir entrées/sorties du jour (Catalogue Tenue Pro + TEP)" />
             <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Réserver et préparer les produits finis existants en stock" badge={stockKpis.data?.reservationsActives} />
             <RowLink to="/etape/semi_fini" icon={<IconLayers />} title="Stock Semi-fini" sub="Consulter le stock coupé / prêt à couture et les sorties chaîne" />
           </Section>

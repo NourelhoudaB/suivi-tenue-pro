@@ -1,13 +1,24 @@
-﻿import { useState } from 'react';
+﻿import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { hasBroderie, hasDTF } from '../lib/constants';
-import { todayDateStr } from '../lib/planJour';
-import type { ProduitFiniStock, TypeLigne } from '../lib/types';
-import { Btn, Card, Input, PageTitle } from '../components/ui';
+import { todayDateStr, useCatalogueProduits } from '../lib/planJour';
+import type { ArticleSpecs, ProduitFiniStock, TypeLigne } from '../lib/types';
+import type { SmartOption } from '../lib/fuzzyMatch';
+import {
+  BANDE_FLUO_LIST,
+  COL_LIST,
+  COULEURS_LIST,
+  FERMETURE_LIST,
+  POCHES_LIST,
+  TISSUS_LIST,
+} from '../lib/articleSpecs';
+import { Btn, Card, Input, PageTitle, Select } from '../components/ui';
 import ImagePicker, { type PickedImage } from '../components/ImagePicker';
+import { SmartCombobox } from '../components/SmartCombobox';
+import { ArticlePicker } from '../components/ArticlePicker';
 import { useToast } from '../components/Toast';
 
 type TypeMarquage = 'DTF' | 'Broderie' | 'Broderie + DTF' | 'Sans marquage';
@@ -25,7 +36,14 @@ interface OrderLineDraft {
 interface ArticleDraft {
   key: string;
   typeLigne: TypeLigne;
+  articleId: string | null;
   modeleNom: string;
+  descriptionPerso: string;
+  tissu: string;
+  bandeFluo: string;
+  poches: string;
+  col: string;
+  fermeture: string;
   taille: string;
   couleur: string;
   qte: number;
@@ -43,7 +61,14 @@ function createEmptyArticle(): ArticleDraft {
   return {
     key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     typeLigne: 'personnalise',
+    articleId: null,
     modeleNom: '',
+    descriptionPerso: '',
+    tissu: '',
+    bandeFluo: '',
+    poches: '',
+    col: '',
+    fermeture: '',
     taille: 'M',
     couleur: 'Noir',
     qte: 5,
@@ -112,10 +137,13 @@ export default function NouvelleCommande() {
   const qc = useQueryClient();
   const toast = useToast();
 
-  // 1. Client, Commercial & délai
+  // 1. Client, Commercial, Suivi par & délai
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [clientNom, setClientNom] = useState('');
   const [clientTel, setClientTel] = useState('');
   const [commercialNom, setCommercialNom] = useState(() => localStorage.getItem(LAST_COMMERCIAL_KEY) ?? '');
+  const [suiviPar, setSuiviPar] = useState('');
+  const [estUrgent, setEstUrgent] = useState(false);
   const [dateLivraison, setDateLivraison] = useState('');
   const [noteUrgence, setNoteUrgence] = useState('');
 
@@ -125,10 +153,73 @@ export default function NouvelleCommande() {
   const { data: clients = [] } = useQuery({
     queryKey: ['clients', 'list'],
     queryFn: async () => {
-      const { data } = await supabase.from('clients').select('id, nom, telephone').order('nom');
-      return (data ?? []) as { id: string; nom: string; telephone: string | null }[];
+      const { data } = await supabase
+        .from('clients')
+        .select('id, nom, telephone, contact_partage_note')
+        .order('nom');
+      return (data ?? []) as { id: string; nom: string; telephone: string | null; contact_partage_note?: string }[];
     },
   });
+
+  const { data: modeles = [] } = useQuery({
+    queryKey: ['modeles', 'list'],
+    queryFn: async () => {
+      const { data } = await supabase.from('modeles').select('id, code, nom').order('nom');
+      return (data ?? []) as { id: string; code: string; nom: string }[];
+    },
+  });
+
+  const { data: catalogue = [] } = useCatalogueProduits();
+
+  const clientOptions = useMemo<SmartOption[]>(
+    () =>
+      clients
+        .filter((c) => c.nom.trim().toLowerCase() !== 'stock')
+        .map((c) => ({
+          id: c.id,
+          label: c.nom,
+          sub: [c.telephone ? `📞 ${c.telephone}` : '', c.contact_partage_note ? '⚠ Contact partagé' : '']
+            .filter(Boolean)
+            .join(' · '),
+        })),
+    [clients],
+  );
+
+  const selectedClientObj = useMemo(
+    () =>
+      (selectedClientId ? clients.find((c) => c.id === selectedClientId) : null) ??
+      clients.find((c) => c.nom.trim().toLowerCase() === clientNom.trim().toLowerCase()) ??
+      null,
+    [clients, selectedClientId, clientNom],
+  );
+
+  const articleOptions = useMemo<SmartOption[]>(() => {
+    const seen = new Set<string>();
+    const opts: SmartOption[] = [];
+    for (const c of catalogue) {
+      const k = c.titre.trim().toLowerCase();
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      opts.push({
+        id: `cat-${c.id}`,
+        label: c.titre,
+        sub: c.collection || 'Catalogue Tenue Pro',
+        img: c.image_url || undefined,
+        badge: 'Catalogue',
+      });
+    }
+    for (const m of modeles) {
+      const k = m.nom.trim().toLowerCase();
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      opts.push({
+        id: `mod-${m.id}`,
+        label: m.nom,
+        badge: 'Modèle',
+      });
+    }
+    return opts;
+  }, [catalogue, modeles]);
 
   const { data: ordersMeta = { count: 0, commerciaux: [] as string[] } } = useQuery({
     queryKey: ['commandes', 'count_mini'],
@@ -199,17 +290,25 @@ export default function NouvelleCommande() {
       if (!commercialNom.trim()) throw new Error('Indiquez le nom du commercial');
       if (articles.length === 0) throw new Error('Ajoutez au moins un article');
       for (let i = 0; i < articles.length; i++) {
-        if (!articles[i].modeleNom.trim()) {
-          throw new Error(`Indiquez le modèle / article pour l'article #${i + 1}`);
+        const a = articles[i];
+        if (a.typeLigne === 'standard' && !a.articleId) {
+          throw new Error(`Choisissez un article officiel dans le référentiel pour l'article #${i + 1}`);
+        }
+        if (!a.modeleNom.trim() && !a.descriptionPerso.trim()) {
+          throw new Error(`Choisissez un article officiel ou précisez la description pour l'article #${i + 1}`);
         }
       }
 
       const commName = commercialNom.trim();
       localStorage.setItem(LAST_COMMERCIAL_KEY, commName);
 
-      // 1. Client (existant ou nouveau — vérifie aussi en base pour éviter l'erreur de doublon clients_nom_key)
+      // 1. Client (priorité à l'ID sélectionné dans la liste pour éviter tout doublon)
       const cleanClientNom = clientNom.trim();
-      let clientId = clients.find((c) => c.nom.trim().toLowerCase() === cleanClientNom.toLowerCase())?.id;
+      let clientId =
+        (selectedClientId && clients.some((c) => c.id === selectedClientId && c.nom.trim().toLowerCase() === cleanClientNom.toLowerCase())
+          ? selectedClientId
+          : undefined) ??
+        clients.find((c) => c.nom.trim().toLowerCase() === cleanClientNom.toLowerCase())?.id;
       if (!clientId) {
         const { data: existingClient } = await supabase
           .from('clients')
@@ -273,6 +372,8 @@ export default function NouvelleCommande() {
           statut: 'a_faire',
           notes: orderNotes,
           commercial_nom: commName,
+          suivi_par: suiviPar.trim(),
+          est_urgent: estUrgent,
         })
         .select('id')
         .single();
@@ -303,11 +404,23 @@ export default function NouvelleCommande() {
         if (cmdImgErr) throw cmdImgErr;
       }
 
-      // 4. Pour chaque article : modèle + lignes commande + tâche production + détails + photos
+      // 4. Pour chaque article : modèle + lignes commande + specs + tâche production + détails + photos
       for (const a of articles) {
-        const nomArticle = a.modeleNom.trim();
+        const nomArticle = a.modeleNom.trim() || a.descriptionPerso.trim() || 'Article personnalisé';
         const finalLines = getArticleLines(a);
         const isStandard = a.typeLigne === 'standard';
+        const lineSpecs: ArticleSpecs = {
+          ...(a.tissu ? { tissu: a.tissu } : {}),
+          ...(a.bandeFluo ? { bande_fluo: a.bandeFluo } : {}),
+          ...(a.poches ? { poches: a.poches } : {}),
+          ...(a.col ? { col: a.col } : {}),
+          ...(a.fermeture ? { fermeture: a.fermeture } : {}),
+          ...(a.marquage ? { marquage: a.marquage } : {}),
+          ...(a.marquage !== 'Sans marquage' && a.emplacements.length ? { emplacement: a.emplacements.join(', ') } : {}),
+          ...(a.notesPerso.trim() || a.descriptionPerso.trim()
+            ? { note_exceptionnelle: [a.descriptionPerso.trim(), a.notesPerso.trim()].filter(Boolean).join(' · ') }
+            : {}),
+        };
         const code =
           nomArticle
             .normalize('NFD')
@@ -324,7 +437,7 @@ export default function NouvelleCommande() {
         } else {
           const { data: mIns, error: mErr } = await supabase
             .from('modeles')
-            .insert({ code, nom: nomArticle })
+            .insert({ code, nom: nomArticle, article_id: a.articleId })
             .select('id')
             .single();
           if (mErr) {
@@ -349,6 +462,8 @@ export default function NouvelleCommande() {
             finalLines.map((l) => ({
               commande_id: cmd.id,
               modele_id: modeleId,
+              article_id: a.articleId,
+              specs: lineSpecs,
               taille: l.taille,
               couleur: l.couleur,
               quantite: l.quantite,
@@ -443,8 +558,11 @@ export default function NouvelleCommande() {
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['clients'] });
       toast(`Commande ${ref} (${nbArticles} article${nbArticles > 1 ? 's' : ''}) enregistrée ✔`, 'ok');
+      setSelectedClientId(null);
       setClientNom('');
       setClientTel('');
+      setSuiviPar('');
+      setEstUrgent(false);
       setDateLivraison('');
       setNoteUrgence('');
       setArticles([createEmptyArticle()]);
@@ -482,22 +600,30 @@ export default function NouvelleCommande() {
 
             <div className="grid gap-3.5 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-gray-700">Nom du client *</label>
-                <Input
-                  list="clients-datalist"
-                  placeholder="Ex: Hôtel Atlas…"
+                <SmartCombobox
+                  label="Nom du client *"
+                  placeholder="Rechercher ou saisir un client…"
                   value={clientNom}
-                  onChange={(e) => {
-                    const val = e.target.value;
+                  options={clientOptions}
+                  entityLabel="client"
+                  onChangeText={(val) => {
                     setClientNom(val);
-                    const found = clients.find((c) => c.nom.toLowerCase() === val.trim().toLowerCase());
+                    const found = clients.find((c) => c.nom.trim().toLowerCase() === val.trim().toLowerCase());
+                    setSelectedClientId(found?.id ?? null);
                     if (found?.telephone && !clientTel) setClientTel(found.telephone);
                   }}
-                  className="!min-h-[44px] w-full text-sm"
+                  onSelect={(opt) => {
+                    setClientNom(opt.label);
+                    setSelectedClientId(opt.id);
+                    const found = clients.find((c) => c.id === opt.id);
+                    if (found?.telephone) setClientTel(found.telephone);
+                  }}
                 />
-                <datalist id="clients-datalist">
-                  {clients.filter((c) => c.nom.trim().toLowerCase() !== 'stock').map((c) => <option key={c.id} value={c.nom} />)}
-                </datalist>
+                {selectedClientObj?.contact_partage_note && (
+                  <p className="mt-1 rounded border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-900">
+                    ℹ {selectedClientObj.contact_partage_note}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-gray-700">Téléphone client</label>
@@ -517,12 +643,33 @@ export default function NouvelleCommande() {
                 </datalist>
               </div>
               <div>
+                <label className="mb-1.5 block text-xs font-semibold text-gray-700">Suivi par (optionnel)</label>
+                <Input
+                  list="commerciaux-datalist"
+                  placeholder="Ex: Yosr, Marwa…"
+                  value={suiviPar}
+                  onChange={(e) => setSuiviPar(e.target.value)}
+                  className="!min-h-[44px] w-full text-sm"
+                />
+              </div>
+              <div>
                 <label className="mb-1.5 block text-xs font-semibold text-gray-700">Date de livraison prévue</label>
                 <Input type="date" value={dateLivraison} onChange={(e) => setDateLivraison(e.target.value)} className="!min-h-[44px] w-full text-sm" />
               </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-gray-700">Note délai / urgence</label>
-                <Input placeholder="Ex: Date max 14 déc." value={noteUrgence} onChange={(e) => setNoteUrgence(e.target.value)} className="!min-h-[44px] w-full text-sm" />
+              <div className="flex flex-col justify-between gap-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-700">Note délai / urgence</label>
+                  <Input placeholder="Ex: Date max 14 déc." value={noteUrgence} onChange={(e) => setNoteUrgence(e.target.value)} className="!min-h-[44px] w-full text-sm" />
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-red-200 bg-red-50/60 px-3 py-2 text-xs font-bold text-brand">
+                  <input
+                    type="checkbox"
+                    checked={estUrgent}
+                    onChange={(e) => setEstUrgent(e.target.checked)}
+                    className="h-4 w-4 accent-brand"
+                  />
+                  🔥 Marquer cette commande comme URGENTE
+                </label>
               </div>
             </div>
           </Card>
@@ -613,16 +760,82 @@ export default function NouvelleCommande() {
                       />
                     </div>
 
-                    {/* A. Modèle & Quantités */}
-                    <div className="flex flex-col gap-2.5">
-                      <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-gray-600">Modèle / Article *</label>
-                        <Input
-                          placeholder="Ex: Hoodie, Veste, Polo…"
-                          value={art.modeleNom}
-                          onChange={(e) => updateArticle(idx, { modeleNom: e.target.value })}
-                          className="w-full"
-                        />
+                    {/* A. Modèle officiel (référentiel unique — pas de saisie libre) & caractéristiques structurées */}
+                    <div className="flex flex-col gap-3">
+                      <ArticlePicker
+                        label={art.typeLigne === 'standard' ? 'Article officiel (Référentiel) *' : 'Article de base (Référentiel)'}
+                        selectedId={art.articleId}
+                        selectedName={art.modeleNom}
+                        categories={['catalogue', 'tep', 'valide']}
+                        onSelect={(refArt) =>
+                          updateArticle(idx, {
+                            articleId: refArt.id,
+                            modeleNom: refArt.nom_officiel,
+                            ...(refArt.couleurs?.[0] ? { couleur: refArt.couleurs[0] } : {}),
+                            ...(refArt.tailles?.[0] ? { taille: refArt.tailles[0] } : {}),
+                          })
+                        }
+                      />
+
+                      {art.typeLigne === 'personnalise' && (
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-gray-700">
+                            Description de la personnalisation (circuit Personnalisé, hors « À réserver »)
+                          </label>
+                          <Input
+                            placeholder="Ex: Coupe spéciale, combinaison sur-mesure…"
+                            value={art.descriptionPerso}
+                            onChange={(e) => updateArticle(idx, { descriptionPerso: e.target.value })}
+                            className="!min-h-[42px] w-full text-sm"
+                          />
+                        </div>
+                      )}
+
+                      {/* Détails structurés visibles (Tissu, Bande fluo, Poches, Col, Fermeture) */}
+                      <div className="rounded-lg border border-gray-200 bg-surface/60 p-3">
+                        <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                          Caractéristiques détaillées (affichées sous l&apos;article)
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                          <div>
+                            <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Tissu</label>
+                            <Select value={art.tissu} onChange={(e) => updateArticle(idx, { tissu: e.target.value })} className="!min-h-[38px] w-full bg-white text-xs">
+                              <option value="">— Standard —</option>
+                              {TISSUS_LIST.map((v) => <option key={v} value={v}>{v}</option>)}
+                            </Select>
+                          </div>
+                          <div>
+                            <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Bande fluo</label>
+                            <Select value={art.bandeFluo} onChange={(e) => updateArticle(idx, { bandeFluo: e.target.value })} className="!min-h-[38px] w-full bg-white text-xs">
+                              <option value="">— Par défaut —</option>
+                              {BANDE_FLUO_LIST.map((v) => <option key={v} value={v}>{v}</option>)}
+                            </Select>
+                          </div>
+                          <div>
+                            <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Poches</label>
+                            <Select value={art.poches} onChange={(e) => updateArticle(idx, { poches: e.target.value })} className="!min-h-[38px] w-full bg-white text-xs">
+                              <option value="">— Standard —</option>
+                              {POCHES_LIST.map((v) => <option key={v} value={v}>{v}</option>)}
+                            </Select>
+                          </div>
+                          <div>
+                            <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Col</label>
+                            <Select value={art.col} onChange={(e) => updateArticle(idx, { col: e.target.value })} className="!min-h-[38px] w-full bg-white text-xs">
+                              <option value="">— Standard —</option>
+                              {COL_LIST.map((v) => <option key={v} value={v}>{v}</option>)}
+                            </Select>
+                          </div>
+                          <div>
+                            <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Fermeture</label>
+                            <Select value={art.fermeture} onChange={(e) => updateArticle(idx, { fermeture: e.target.value })} className="!min-h-[38px] w-full bg-white text-xs">
+                              <option value="">— Standard —</option>
+                              {FERMETURE_LIST.map((v) => <option key={v} value={v}>{v}</option>)}
+                            </Select>
+                          </div>
+                        </div>
+                        <datalist id="couleurs-ref-datalist">
+                          {COULEURS_LIST.map((c) => <option key={c} value={c} />)}
+                        </datalist>
                       </div>
 
                       <div className="rounded border border-gray-200 bg-surface/70 p-3">

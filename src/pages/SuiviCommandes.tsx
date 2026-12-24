@@ -15,10 +15,13 @@ import {
 } from '../lib/planJour';
 import { DESTINATION_LABELS, isRdOrExpress, ROLE_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
 import { generateBonCommandePdf } from '../lib/bonCommandePdf';
+import { formatSpecsSummary } from '../lib/articleSpecs';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
-import type { DemandeManqueOrdo, StatutLigne, TacheJour, TypeLigne } from '../lib/types';
+import type { ArticleSpecs, DemandeManqueOrdo, StatutLigne, SurplusDestination, TacheJour, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs } from '../components/ImagePicker';
+import { ArticlePicker } from '../components/ArticlePicker';
+import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StockReceptionsPanel } from '../components/StockReceptionsPanel';
 import { useToast } from '../components/Toast';
@@ -33,6 +36,8 @@ interface CommandeSuiviRow {
   statut: string;
   notes: string | null;
   commercial_nom: string | null;
+  suivi_par?: string | null;
+  est_urgent?: boolean;
   chaine_production: string | null;
   rd_express_travail_fait?: boolean;
   rd_express_finition?: boolean;
@@ -40,12 +45,21 @@ interface CommandeSuiviRow {
   last_update_by?: string | null;
   last_update_role?: string | null;
   last_update_summary?: string | null;
-  clients?: { nom: string; telephone?: string | null } | null;
+  clients?: { nom: string; telephone?: string | null; contact_partage_note?: string | null } | null;
   commande_lignes?: {
     id: string;
     taille: string;
     couleur: string;
     quantite: number;
+    article_id?: string | null;
+    specs?: ArticleSpecs | null;
+    article_texte_origine?: string | null;
+    articles_referentiel?: { id: string; nom_officiel: string; image_url?: string } | null;
+    quantite_a_produire?: number | null;
+    surplus_destination?: SurplusDestination | null;
+    motif_ecart_production?: string | null;
+    ordo_confirme_at?: string | null;
+    ordo_confirme_by?: string | null;
     expedie: boolean;
     type_ligne?: TypeLigne;
     statut_ligne?: StatutLigne;
@@ -200,9 +214,10 @@ export function CommandesStatusTable({
   compact?: boolean;
   showCommercialFilter?: boolean;
 }) {
-  const { profile, hasAnyRole } = useAuth();
+  const { session, profile, hasAnyRole } = useAuth();
   const canManageRdExpress = hasAnyRole(['ordo', 'responsable', 'responsable_rd_express']);
   const isCommercial = hasAnyRole(['commercial', 'graphiste']);
+  const canEditOrderRole = hasAnyRole(['commercial', 'graphiste', 'ordo']);
   const qc = useQueryClient();
   const toast = useToast();
   const [search, setSearch] = useState('');
@@ -216,9 +231,43 @@ export function CommandesStatusTable({
   const [editingCmdId, setEditingCmdId] = useState<string | null>(null);
   const [editDateLivraison, setEditDateLivraison] = useState('');
   const [editCommercialNom, setEditCommercialNom] = useState('');
+  const [editSuiviPar, setEditSuiviPar] = useState('');
+  const [editEstUrgent, setEditEstUrgent] = useState(false);
   const [editNotes, setEditNotes] = useState('');
-  const [editLines, setEditLines] = useState<{ id: string; isNew?: boolean; expedie?: boolean; article: string; taille: string; couleur: string; quantite: number }[]>([]);
+  const [editLines, setEditLines] = useState<{
+    id: string;
+    isNew?: boolean;
+    expedie?: boolean;
+    articleId?: string | null;
+    article: string;
+    taille: string;
+    couleur: string;
+    quantite: number;
+    quantite_a_produire: number;
+    surplus_destination: SurplusDestination | '';
+    motif_ecart_production: string;
+    rd_express_qte_faite?: number;
+  }[]>([]);
   const [openHistoryCmdId, setOpenHistoryCmdId] = useState<string | null>(null);
+
+  // Quantités déjà reçues / produites par ligne (pour empêcher quantite_a_produire < déjà produite)
+  const { data: editReceptionsByLine = new Map<string, number>() } = useQuery({
+    queryKey: ['stock_receptions', 'edit_guard', editingCmdId],
+    enabled: !!editingCmdId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('stock_receptions')
+        .select('commande_ligne_id, quantite')
+        .eq('commande_id', editingCmdId!);
+      const map = new Map<string, number>();
+      if (error || !data) return map;
+      for (const r of data as { commande_ligne_id: string | null; quantite: number }[]) {
+        if (!r.commande_ligne_id) continue;
+        map.set(r.commande_ligne_id, (map.get(r.commande_ligne_id) ?? 0) + (r.quantite || 0));
+      }
+      return map;
+    },
+  });
 
   function toggleExpand(id: string) {
     setExpandedIds((prev) => {
@@ -235,11 +284,11 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('historique')
-        .select('id, action, champ, ancienne_valeur, nouvelle_valeur, created_at, auteur:profiles!historique_user_id_fkey(full_name)')
+        .select('id, action, champ, ancienne_valeur, nouvelle_valeur, motif, created_at, auteur:profiles!historique_user_id_fkey(full_name)')
         .eq('entite', 'commande')
         .eq('entite_id', openHistoryCmdId!)
         .order('created_at', { ascending: false })
-        .limit(40);
+        .limit(60);
       if (error) return [];
       return (data ?? []) as unknown as {
         id: string;
@@ -247,6 +296,7 @@ export function CommandesStatusTable({
         champ: string | null;
         ancienne_valeur: string | null;
         nouvelle_valeur: string | null;
+        motif?: string | null;
         created_at: string;
         auteur?: { full_name: string } | null;
       }[];
@@ -257,6 +307,8 @@ export function CommandesStatusTable({
     setEditingCmdId(cmd.id);
     setEditDateLivraison(cmd.date_livraison ?? '');
     setEditCommercialNom(cmd.commercial_nom ?? '');
+    setEditSuiviPar(cmd.suivi_par ?? '');
+    setEditEstUrgent(Boolean(cmd.est_urgent));
     setEditNotes(cmd.notes ?? '');
     setEditLines(
       (cmd.commande_lignes ?? []).map((l) => ({
@@ -266,6 +318,10 @@ export function CommandesStatusTable({
         taille: l.taille,
         couleur: l.couleur,
         quantite: l.quantite,
+        quantite_a_produire: l.quantite_a_produire ?? l.quantite,
+        surplus_destination: l.surplus_destination ?? '',
+        motif_ecart_production: l.motif_ecart_production ?? '',
+        rd_express_qte_faite: l.rd_express_qte_faite ?? 0,
       })),
     );
   }
@@ -280,17 +336,47 @@ export function CommandesStatusTable({
         taille: 'M',
         couleur: prev[prev.length - 1]?.couleur || 'Standard',
         quantite: 1,
+        quantite_a_produire: 1,
+        surplus_destination: '',
+        motif_ecart_production: '',
       },
     ]);
   }
 
   const saveCmdEdit = useMutation({
     mutationFn: async (cmd: CommandeSuiviRow) => {
+      // Validations métier sur quantité à produire et surplus
+      for (const el of editLines) {
+        const cleanQte = Math.max(1, Math.floor(Number(el.quantite) || 1));
+        const cleanQProd = Math.max(0, Math.floor(Number(el.quantite_a_produire) || 0));
+        const dejaProduite = Math.max(
+          editReceptionsByLine.get(el.id) ?? 0,
+          Number(el.rd_express_qte_faite ?? 0),
+        );
+        if (!el.isNew && cleanQProd < dejaProduite) {
+          throw new Error(
+            `Impossible pour ${el.article} T.${el.taille} : la quantité à produire (${cleanQProd}) ne peut pas être inférieure à la quantité déjà produite (${dejaProduite}).`,
+          );
+        }
+        if (cleanQProd < cleanQte && !el.motif_ecart_production.trim()) {
+          throw new Error(
+            `Motif obligatoire pour ${el.article} T.${el.taille} : la quantité à produire (${cleanQProd}) est inférieure à la quantité commandée (${cleanQte}).`,
+          );
+        }
+        if (cleanQProd > cleanQte && !el.surplus_destination) {
+          throw new Error(
+            `Choisissez la destination du surplus (+${cleanQProd - cleanQte} pcs) pour ${el.article} T.${el.taille} : Stock semi-fini ou Stock fini.`,
+          );
+        }
+      }
+
       const { error: cmdErr } = await supabase
         .from('commandes')
         .update({
           date_livraison: editDateLivraison || null,
           commercial_nom: editCommercialNom.trim() || null,
+          suivi_par: editSuiviPar.trim(),
+          est_urgent: editEstUrgent,
           notes: editNotes.trim() || null,
         })
         .eq('id', cmd.id);
@@ -310,6 +396,12 @@ export function CommandesStatusTable({
       // Mettre à jour les lignes existantes ou insérer les nouvelles
       for (const el of editLines) {
         const cleanQte = Math.max(1, Math.floor(Number(el.quantite) || 1));
+        const cleanQProd = Math.max(0, Math.floor(Number(el.quantite_a_produire) || 0));
+        const cleanSurplusDest: SurplusDestination | null =
+          cleanQProd > cleanQte && (el.surplus_destination === 'semi_fini' || el.surplus_destination === 'stock_fini')
+            ? el.surplus_destination
+            : null;
+        const cleanMotif = el.motif_ecart_production.trim();
         const cleanTaille = el.taille.trim() || 'U';
         const cleanCouleur = el.couleur.trim() || 'Standard';
 
@@ -340,26 +432,57 @@ export function CommandesStatusTable({
           const { error: insErr } = await supabase.from('commande_lignes').insert({
             commande_id: cmd.id,
             modele_id: modeleId,
+            article_id: el.articleId ?? null,
             taille: cleanTaille,
             couleur: cleanCouleur,
             quantite: cleanQte,
+            quantite_a_produire: cleanQProd,
+            surplus_destination: cleanSurplusDest,
+            motif_ecart_production: cleanMotif,
+            ordo_confirme_at: new Date().toISOString(),
+            ordo_confirme_by: session?.user.id ?? null,
             type_ligne: 'personnalise',
             statut_ligne: 'en_production',
           });
           if (insErr) throw insErr;
         } else {
           const orig = origById.get(el.id);
-          if (!orig || orig.taille !== cleanTaille || orig.couleur !== cleanCouleur || orig.quantite !== cleanQte) {
+          const origQProd = orig?.quantite_a_produire ?? orig?.quantite ?? cleanQte;
+          const origDest = orig?.surplus_destination ?? null;
+          const origMotif = orig?.motif_ecart_production ?? '';
+          if (
+            !orig ||
+            orig.taille !== cleanTaille ||
+            orig.couleur !== cleanCouleur ||
+            orig.quantite !== cleanQte ||
+            origQProd !== cleanQProd ||
+            origDest !== cleanSurplusDest ||
+            origMotif !== cleanMotif
+          ) {
             const { error: lErr } = await supabase
               .from('commande_lignes')
-              .update({ taille: cleanTaille, couleur: cleanCouleur, quantite: cleanQte })
+              .update({
+                taille: cleanTaille,
+                couleur: cleanCouleur,
+                quantite: cleanQte,
+                quantite_a_produire: cleanQProd,
+                surplus_destination: cleanSurplusDest,
+                motif_ecart_production: cleanMotif,
+                ordo_confirme_at: new Date().toISOString(),
+                ordo_confirme_by: session?.user.id ?? null,
+              })
               .eq('id', el.id);
             if (lErr) throw lErr;
           }
         }
       }
-      const actorLabel = profile?.role === 'graphiste' ? 'Graphiste' : 'Commercial';
-      await recordLastUpdate(cmd.id, null, `${actorLabel} : commande ${cmd.reference} modifiée`);
+      const actorLabel =
+        profile?.role === 'ordo'
+          ? 'Ordo'
+          : profile?.role === 'graphiste'
+            ? 'Graphiste'
+            : 'Commercial';
+      await recordLastUpdate(cmd.id, null, `${actorLabel} : commande ${cmd.reference} confirmée / modifiée`);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['commandes'] });
@@ -410,7 +533,7 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_faite, rd_express_qte_finition, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(120);
       if (error) throw error;
@@ -773,7 +896,8 @@ export function CommandesStatusTable({
             const effectiveUpdRole = useTaskUpd ? latestTaskUpd!.last_update_role : cmd.last_update_role;
             const effectiveUpdSummary = useTaskUpd ? latestTaskUpd!.last_update_summary : cmd.last_update_summary;
             const rawLines = cmd.commande_lignes ?? [];
-            const commercialCanEdit = isCommercial && !progress.livree && cmd.statut !== 'termine';
+            const commercialCanEdit = canEditOrderRole && !progress.livree && cmd.statut !== 'termine';
+            const canDeleteThisOrder = isCommercial && !progress.livree && cmd.statut !== 'termine';
             const commercialLockReason = 'Commande entièrement livrée';
             const isEditingThis = editingCmdId === cmd.id;
             const isHistoryOpen = openHistoryCmdId === cmd.id;
@@ -1018,12 +1142,30 @@ export function CommandesStatusTable({
 
                     {!compact && (
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4 text-xs text-gray-500">
+                        {cmd.est_urgent && (
+                          <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-extrabold text-white">
+                            🔥 URGENT
+                          </span>
+                        )}
                         <span>
                           Commercial : <strong className="font-semibold capitalize text-gray-800">{cmd.commercial_nom?.trim() || '—'}</strong>
                         </span>
+                        {cmd.suivi_par && (
+                          <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-900">
+                            Suivi par : <strong>{cmd.suivi_par}</strong>
+                          </span>
+                        )}
                         {cmd.clients?.telephone && (
                           <span>
                             Tél : <strong className="font-semibold text-gray-800">{cmd.clients.telephone}</strong>
+                          </span>
+                        )}
+                        {cmd.clients?.contact_partage_note && (
+                          <span
+                            title={cmd.clients.contact_partage_note}
+                            className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 ring-1 ring-amber-200"
+                          >
+                            👥 Même contact
                           </span>
                         )}
                         <span>
@@ -1062,9 +1204,9 @@ export function CommandesStatusTable({
                           onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCmd(cmd))}
                           className="min-h-[32px] rounded-md border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
                         >
-                          {isEditingThis ? '✕ Fermer' : '✎ Modifier'}
+                          {isEditingThis ? '✕ Fermer' : profile?.role === 'ordo' ? '✎ Confirmer / Produire' : '✎ Modifier'}
                         </button>
-                        {!compact && (
+                        {!compact && canDeleteThisOrder && (
                           <button
                             type="button"
                             disabled={deleteCmd.isPending}
@@ -1098,13 +1240,18 @@ export function CommandesStatusTable({
                               dateCommande: cmd.date_commande,
                               dateLivraison: cmd.date_livraison,
                               notes: cmd.notes,
-                              rows: rawLines.map((l) => ({
-                                article: l.modeles?.nom ?? 'Article',
-                                taille: l.taille,
-                                couleur: l.couleur,
-                                quantite: l.quantite,
-                                type_ligne: l.type_ligne,
-                              })),
+                              rows: rawLines.map((l) => {
+                                const offName = l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article';
+                                const specTxt = formatSpecsSummary(l.specs);
+                                return {
+                                  article: specTxt ? `${offName} (${specTxt})` : offName,
+                                  taille: l.taille,
+                                  couleur: l.couleur,
+                                  quantite: l.quantite,
+                                  type_ligne: l.type_ligne,
+                                  marquage: l.specs?.marquage || undefined,
+                                };
+                              }),
                               images: cmdImgs.map((im) => ({ url: im.url, titre: im.titre, source: im.source })),
                             }).then(() => toast(`Bon de commande BC-${cmd.reference}.pdf téléchargé ✔`, 'ok'))
                               .catch((e: Error) => toast(e?.message || 'Erreur lors de la génération du PDF', 'err'))
@@ -1267,18 +1414,33 @@ export function CommandesStatusTable({
                 {commercialCanEdit && isEditingThis && (
                   <div className="border-b border-brand/30 bg-brand/5 p-4">
                     <div className="mb-3 text-xs font-bold uppercase tracking-wide text-brand">
-                      Modifier la commande {cmd.reference}
+                      Confirmer / Modifier la commande {cmd.reference} (quantité à produire &amp; surplus)
                     </div>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-gray-700">Commercial</label>
                         <Input value={editCommercialNom} onChange={(e) => setEditCommercialNom(e.target.value)} className="!min-h-[38px] w-full text-sm" />
                       </div>
                       <div>
+                        <label className="mb-1 block text-xs font-semibold text-gray-700">Suivi par</label>
+                        <Input value={editSuiviPar} onChange={(e) => setEditSuiviPar(e.target.value)} placeholder="Ex: Yosr, Marwa…" className="!min-h-[38px] w-full text-sm" />
+                      </div>
+                      <div>
                         <label className="mb-1 block text-xs font-semibold text-gray-700">Livraison prévue</label>
                         <Input type="date" value={editDateLivraison} onChange={(e) => setEditDateLivraison(e.target.value)} className="!min-h-[38px] w-full text-sm" />
                       </div>
-                      <div className="sm:col-span-2">
+                      <div className="sm:col-span-3">
+                        <label className="mb-1 flex cursor-pointer items-center gap-2 text-xs font-bold text-brand">
+                          <input
+                            type="checkbox"
+                            checked={editEstUrgent}
+                            onChange={(e) => setEditEstUrgent(e.target.checked)}
+                            className="h-4 w-4 accent-brand"
+                          />
+                          🔥 Commande urgente
+                        </label>
+                      </div>
+                      <div className="sm:col-span-3">
                         <label className="mb-1 block text-xs font-semibold text-gray-700">Notes &amp; détails</label>
                         <textarea
                           rows={2}
@@ -1290,7 +1452,9 @@ export function CommandesStatusTable({
                     </div>
                     <div className="mt-3 flex flex-col gap-2">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="text-xs font-semibold text-gray-700">Lignes articles (taille, couleur, quantité)</div>
+                        <div className="text-xs font-semibold text-gray-700">
+                          Lignes articles : Commandée · À produire · Surplus &amp; destination
+                        </div>
                         <button
                           type="button"
                           onClick={() => addEditLine()}
@@ -1302,61 +1466,178 @@ export function CommandesStatusTable({
                       <datalist id="suivi-edit-tailles-datalist">
                         {TAILLES_EDIT_RAPIDES.map((t) => <option key={t} value={t} />)}
                       </datalist>
-                      {editLines.map((el, li) => (
-                        <div key={el.id} className="grid grid-cols-1 gap-2 rounded border border-gray-200 bg-white p-2 sm:grid-cols-12 sm:items-center">
-                          <div className="sm:col-span-4">
-                            {el.isNew ? (
-                              <Input
-                                value={el.article}
-                                onChange={(e) => setEditLines((prev) => prev.map((x, idx) => (idx === li ? { ...x, article: e.target.value } : x)))}
-                                placeholder="Nom de l'article"
-                                className="!min-h-[34px] w-full text-xs font-semibold"
-                              />
-                            ) : (
-                              <div className="text-xs font-bold capitalize text-ink">{el.article}</div>
+                      {editLines.map((el, li) => {
+                        const surplus = Math.max(0, (Number(el.quantite_a_produire) || 0) - (Number(el.quantite) || 0));
+                        const belowCmd = (Number(el.quantite_a_produire) || 0) < (Number(el.quantite) || 0);
+                        const dejaProduite = Math.max(
+                          editReceptionsByLine.get(el.id) ?? 0,
+                          Number(el.rd_express_qte_faite ?? 0),
+                        );
+                        const belowProduced = !el.isNew && (Number(el.quantite_a_produire) || 0) < dejaProduite;
+                        return (
+                          <div key={el.id} className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-white p-2.5">
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12 sm:items-end">
+                              <div className="sm:col-span-3">
+                                <label className="mb-0.5 block text-[10px] font-bold text-gray-500">Article</label>
+                                {el.isNew ? (
+                                  <ArticlePicker
+                                    label=""
+                                    selectedId={el.articleId ?? null}
+                                    selectedName={el.article}
+                                    categories={['catalogue', 'tep', 'valide']}
+                                    placeholder="Choisir un article officiel…"
+                                    onSelect={(refArt) =>
+                                      setEditLines((prev) =>
+                                        prev.map((x, idx) =>
+                                          idx === li ? { ...x, articleId: refArt.id, article: refArt.nom_officiel } : x,
+                                        ),
+                                      )
+                                    }
+                                  />
+                                ) : (
+                                  <div className="py-1.5 text-xs font-bold capitalize text-ink">{el.article}</div>
+                                )}
+                              </div>
+                              <div className="sm:col-span-2">
+                                <label className="mb-0.5 block text-[10px] font-bold text-gray-500">Taille</label>
+                                <Input
+                                  list="suivi-edit-tailles-datalist"
+                                  value={el.taille}
+                                  disabled={el.expedie}
+                                  onChange={(e) => setEditLines((prev) => prev.map((x, idx) => (idx === li ? { ...x, taille: e.target.value } : x)))}
+                                  placeholder="Taille"
+                                  className="!min-h-[36px] w-full text-xs"
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <label className="mb-0.5 block text-[10px] font-bold text-gray-500">Couleur</label>
+                                <Input
+                                  value={el.couleur}
+                                  disabled={el.expedie}
+                                  onChange={(e) => setEditLines((prev) => prev.map((x, idx) => (idx === li ? { ...x, couleur: e.target.value } : x)))}
+                                  placeholder="Couleur"
+                                  className="!min-h-[36px] w-full text-xs"
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <label className="mb-0.5 block text-[10px] font-bold text-gray-500">Commandée</label>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  disabled={el.expedie}
+                                  value={el.quantite}
+                                  onChange={(e) => {
+                                    const nextCmd = Math.max(1, Number(e.target.value) || 1);
+                                    setEditLines((prev) =>
+                                      prev.map((x, idx) => {
+                                        if (idx !== li) return x;
+                                        const wasEqual = x.quantite_a_produire === x.quantite;
+                                        return {
+                                          ...x,
+                                          quantite: nextCmd,
+                                          quantite_a_produire: wasEqual ? nextCmd : x.quantite_a_produire,
+                                        };
+                                      }),
+                                    );
+                                  }}
+                                  className="!min-h-[36px] w-full text-xs font-bold"
+                                />
+                              </div>
+                              <div className="flex items-end gap-1.5 sm:col-span-3">
+                                <div className="flex-1">
+                                  <label className="mb-0.5 block text-[10px] font-bold text-brand">
+                                    À produire {dejaProduite > 0 ? `(min ${dejaProduite})` : ''}
+                                  </label>
+                                  <Input
+                                    type="number"
+                                    min={dejaProduite}
+                                    disabled={el.expedie}
+                                    value={el.quantite_a_produire}
+                                    onChange={(e) =>
+                                      setEditLines((prev) =>
+                                        prev.map((x, idx) =>
+                                          idx === li ? { ...x, quantite_a_produire: Math.max(0, Number(e.target.value) || 0) } : x,
+                                        ),
+                                      )
+                                    }
+                                    className="!min-h-[36px] w-full border-brand/50 text-xs font-extrabold text-brand"
+                                  />
+                                </div>
+                                {!el.expedie && editLines.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditLines((prev) => prev.filter((_, idx) => idx !== li))}
+                                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-gray-200 text-xs font-bold text-gray-500 hover:border-red-300 hover:text-brand"
+                                    title="Supprimer cette ligne"
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Bloc Surplus (uniquement si À produire > Commandée) */}
+                            {surplus > 0 && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs">
+                                <div className="font-bold text-blue-950">
+                                  📦 Surplus prévu : <span className="text-brand">+{surplus} pcs</span>{' '}
+                                  <span className="font-normal text-blue-800">(entrera en stock uniquement après réception réelle)</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[11px] font-bold text-blue-950">Destination * :</span>
+                                  {([
+                                    ['semi_fini', 'Stock semi-fini'],
+                                    ['stock_fini', 'Stock fini'],
+                                  ] as const).map(([dest, lbl]) => (
+                                    <button
+                                      key={dest}
+                                      type="button"
+                                      onClick={() =>
+                                        setEditLines((prev) =>
+                                          prev.map((x, idx) => (idx === li ? { ...x, surplus_destination: dest } : x)),
+                                        )
+                                      }
+                                      className={`min-h-[32px] rounded-full border px-3 text-[11px] font-bold transition-colors ${
+                                        el.surplus_destination === dest
+                                          ? 'border-brand bg-brand text-white'
+                                          : 'border-blue-300 bg-white text-blue-900 hover:border-brand'
+                                      }`}
+                                    >
+                                      {el.surplus_destination === dest ? `✓ ${lbl}` : lbl}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Erreur si À produire < déjà produite */}
+                            {belowProduced && (
+                              <div className="rounded-md border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-brand">
+                                ⛔ La quantité à produire ({el.quantite_a_produire}) ne peut pas être inférieure à la quantité déjà produite ({dejaProduite} pcs).
+                              </div>
+                            )}
+
+                            {/* Avertissement + motif obligatoire si À produire < Commandée */}
+                            {belowCmd && (
+                              <div className="flex flex-col gap-1.5 rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                                <div className="font-bold">
+                                  ⚠ Attention : la quantité à produire ({el.quantite_a_produire} pcs) est inférieure à la quantité commandée ({el.quantite} pcs).
+                                </div>
+                                <Input
+                                  value={el.motif_ecart_production}
+                                  onChange={(e) =>
+                                    setEditLines((prev) =>
+                                      prev.map((x, idx) => (idx === li ? { ...x, motif_ecart_production: e.target.value } : x)),
+                                    )
+                                  }
+                                  placeholder="Motif obligatoire (ex: partie déjà en stock, accord client…)"
+                                  className="!min-h-[36px] bg-white text-xs"
+                                />
+                              </div>
                             )}
                           </div>
-                          <div className="sm:col-span-2">
-                            <Input
-                              list="suivi-edit-tailles-datalist"
-                              value={el.taille}
-                              disabled={el.expedie}
-                              onChange={(e) => setEditLines((prev) => prev.map((x, idx) => (idx === li ? { ...x, taille: e.target.value } : x)))}
-                              placeholder="Taille"
-                              className="!min-h-[34px] w-full text-xs"
-                            />
-                          </div>
-                          <div className="sm:col-span-3">
-                            <Input
-                              value={el.couleur}
-                              disabled={el.expedie}
-                              onChange={(e) => setEditLines((prev) => prev.map((x, idx) => (idx === li ? { ...x, couleur: e.target.value } : x)))}
-                              placeholder="Couleur"
-                              className="!min-h-[34px] w-full text-xs"
-                            />
-                          </div>
-                          <div className="flex items-center gap-1.5 sm:col-span-3">
-                            <Input
-                              type="number"
-                              min={1}
-                              disabled={el.expedie}
-                              value={el.quantite}
-                              onChange={(e) => setEditLines((prev) => prev.map((x, idx) => (idx === li ? { ...x, quantite: Number(e.target.value) } : x)))}
-                              className="!min-h-[34px] w-full text-xs"
-                            />
-                            {!el.expedie && editLines.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => setEditLines((prev) => prev.filter((_, idx) => idx !== li))}
-                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-gray-200 text-xs font-bold text-gray-500 hover:border-red-300 hover:text-brand"
-                                title="Supprimer cette ligne"
-                              >
-                                ×
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                     <div className="mt-3 flex flex-wrap justify-end gap-2">
                       <Btn variant="ghost" onClick={() => setEditingCmdId(null)}>Annuler</Btn>
@@ -1394,6 +1675,11 @@ export function CommandesStatusTable({
                                 <span className="text-red-700 line-through">{h.ancienne_valeur || '—'}</span>
                                 {' → '}
                                 <span className="font-semibold text-green-800">{h.nouvelle_valeur || '—'}</span>
+                              </div>
+                            )}
+                            {h.motif && (
+                              <div className="mt-0.5 text-[11px] italic text-amber-900">
+                                Motif : {h.motif}
                               </div>
                             )}
                           </div>
@@ -1510,15 +1796,22 @@ export function CommandesStatusTable({
                                         >
                                           <td className="px-3 py-2">
                                             <div className="flex flex-wrap items-center gap-1.5">
-                                              <span className="font-bold capitalize text-ink">{artName}</span>
-                                              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-700">
-                                                {l.couleur || '—'} · T.{l.taille}
+                                              <span className="font-bold text-ink">
+                                                {l.articles_referentiel?.nom_officiel || artName}
                                               </span>
                                               <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isStd ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-900'}`}>
                                                 {isStd ? 'Standard' : 'Perso'}
                                               </span>
                                             </div>
-                                            {idx === 0 && noteItem && (noteItem.marquage || noteItem.emplacement) && (
+                                            <ArticleSpecsBadges
+                                              couleur={l.couleur}
+                                              taille={l.taille}
+                                              specs={l.specs}
+                                              texteOrigine={l.article_texte_origine}
+                                              nomOfficiel={l.articles_referentiel?.nom_officiel || artName}
+                                              compact
+                                            />
+                                            {idx === 0 && noteItem && (noteItem.marquage || noteItem.emplacement) && !l.specs?.marquage && (
                                               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-gray-600">
                                                 {noteItem.marquage && (
                                                   <span className="rounded bg-brand/10 px-1.5 py-0.5 font-bold text-brand">
@@ -1531,7 +1824,21 @@ export function CommandesStatusTable({
                                               </div>
                                             )}
                                           </td>
-                                          <td className="px-2 py-2 text-center font-bold text-ink">{l.quantite}</td>
+                                          <td className="px-2 py-2 text-center font-bold text-ink">
+                                            <div>{l.quantite}</div>
+                                            {l.quantite_a_produire != null && l.quantite_a_produire !== l.quantite && (
+                                              <div className="mt-0.5 flex flex-col items-center gap-0.5 text-[10px]">
+                                                <span className="rounded bg-brand/10 px-1.5 py-0.5 font-extrabold text-brand">
+                                                  Prod. {l.quantite_a_produire}
+                                                </span>
+                                                {l.quantite_a_produire > l.quantite && (
+                                                  <span className="rounded bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-800">
+                                                    +{l.quantite_a_produire - l.quantite} → {l.surplus_destination === 'semi_fini' ? 'Semi-fini' : 'Stock fini'}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            )}
+                                          </td>
                                           {hasAnyStdStock && (
                                             <>
                                               <td className="px-2 py-2 text-center font-bold text-green-700">

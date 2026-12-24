@@ -102,11 +102,81 @@ export interface Profile {
   actif: boolean;
   must_change_password?: boolean;
 }
-export interface Modele { id: string; code: string; nom: string }
-export interface Client { id: string; nom: string; telephone?: string | null }
+export type CategorieArticle = 'catalogue' | 'tep' | 'valide' | 'composant';
+
+export interface ArticleReferentiel {
+  id: string;
+  code: string;
+  nom_officiel: string;
+  categorie: CategorieArticle;
+  image_url: string;
+  catalogue_produit_id: string | null;
+  couleurs: string[];
+  tailles: string[];
+  alias: string[];
+  actif: boolean;
+}
+
+export interface ArticleSpecs {
+  tissu?: string;
+  bande_fluo?: string;
+  poches?: string;
+  col?: string;
+  fermeture?: string;
+  marquage?: string;
+  emplacement?: string;
+  note_exceptionnelle?: string;
+}
+
+export interface DemandeNouvelArticle {
+  id: string;
+  nom_propose: string;
+  categorie: CategorieArticle;
+  description: string;
+  statut: 'en_attente' | 'validee' | 'rattachee' | 'refusee';
+  article_valide_id: string | null;
+  demandeur_id: string | null;
+  demandeur_nom: string;
+  created_at: string;
+}
+
+export interface Modele {
+  id: string;
+  code: string;
+  nom: string;
+  article_id?: string | null;
+  article_texte_origine?: string | null;
+  articles_referentiel?: { id: string; nom_officiel: string; image_url?: string } | null;
+}
+export type SurplusDestination = 'semi_fini' | 'stock_fini';
+
+export interface MessageDirect {
+  id: string;
+  sender_id: string;
+  recipient_id: string;
+  sender_nom: string;
+  sender_role: string;
+  recipient_nom: string;
+  recipient_role: string;
+  contenu: string;
+  lu: boolean;
+  lu_at: string | null;
+  created_at: string;
+}
+
+export interface Client { id: string; nom: string; telephone?: string | null; contact_partage_note?: string }
 export interface Ligne {
   id: string; commande_id: string; modele_id: string; taille: string; couleur: string;
   quantite: number; expedie: boolean; expedie_at: string | null; modeles?: Modele;
+  article_id?: string | null;
+  specs?: ArticleSpecs | null;
+  article_texte_origine?: string | null;
+  articles_referentiel?: { id: string; nom_officiel: string; image_url?: string } | null;
+  quantite_a_produire?: number | null;
+  surplus_destination?: SurplusDestination | null;
+  motif_ecart_production?: string;
+  ordo_confirme_at?: string | null;
+  ordo_confirme_by?: string | null;
   type_ligne?: TypeLigne;
   statut_ligne?: StatutLigne;
   produit_fini_id?: string | null;
@@ -139,6 +209,8 @@ export interface Commande {
   id: string; reference: string; client_id: string; date_commande: string;
   date_livraison: string | null; statut: Statut; notes: string | null;
   commercial_nom?: string | null;
+  suivi_par?: string | null;
+  est_urgent?: boolean;
   chaine_production?: string | null;
   rd_express_travail_fait?: boolean;
   rd_express_finition?: boolean;
@@ -385,6 +457,11 @@ export interface SemiFiniStock {
   id: string;
   date_entree: string;
   article: string;
+  article_id?: string | null;
+  type_sf?: 'article' | 'composant' | 'personnalise';
+  specs?: ArticleSpecs | null;
+  article_texte_origine?: string | null;
+  articles_referentiel?: { id: string; nom_officiel: string; image_url?: string; categorie?: CategorieArticle } | null;
   couleur: string;
   taille: string;
   emplacement?: string;
@@ -585,6 +662,49 @@ export interface CommandeEchange {
   created_by: string | null;
   auteur_nom: string;
   auteur_role: string;
+  created_at: string;
+}
+
+export interface InventaireJournalierRow {
+  id: string;
+  date_inventaire: string;
+  section: 'catalogue' | 'tep';
+  catalogue_produit_id: string | null;
+  article: string;
+  image_url: string;
+  couleur: string;
+  taille: string;
+  stock_initial: number;
+  entrees: number;
+  sorties: number;
+  stock_final: number;
+  remarque: string;
+  auteur_id: string | null;
+  auteur_nom: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InventaireJournalierHisto {
+  id: string;
+  inventaire_id: string | null;
+  date_inventaire: string;
+  section: 'catalogue' | 'tep';
+  article: string;
+  couleur: string;
+  taille: string;
+  action: 'creation' | 'correction';
+  ancien_stock_initial: number | null;
+  nouveau_stock_initial: number | null;
+  anciennes_entrees: number | null;
+  nouvelles_entrees: number | null;
+  anciennes_sorties: number | null;
+  nouvelles_sorties: number | null;
+  ancien_stock_final: number | null;
+  nouveau_stock_final: number | null;
+  motif: string;
+  auteur_id: string | null;
+  auteur_nom: string;
   created_at: string;
 }
 

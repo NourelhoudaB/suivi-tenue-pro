@@ -5,16 +5,20 @@ export function formatDate(d: string | null | undefined): string {
   if (!d) return '—';
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
   if (m && d.length === 10) return `${m[3]}/${m[2]}/${m[1]}`;
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '—';
   return new Intl.DateTimeFormat('fr-FR', {
     day: '2-digit', month: '2-digit', year: 'numeric', timeZone: TZ,
-  }).format(new Date(d));
+  }).format(dt);
 }
 
 export function formatDateTime(d: string | null | undefined): string {
   if (!d) return '—';
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '—';
   return new Intl.DateTimeFormat('fr-FR', {
     day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: TZ,
-  }).format(new Date(d)).replace(',', '');
+  }).format(dt).replace(',', '');
 }
 
 /** Date du jour en Tunisie au format YYYY-MM-DD */
@@ -72,4 +76,26 @@ export function matchesOrderSearch(query: string, fields: Array<string | null | 
     if (hayCompact.includes(qCompact)) return true;
   }
   return false;
+}
+
+/** Autorise uniquement les URLs http(s) ou chemins relatifs sûrs (bloque javascript:, data:, etc.). */
+export function sanitizeHttpUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Neutralise l'injection de formules Excel (=, +, -, @, tab, CR) et échappe les guillemets CSV. */
+export function escapeCsvCell(v: unknown): string {
+  const s = String(v ?? '');
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${safe.replace(/"/g, '""')}"`;
 }

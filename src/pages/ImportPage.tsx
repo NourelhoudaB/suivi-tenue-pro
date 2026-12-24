@@ -71,7 +71,9 @@ export default function ImportPage() {
       setReport(`✔ ${newRefs.length} commande(s) et ${lignes.length} ligne(s) importées.` +
         (existing.size ? ` ${existing.size} commande(s) déjà existante(s) ignorée(s) : ${[...existing].join(', ')}.` : ''));
       setRows([]);
-      qc.invalidateQueries();
+      qc.invalidateQueries({
+        predicate: (q) => ['commandes', 'a_expedier', 'besoin', 'dashboard', 'clients', 'modeles'].includes(String(q.queryKey[0])),
+      });
     } catch (err) {
       toast((err as Error).message || 'Échec de l\'import', 'err');
     } finally { setBusy(false); }
@@ -90,7 +92,7 @@ export default function ImportPage() {
         <p className="text-sm text-gray-700">Colonnes : <b>Client, Référence commande, Date livraison, Modèle, Taille, Couleur, Quantité</b> (CSV « ; » ou « , », ou Excel).</p>
         <label className="flex min-h-[56px] cursor-pointer items-center justify-center rounded border-2 border-dashed border-brand font-semibold text-brand">
           📄 Choisir un fichier CSV / Excel
-          <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
+          <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="sr-only" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
         </label>
         <Btn variant="ghost" onClick={downloadTemplate}>⬇ Télécharger un modèle CSV</Btn>
         {fileName && <p className="text-sm">Fichier : {fileName}</p>}

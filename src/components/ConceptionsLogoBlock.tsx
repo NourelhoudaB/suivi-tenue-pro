@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { downloadAllLogoFiles, downloadLogoFile, ImageLightbox } from './ImagePicker';
+import { useToast } from './Toast';
 import { formatDateTime } from '../lib/format';
 import type { ConceptionLogo, DestinationLogo } from '../lib/types';
 
@@ -41,6 +42,7 @@ function LogoFileTile({
   logo: ConceptionLogo;
   onZoom: (l: ConceptionLogo) => void;
 }) {
+  const toast = useToast();
   const [downloading, setDownloading] = useState(false);
   const canPreview = isPreviewableImage(logo);
   const extLabel = (logo.file_ext || 'FILE').toUpperCase();
@@ -49,6 +51,8 @@ function LogoFileTile({
     setDownloading(true);
     try {
       await downloadLogoFile(logo.file_url, logo.file_name);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Échec du téléchargement', 'err');
     } finally {
       setDownloading(false);
     }
@@ -115,12 +119,15 @@ export function TaskConceptionsLogo({
     [commandeId, conceptions],
   );
 
+  const toast = useToast();
   if (!list.length) return null;
 
   async function handleDownloadAll() {
     setBulkProgress({ done: 0, total: list.length });
     try {
       await downloadAllLogoFiles(list, (done, total) => setBulkProgress({ done, total }));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Échec du téléchargement groupé', 'err');
     } finally {
       setBulkProgress(null);
     }
@@ -210,12 +217,15 @@ export function StandaloneConceptionsLogoPanel({
 
   const allItems = useMemo(() => grouped.flatMap(([, g]) => g.items), [grouped]);
 
+  const toast = useToast();
   if (!grouped.length) return null;
 
   async function handleBulkDownload(key: string, items: ConceptionLogo[]) {
     setDownloadingKey({ key, done: 0, total: items.length });
     try {
       await downloadAllLogoFiles(items, (done, total) => setDownloadingKey({ key, done, total }));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Échec du téléchargement groupé', 'err');
     } finally {
       setDownloadingKey(null);
     }

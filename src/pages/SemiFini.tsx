@@ -10,6 +10,10 @@ import { formatDate, formatDateTime } from '../lib/format';
 import type { Bundle, SemiFiniMouvement, SemiFiniStock, SortieChaine, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner, StatusBadge } from '../components/ui';
 import { BundlePicker } from '../components/BundlePicker';
+import { QtyStepper } from '../components/QtyStepper';
+import { ArticlePicker } from '../components/ArticlePicker';
+import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
+import { BANDE_FLUO_LIST, COL_LIST, COULEURS_LIST, FERMETURE_LIST, POCHES_LIST, TISSUS_LIST } from '../lib/articleSpecs';
 import { useToast } from '../components/Toast';
 
 const ETATS_SF = ['coupé', 'en cours', 'pret a couture', ''] as const;
@@ -43,10 +47,14 @@ function StockRowCard({
   row,
   open,
   onToggle,
+  onAddMoreSizes,
+  readOnly = false,
 }: {
   row: SemiFiniStock;
   open: boolean;
   onToggle: () => void;
+  onAddMoreSizes?: (row: SemiFiniStock) => void;
+  readOnly?: boolean;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -134,14 +142,36 @@ function StockRowCard({
         className="flex w-full items-start justify-between gap-2 p-3 text-left"
       >
         <div className="min-w-0 flex-1">
-          <div className="font-semibold text-ink">{row.article}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-600">
-            {row.couleur && <span>🎨 {row.couleur}</span>}
-            {row.taille && <span>📏 {row.taille}</span>}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {row.articles_referentiel?.image_url && (
+              <img src={row.articles_referentiel.image_url} alt="" className="h-8 w-8 shrink-0 rounded border object-cover" />
+            )}
+            <span className="font-semibold text-ink">
+              {row.articles_referentiel?.nom_officiel || row.article}
+            </span>
+            {row.type_sf === 'composant' && (
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                Composant
+              </span>
+            )}
+          </div>
+          <ArticleSpecsBadges
+            couleur={row.couleur}
+            taille={row.taille}
+            specs={row.specs}
+            texteOrigine={row.article_texte_origine}
+            nomOfficiel={row.articles_referentiel?.nom_officiel || row.article}
+            compact
+          />
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-500">
             {row.emplacement && <span>📍 {row.emplacement}</span>}
             <span className="text-[11px] text-gray-400">{formatDate(row.date_entree)}</span>
           </div>
-          {row.remarque && <div className="mt-1 text-[11px] italic text-brand">💬 {row.remarque}</div>}
+          {row.remarque && (
+            <div className="mt-1 rounded border border-amber-200 bg-amber-50/70 px-2 py-0.5 text-[11px] text-amber-950">
+              ⚠ Note : {row.remarque}
+            </div>
+          )}
         </div>
 
         <div className="flex shrink-0 flex-col items-end gap-1">
@@ -156,13 +186,15 @@ function StockRowCard({
               (init {row.qte_coupe_initial ?? '—'}{totalSorti > 0 ? ` · sorti ${totalSorti}` : ''})
             </span>
           </div>
-          <span className="text-[11px] font-semibold text-brand">
-            {open ? '▲ Fermer' : '✎ Modifier'}
-          </span>
+          {!readOnly && (
+            <span className="text-[11px] font-semibold text-brand">
+              {open ? '▲ Fermer' : '✎ Modifier'}
+            </span>
+          )}
         </div>
       </button>
 
-      {open && (
+      {open && !readOnly && (
         <div className="flex flex-col gap-3 border-t border-gray-100 bg-surface/60 px-3 py-3 text-xs">
           {/* Modifier Nom / Emplacement / État / Qté initiale / Remarque */}
           <div className="grid gap-2 sm:grid-cols-3">
@@ -197,14 +229,14 @@ function StockRowCard({
               </Select>
             </div>
             <div>
-              <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Qté coupée initiale</label>
-              <Input
-                type="number"
-                min={0}
+              <label className="mb-1 block text-[11px] font-bold text-gray-700">Qté coupée initiale</label>
+              <QtyStepper
                 value={editQte}
-                onChange={(e) => setEditQte(e.target.value)}
-                placeholder="Ex: 20"
-                className="!min-h-[40px] w-full text-xs"
+                onChange={setEditQte}
+                min={0}
+                placeholder="0"
+                ariaLabel="Quantité coupée initiale"
+                className="w-full"
               />
             </div>
             <div>
@@ -218,21 +250,32 @@ function StockRowCard({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => { if (confirm('Supprimer cet article du stock semi-fini ?')) deleteStock.mutate(); }}
-              className="min-h-[36px] rounded border border-red-200 bg-white px-3 font-semibold text-brand"
-            >
-              Supprimer
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => { if (confirm('Supprimer cet article du stock semi-fini ?')) deleteStock.mutate(); }}
+                className="min-h-[36px] rounded border border-red-200 bg-white px-3 font-semibold text-brand"
+              >
+                Supprimer
+              </button>
+              {onAddMoreSizes && (
+                <button
+                  type="button"
+                  onClick={() => onAddMoreSizes(row)}
+                  className="min-h-[36px] rounded border border-gray-300 bg-white px-3 font-semibold text-ink hover:border-brand hover:text-brand"
+                >
+                  + Ajouter tailles
+                </button>
+              )}
+            </div>
             <Btn
               type="button"
               disabled={updateStock.isPending}
               onClick={saveMeta}
-              className="!min-h-[38px] px-4 text-xs"
+              className="!min-h-[48px] w-full px-5 text-sm font-extrabold shadow-sm sm:w-auto"
             >
-              💾 Enregistrer
+              ✔ Enregistrer les modifications
             </Btn>
           </div>
 
@@ -313,7 +356,8 @@ function SemiFiniTaskCard({ task, userId }: { task: TacheJour; userId: string })
 }
 
 export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
-  const { session } = useAuth();
+  const { session, hasAnyRole } = useAuth();
+  const canEditSf = hasAnyRole(['etiquetage', 'responsable', 'ordo', 'responsable_stock', 'semi_fini', 'coupe']);
   const qc = useQueryClient();
   const toast = useToast();
   const [tab, setTab] = useState<'stock' | 'bilan' | 'taches'>('stock');
@@ -323,9 +367,16 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
-  // Formulaire ajout article stock semi-fini (supporte plusieurs tailles + quantités différentes pour le même article)
+  // Formulaire ajout article stock semi-fini (référentiel unique + composants + specs structurées)
   const [dateEntree, setDateEntree] = useState(() => todayDateStr());
+  const [articleId, setArticleId] = useState<string | null>(null);
   const [article, setArticle] = useState('');
+  const [typeSf, setTypeSf] = useState<'article' | 'composant' | 'personnalise'>('article');
+  const [sfTissu, setSfTissu] = useState('');
+  const [sfBandeFluo, setSfBandeFluo] = useState('');
+  const [sfPoches, setSfPoches] = useState('');
+  const [sfCol, setSfCol] = useState('');
+  const [sfFermeture, setSfFermeture] = useState('');
   const [couleur, setCouleur] = useState('');
   const [tailleRows, setTailleRows] = useState<{ taille: string; quantite: string }[]>([{ taille: '', quantite: '' }]);
   const [emplacement, setEmplacement] = useState('');
@@ -337,7 +388,7 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('semi_fini_stock')
-        .select('*')
+        .select('*, articles_referentiel(id, nom_officiel, image_url, categorie)')
         .order('date_entree', { ascending: false })
         .order('created_at', { ascending: true });
       if (error) throw error;
@@ -399,16 +450,29 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
 
   const addArticle = useMutation({
     mutationFn: async () => {
-      if (!article.trim()) throw new Error('Indiquez le nom de l\'article');
+      if (!articleId || !article.trim()) throw new Error('Choisissez un article officiel dans le référentiel');
       const dt = dateEntree || todayDateStr();
       const validRows = tailleRows.filter((r) => r.taille.trim() !== '' || r.quantite.trim() !== '');
       const rowsToInsert = validRows.length > 0 ? validRows : [{ taille: '', quantite: '' }];
+      const specsObj = {
+        ...(sfTissu ? { tissu: sfTissu } : {}),
+        ...(sfBandeFluo ? { bande_fluo: sfBandeFluo } : {}),
+        ...(sfPoches ? { poches: sfPoches } : {}),
+        ...(sfCol ? { col: sfCol } : {}),
+        ...(sfFermeture ? { fermeture: sfFermeture } : {}),
+        ...(remarque.trim() ? { note_exceptionnelle: remarque.trim() } : {}),
+      };
 
+      let totalPcs = 0;
       for (const r of rowsToInsert) {
         const qte = r.quantite.trim() !== '' ? Math.max(0, parseInt(r.quantite, 10) || 0) : null;
+        if (qte && qte > 0) totalPcs += qte;
         const { data: ins, error } = await supabase.from('semi_fini_stock').insert({
           date_entree: dt,
+          article_id: articleId,
           article: article.trim(),
+          type_sf: typeSf,
+          specs: specsObj,
           couleur: couleur.trim(),
           taille: r.taille.trim(),
           emplacement: emplacement.trim(),
@@ -431,18 +495,25 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
           });
         }
       }
-      return rowsToInsert.length;
+      return { count: rowsToInsert.length, totalPcs };
     },
-    onSuccess: (count) => {
+    onSuccess: ({ count, totalPcs }) => {
       qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
       qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
       toast(
         count > 1
-          ? `${count} tailles ajoutées au stock Semi-fini ✔`
-          : 'Article ajouté au stock Semi-fini ✔',
+          ? `${count} lignes ajoutées au stock Semi-fini (${totalPcs} pcs) ✔`
+          : `Article ajouté au stock Semi-fini${totalPcs > 0 ? ` (${totalPcs} pcs)` : ''} ✔`,
         'ok',
       );
+      setArticleId(null);
       setArticle('');
+      setTypeSf('article');
+      setSfTissu('');
+      setSfBandeFluo('');
+      setSfPoches('');
+      setSfCol('');
+      setSfFermeture('');
       setCouleur('');
       setTailleRows([{ taille: '', quantite: '' }]);
       setEmplacement('');
@@ -486,24 +557,30 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
         <PageTitle
           right={
             tab === 'stock' ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Link
-                  to="/sortie-chaine"
-                  className="flex min-h-[42px] items-center rounded bg-green-600 px-3 text-xs font-bold text-white hover:bg-green-700"
-                >
-                  🚚 Sortie vers chaîne
-                </Link>
-                <Btn onClick={() => setShowAdd((v) => !v)} className="!min-h-[42px] text-xs">
-                  {showAdd ? 'Fermer' : '+ Article'}
-                </Btn>
-              </div>
+              canEditSf ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Link
+                    to="/sortie-chaine"
+                    className="flex min-h-[42px] items-center rounded bg-green-600 px-3 text-xs font-bold text-white hover:bg-green-700"
+                  >
+                    🚚 Sortie vers chaîne
+                  </Link>
+                  <Btn onClick={() => setShowAdd((v) => !v)} className="!min-h-[42px] text-xs">
+                    {showAdd ? 'Fermer' : '+ Article'}
+                  </Btn>
+                </div>
+              ) : (
+                <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900">
+                  👁 Consultation seule
+                </span>
+              )
             ) : undefined
           }
         >
           Semi-fini
         </PageTitle>
       ) : (
-        tab === 'stock' && (
+        tab === 'stock' && canEditSf && (
           <div className="flex flex-wrap justify-end gap-1.5">
             <Link
               to="/sortie-chaine"
@@ -548,36 +625,65 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
 
           {/* Formulaire ajout article */}
           {showAdd && (
-            <Card className="border-2 border-brand">
+            <Card id="sf-add-form" className="min-w-0 border-2 border-brand">
               <form
-                className="flex flex-col gap-2.5"
+                className="flex min-w-0 flex-col gap-3"
                 onSubmit={(e) => {
                   e.preventDefault();
                   addArticle.mutate();
                 }}
               >
                 <h2 className="font-serif text-base font-bold text-ink">Ajouter au stock Semi-fini</h2>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <Input
-                    placeholder="Article / Client *"
-                    value={article}
-                    onChange={(e) => setArticle(e.target.value)}
-                    required
-                    className="sm:col-span-2"
-                  />
-                  <Input placeholder="Couleur (ex: ABS Noir)" value={couleur} onChange={(e) => setCouleur(e.target.value)} />
-                  <Input placeholder="Emplacement (ex: Rayon A, Étagère 2)" value={emplacement} onChange={(e) => setEmplacement(e.target.value)} />
-                  <Select value={etat} onChange={(e) => setEtat(e.target.value)}>
+                <ArticlePicker
+                  label="Article ou Composant officiel (Référentiel) *"
+                  selectedId={articleId}
+                  selectedName={article}
+                  categories={['catalogue', 'tep', 'valide', 'composant']}
+                  onSelect={(refArt) => {
+                    setArticleId(refArt.id);
+                    setArticle(refArt.nom_officiel);
+                    setTypeSf(refArt.categorie === 'composant' ? 'composant' : 'article');
+                  }}
+                />
+                <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+                  <Select value={couleur} onChange={(e) => setCouleur(e.target.value)} className="w-full min-w-0">
+                    <option value="">— Couleur —</option>
+                    {COULEURS_LIST.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </Select>
+                  <Input placeholder="Emplacement (ex: Rayon A, Étagère 2)" value={emplacement} onChange={(e) => setEmplacement(e.target.value)} className="w-full min-w-0" />
+                  <Select value={etat} onChange={(e) => setEtat(e.target.value)} className="w-full min-w-0">
                     {ETATS_SF.map((et) => (
                       <option key={et || 'empty'} value={et}>{etatLabel(et)}</option>
                     ))}
                   </Select>
-                  <Input type="date" value={dateEntree} onChange={(e) => setDateEntree(e.target.value)} />
-                  <Input placeholder="Remarque (optionnel)" value={remarque} onChange={(e) => setRemarque(e.target.value)} className="sm:col-span-2" />
+                  <Input type="date" value={dateEntree} onChange={(e) => setDateEntree(e.target.value)} className="w-full min-w-0" />
                 </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  <Select value={sfTissu} onChange={(e) => setSfTissu(e.target.value)} className="!min-h-[38px] text-xs">
+                    <option value="">Tissu (std)</option>
+                    {TISSUS_LIST.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </Select>
+                  <Select value={sfBandeFluo} onChange={(e) => setSfBandeFluo(e.target.value)} className="!min-h-[38px] text-xs">
+                    <option value="">Bande fluo</option>
+                    {BANDE_FLUO_LIST.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </Select>
+                  <Select value={sfPoches} onChange={(e) => setSfPoches(e.target.value)} className="!min-h-[38px] text-xs">
+                    <option value="">Poches</option>
+                    {POCHES_LIST.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </Select>
+                  <Select value={sfCol} onChange={(e) => setSfCol(e.target.value)} className="!min-h-[38px] text-xs">
+                    <option value="">Col</option>
+                    {COL_LIST.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </Select>
+                  <Select value={sfFermeture} onChange={(e) => setSfFermeture(e.target.value)} className="!min-h-[38px] text-xs">
+                    <option value="">Fermeture</option>
+                    {FERMETURE_LIST.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </Select>
+                </div>
+                <Input placeholder="Note exceptionnelle (encadré visible, optionnel)" value={remarque} onChange={(e) => setRemarque(e.target.value)} className="w-full min-w-0" />
 
                 {/* Multi-tailles & quantités pour le même article */}
-                <div className="flex flex-col gap-2 rounded border border-gray-200 bg-surface/60 p-2.5">
+                <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-gray-200 bg-surface/60 p-2.5 sm:p-3">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-xs font-bold text-ink">
                       📏 Tailles &amp; quantités ({tailleRows.length} ligne{tailleRows.length > 1 ? 's' : ''} · {tailleRows.reduce((s, r) => s + (parseInt(r.quantite, 10) || 0), 0)} pcs)
@@ -585,71 +691,121 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
                     <button
                       type="button"
                       onClick={() => setTailleRows((prev) => [...prev, { taille: '', quantite: '' }])}
-                      className="rounded border border-brand bg-white px-2.5 py-1 text-[11px] font-bold text-brand hover:bg-brand hover:text-white"
+                      className="min-h-[34px] rounded border border-brand bg-white px-2.5 py-1 text-xs font-bold text-brand hover:bg-brand hover:text-white"
                     >
-                      + Ajouter une taille
+                      + Ajouter une ligne
                     </button>
                   </div>
-                  <div className="flex flex-wrap gap-1">
-                    {TAILLES_RAPIDES_SF.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() =>
-                          setTailleRows((prev) => {
-                            if (prev.length === 1 && !prev[0].taille && !prev[0].quantite) {
-                              return [{ taille: t, quantite: '' }];
-                            }
-                            if (prev.some((r) => r.taille.toUpperCase() === t)) return prev;
-                            return [...prev, { taille: t, quantite: '' }];
-                          })
-                        }
-                        className="rounded-full border border-gray-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-brand hover:text-brand"
-                      >
-                        + {t}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap gap-1.5">
+                    {TAILLES_RAPIDES_SF.map((t) => {
+                      const alreadyAdded = tailleRows.some((r) => r.taille.trim().toUpperCase() === t);
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() =>
+                            setTailleRows((prev) => {
+                              if (prev.length === 1 && !prev[0].taille.trim() && !prev[0].quantite.trim()) {
+                                return [{ taille: t, quantite: '' }];
+                              }
+                              if (prev.some((r) => r.taille.trim().toUpperCase() === t)) return prev;
+                              return [...prev, { taille: t, quantite: '' }];
+                            })
+                          }
+                          className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                            alreadyAdded
+                              ? 'border-brand bg-brand/10 text-brand'
+                              : 'border-gray-300 bg-white text-ink hover:border-brand hover:text-brand'
+                          }`}
+                        >
+                          {alreadyAdded ? `✓ ${t}` : `+ ${t}`}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <div className="flex flex-col gap-1.5">
+
+                  <div className="flex min-w-0 flex-col gap-2.5">
                     {tailleRows.map((r, idx) => (
-                      <div key={idx} className="flex items-center gap-2">
-                        <Input
-                          placeholder="Taille (ex: M, XL, 2XL)"
-                          value={r.taille}
-                          onChange={(e) =>
-                            setTailleRows((prev) => prev.map((x, i) => (i === idx ? { ...x, taille: e.target.value } : x)))
-                          }
-                          className="!min-h-[38px] flex-1 text-xs"
-                        />
-                        <Input
-                          type="number"
-                          min={0}
-                          placeholder="Quantité"
-                          value={r.quantite}
-                          onChange={(e) =>
-                            setTailleRows((prev) => prev.map((x, i) => (i === idx ? { ...x, quantite: e.target.value } : x)))
-                          }
-                          className="!min-h-[38px] w-28 text-xs font-bold"
-                        />
-                        {tailleRows.length > 1 && (
+                      <div
+                        key={idx}
+                        className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-2.5 sm:grid sm:grid-cols-[minmax(0,1fr)_180px_40px] sm:items-center"
+                      >
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1">
+                            <label className="mb-0.5 block text-[10px] font-bold uppercase text-gray-500 sm:hidden">
+                              Taille
+                            </label>
+                            <Input
+                              placeholder="Ex: M, XL, 2XL"
+                              value={r.taille}
+                              onChange={(e) =>
+                                setTailleRows((prev) => prev.map((x, i) => (i === idx ? { ...x, taille: e.target.value } : x)))
+                              }
+                              aria-label={`Taille ligne ${idx + 1}`}
+                              className="!min-h-[48px] w-full min-w-0 px-3 text-sm font-bold"
+                            />
+                          </div>
+                          {tailleRows.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setTailleRows((prev) => prev.filter((_, i) => i !== idx))}
+                              className="mt-4 flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-sm font-bold text-brand hover:bg-red-100 sm:hidden"
+                              aria-label="Supprimer cette ligne"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                        <div>
+                          <label className="mb-0.5 block text-[10px] font-bold uppercase text-gray-500 sm:hidden">
+                            Quantité (pièces)
+                          </label>
+                          <QtyStepper
+                            value={r.quantite}
+                            onChange={(next) =>
+                              setTailleRows((prev) => prev.map((x, i) => (i === idx ? { ...x, quantite: next } : x)))
+                            }
+                            min={0}
+                            placeholder="0"
+                            ariaLabel={`Quantité ligne ${idx + 1}`}
+                            className="w-full"
+                          />
+                        </div>
+                        {tailleRows.length > 1 ? (
                           <button
                             type="button"
                             onClick={() => setTailleRows((prev) => prev.filter((_, i) => i !== idx))}
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-red-200 bg-white text-xs font-bold text-brand hover:bg-red-50"
-                            aria-label="Supprimer cette taille"
+                            className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-white text-xs font-bold text-brand hover:bg-red-50 sm:flex"
+                            aria-label="Supprimer cette ligne"
                           >
                             ✕
                           </button>
+                        ) : (
+                          <span className="hidden h-10 w-10 sm:block" aria-hidden />
                         )}
                       </div>
                     ))}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setTailleRows((prev) => [...prev, { taille: '', quantite: '' }])}
+                    className="min-h-[44px] w-full rounded-xl border border-dashed border-brand/60 bg-white px-3 py-2 text-xs font-bold text-brand hover:bg-red-50"
+                  >
+                    + Ajouter une autre ligne (taille + quantité)
+                  </button>
                 </div>
 
-                <Btn type="submit" disabled={addArticle.isPending} block>
+                <Btn
+                  type="submit"
+                  variant="green"
+                  disabled={addArticle.isPending}
+                  block
+                  className="!min-h-[54px] rounded-xl text-base font-extrabold shadow-md"
+                >
                   {addArticle.isPending
-                    ? 'Ajout…'
-                    : `✔ Ajouter au stock (${tailleRows.reduce((s, r) => s + (parseInt(r.quantite, 10) || 0), 0)} pcs)`}
+                    ? 'Enregistrement…'
+                    : `✔ Valider et ajouter au stock (${tailleRows.reduce((s, r) => s + (parseInt(r.quantite, 10) || 0), 0)} pcs)`}
                 </Btn>
               </form>
             </Card>
@@ -693,8 +849,22 @@ export function SemiFiniPanel({ embedded = false }: { embedded?: boolean }) {
                 <StockRowCard
                   key={row.id}
                   row={row}
+                  readOnly={!canEditSf}
                   open={expandedId === row.id}
-                  onToggle={() => setExpandedId(expandedId === row.id ? null : row.id)}
+                  onToggle={() => canEditSf && setExpandedId(expandedId === row.id ? null : row.id)}
+                  onAddMoreSizes={canEditSf ? (r) => {
+                    setArticle(r.article);
+                    setCouleur(r.couleur);
+                    setEmplacement(r.emplacement ?? '');
+                    setEtat(r.etat || 'coupé');
+                    setRemarque(r.remarque ?? '');
+                    setTailleRows([{ taille: '', quantite: '' }]);
+                    setShowAdd(true);
+                    setExpandedId(null);
+                    setTimeout(() => {
+                      document.getElementById('sf-add-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 50);
+                  } : undefined}
                 />
               ))}
             </div>

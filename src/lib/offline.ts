@@ -28,6 +28,11 @@ function subscribe(l: () => void) { listeners.add(l); return () => { listeners.d
 
 export function usePendingOps(): Op[] { return useSyncExternalStore(subscribe, () => snapshot); }
 
+/** Vide la file d'attente hors-ligne (ex. à la déconnexion sur un poste partagé). */
+export function clearOfflineQueue() {
+  commit([]);
+}
+
 /** Applique les modifications en attente par-dessus une ligne (affichage optimiste). */
 export function usePatched<T extends { id: string }>(table: string, row: T): T {
   const all = usePendingOps();
@@ -37,6 +42,7 @@ export function usePatched<T extends { id: string }>(table: string, row: T): T {
 }
 
 const isNetworkError = (msg: string) => /failed to fetch|network|load failed|timeout/i.test(msg);
+const isTransientAuthError = (msg: string) => /jwt|token|expired|unauthorized|session/i.test(msg);
 
 function enqueue(action: 'update' | 'insert', table: string, rowId: string, patch: Record<string, unknown>) {
   commit([...ops, { id: crypto.randomUUID(), action, table, rowId, patch, ts: Date.now() }]);
@@ -63,20 +69,22 @@ export async function insertRow(table: string, payload: Record<string, unknown>)
 }
 
 let flushing = false;
-/** Rejoue la file dans l'ordre. Renvoie la liste des erreurs serveur (opérations abandonnées). */
-export async function flushQueue(): Promise<string[]> {
-  if (flushing || !ops.length || !navigator.onLine) return [];
+/** Rejoue la file dans l'ordre. Renvoie la liste des erreurs serveur (opérations abandonnées) et si des opérations ont été traitées. */
+export async function flushQueue(): Promise<{ errors: string[]; processed: number }> {
+  if (flushing || !ops.length || !navigator.onLine) return { errors: [], processed: 0 };
   flushing = true;
   const errors: string[] = [];
+  let processed = 0;
   try {
     for (const op of [...ops]) {
       const res = (op.action ?? 'update') === 'insert'
         ? await supabase.from(op.table).insert(op.patch)
         : await supabase.from(op.table).update(op.patch).eq('id', op.rowId);
-      if (res.error && isNetworkError(res.error.message)) break;
+      if (res.error && (isNetworkError(res.error.message) || isTransientAuthError(res.error.message))) break;
       if (res.error) errors.push(res.error.message);
+      processed += 1;
       commit(ops.filter((o) => o.id !== op.id));
     }
   } finally { flushing = false; }
-  return errors;
+  return { errors, processed };
 }

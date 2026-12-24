@@ -34,14 +34,16 @@ window.addEventListener('vite:preloadError', () => {
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
-  { hasError: boolean; message: string }
+  { hasError: boolean; isChunkError: boolean; message: string }
 > {
   constructor(props: { children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false, message: '' };
+    this.state = { hasError: false, isChunkError: false, message: '' };
   }
   static getDerivedStateFromError(error: Error) {
-    return { hasError: true, message: error?.message || 'Erreur inattendue' };
+    const msg = String(error?.message || 'Erreur inattendue');
+    const isChunkError = /dynamically imported module|Loading chunk|MIME type/i.test(msg);
+    return { hasError: true, isChunkError, message: msg };
   }
   componentDidCatch(error: Error) {
     const msg = String(error?.message || '');
@@ -58,7 +60,9 @@ class AppErrorBoundary extends React.Component<
       return (
         <div className="flex min-h-screen flex-col items-center justify-center bg-surface p-6 text-center">
           <div className="max-w-sm rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-            <h1 className="font-serif text-lg font-bold text-ink">Mise à jour disponible</h1>
+            <h1 className="font-serif text-lg font-bold text-ink">
+              {this.state.isChunkError ? 'Mise à jour disponible' : 'Une erreur est survenue'}
+            </h1>
             <p className="mt-2 text-xs text-gray-600">{this.state.message}</p>
             <button
               type="button"

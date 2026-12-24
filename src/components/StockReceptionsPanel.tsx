@@ -13,6 +13,8 @@ interface LigneRef {
   taille: string;
   couleur: string;
   quantite: number;
+  quantite_a_produire?: number | null;
+  surplus_destination?: 'semi_fini' | 'stock_fini' | null;
   type_ligne?: string;
   statut_ligne?: string;
   qte_reservee?: number;
@@ -59,6 +61,8 @@ export function StockReceptionsPanel({
 
   const { data: receptions = [] } = useQuery({
     queryKey: ['stock_receptions', commandeId],
+    enabled: !!commandeId,
+    staleTime: 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('stock_receptions')
@@ -72,7 +76,8 @@ export function StockReceptionsPanel({
 
   const { data: historique = [] } = useQuery({
     queryKey: ['stock_receptions_historique', commandeId],
-    enabled: showHisto,
+    enabled: !!commandeId && showHisto,
+    staleTime: 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('stock_receptions_historique')
@@ -87,6 +92,8 @@ export function StockReceptionsPanel({
 
   const { data: prodMouvements = [] } = useQuery({
     queryKey: ['semi_fini_mouvements', 'prod_cmd', commandeId],
+    enabled: !!commandeId,
+    staleTime: 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('semi_fini_mouvements')
@@ -100,6 +107,8 @@ export function StockReceptionsPanel({
 
   const { data: chaineFins = [] } = useQuery({
     queryKey: ['chaine_fins_taches', 'cmd', commandeId],
+    enabled: !!commandeId,
+    staleTime: 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('chaine_fins_taches')
@@ -115,12 +124,13 @@ export function StockReceptionsPanel({
     mutationFn: async ({ ln, alreadyRecue }: { ln: LigneRef; alreadyRecue: number }) => {
       const q = parseInt(addQte, 10);
       if (!Number.isFinite(q) || q <= 0) throw new Error('Indiquez une quantité reçue > 0');
-      const willExceed = alreadyRecue + q > ln.quantite;
+      const qtePrevue = Math.max(ln.quantite, ln.quantite_a_produire ?? ln.quantite);
+      const willExceed = alreadyRecue + q > qtePrevue;
       if (willExceed && !confirmSurplus) {
-        throw new Error('Veuillez confirmer le dépassement de la quantité prévue');
+        throw new Error('Veuillez confirmer le dépassement de la quantité à produire');
       }
       if (willExceed && !addMotifSurplus.trim()) {
-        throw new Error('Un motif est obligatoire lorsque la quantité reçue dépasse la quantité prévue');
+        throw new Error('Un motif est obligatoire lorsque la quantité reçue dépasse la quantité à produire');
       }
       const finMatch = chaineFins.find((f) => f.commande_ligne_id === ln.id);
       const reqId = clientReqId || `rec-${commandeId}-${ln.id}-${Date.now()}`;
@@ -131,7 +141,7 @@ export function StockReceptionsPanel({
         p_couleur: ln.couleur ?? '',
         p_taille: ln.taille ?? '',
         p_quantite: q,
-        p_qte_prevue: ln.quantite,
+        p_qte_prevue: qtePrevue,
         p_note: addNote.trim(),
         p_motif_ecart: willExceed ? addMotifSurplus.trim() : '',
         p_chaine_fin_id: finMatch?.id ?? null,
@@ -143,6 +153,8 @@ export function StockReceptionsPanel({
       qc.invalidateQueries({ queryKey: ['stock_receptions', commandeId] });
       qc.invalidateQueries({ queryKey: ['stock_receptions_historique', commandeId] });
       qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
       qc.invalidateQueries({ queryKey: ['mouvements_stock'] });
       qc.invalidateQueries({ queryKey: ['commandes'] });
       setOpenAddLineId(null);
@@ -151,7 +163,7 @@ export function StockReceptionsPanel({
       setAddMotifSurplus('');
       setConfirmSurplus(false);
       setClientReqId('');
-      toast('Réception enregistrée et ajoutée au stock fini ✔', 'ok');
+      toast('Réception enregistrée ✔ (commande servie en priorité, surplus routé selon destination)', 'ok');
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -169,6 +181,8 @@ export function StockReceptionsPanel({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['stock_receptions', commandeId] });
       qc.invalidateQueries({ queryKey: ['stock_receptions_historique', commandeId] });
+      qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
+      qc.invalidateQueries({ queryKey: ['mouvements_stock'] });
       qc.invalidateQueries({ queryKey: ['commandes'] });
       setEditingRecId(null);
       toast('Réception corrigée (historique conservé) ✔', 'ok');
@@ -286,8 +300,6 @@ export function StockReceptionsPanel({
   }, [lignes, receptions, prodMouvements]);
 
   const anyMismatch = rows.some((r) => r.hasMismatch);
-  const totalCmd = rows.reduce((s, r) => s + r.ln.quantite, 0);
-  const totalAccorde = rows.reduce((s, r) => s + Number(r.ln.qte_reservee ?? 0), 0);
   const totalProd = rows.reduce((s, r) => s + r.qteProd, 0);
   const totalRecu = rows.reduce((s, r) => s + r.qteRecue, 0);
   const totalDiff = totalRecu - totalProd;
@@ -295,7 +307,9 @@ export function StockReceptionsPanel({
   const groupedByArticle = useMemo(() => {
     const map = new Map<string, typeof rows>();
     for (const r of rows) {
-      map.set(r.art, [...(map.get(r.art) ?? []), r]);
+      const list = map.get(r.art);
+      if (list) list.push(r);
+      else map.set(r.art, [r]);
     }
     return [...map.entries()];
   }, [rows]);
@@ -498,15 +512,31 @@ export function StockReceptionsPanel({
                             )}
                             {canEdit && openAddLineId === ln.id && (() => {
                               const entered = parseInt(addQte, 10) || 0;
+                              const qtePrevue = Math.max(ln.quantite, ln.quantite_a_produire ?? ln.quantite);
+                              const plannedSurplus = Math.max(0, (ln.quantite_a_produire ?? ln.quantite) - ln.quantite);
                               const totalAfter = qteRecue + entered;
-                              const exceedsPlanned = entered > 0 && totalAfter > ln.quantite;
-                              const surplus = totalAfter - ln.quantite;
+                              const exceedsPlanned = entered > 0 && totalAfter > qtePrevue;
+                              const surplusOver = totalAfter - qtePrevue;
+                              const partCmdNow = Math.max(0, Math.min(entered, ln.quantite - qteRecue));
+                              const partSurplusNow = Math.max(0, entered - partCmdNow);
+                              const destLabel = ln.surplus_destination === 'semi_fini' ? 'Stock semi-fini' : 'Stock fini';
                               return (
                                 <div className="mt-1.5 flex flex-col gap-2 rounded border border-brand/30 bg-surface p-2">
                                   <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-gray-600">
-                                    <span>Prévue : <strong>{ln.quantite}</strong> · Déjà reçue : <strong>{qteRecue}</strong></span>
-                                    <span>Reste : <strong>{Math.max(0, ln.quantite - qteRecue)}</strong> (réception partielle possible)</span>
+                                    <span>
+                                      Cmd : <strong>{ln.quantite}</strong>
+                                      {plannedSurplus > 0 && (
+                                        <> · À prod. : <strong>{ln.quantite_a_produire}</strong> (surplus +{plannedSurplus} → {destLabel})</>
+                                      )}
+                                      {' · '}Déjà reçue : <strong>{qteRecue}</strong>
+                                    </span>
+                                    <span>Reste : <strong>{Math.max(0, qtePrevue - qteRecue)}</strong> (réception partielle possible)</span>
                                   </div>
+                                  {entered > 0 && partSurplusNow > 0 && (
+                                    <div className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] text-blue-900">
+                                      Répartition réelle : <strong>{partCmdNow} pcs</strong> commande (Stock fini) + <strong>{partSurplusNow} pcs</strong> surplus → <strong>{destLabel}</strong>
+                                    </div>
+                                  )}
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <Input
                                       type="number"
@@ -530,7 +560,7 @@ export function StockReceptionsPanel({
                                   {exceedsPlanned && (
                                     <div className="flex flex-col gap-1.5 rounded border border-amber-400 bg-amber-50 p-2 text-[11px] text-amber-950">
                                       <div className="font-bold">
-                                        ⚠ Attention : la quantité totale reçue ({totalAfter} pcs) dépasse la quantité prévue ({ln.quantite} pcs) de +{surplus} pcs.
+                                        ⚠ Attention : la quantité totale reçue ({totalAfter} pcs) dépasse la quantité à produire ({qtePrevue} pcs) de +{surplusOver} pcs.
                                       </div>
                                       <Input
                                         value={addMotifSurplus}
@@ -545,7 +575,7 @@ export function StockReceptionsPanel({
                                           onChange={(e) => setConfirmSurplus(e.target.checked)}
                                           className="h-4 w-4 accent-brand"
                                         />
-                                        Je confirme vouloir ajouter ce surplus au stock fini
+                                        Je confirme vouloir ajouter ce dépassement au stock
                                       </label>
                                     </div>
                                   )}
@@ -568,7 +598,7 @@ export function StockReceptionsPanel({
                                       onClick={() => addReception.mutate({ ln, alreadyRecue: qteRecue })}
                                       className="min-h-[34px] rounded bg-green-600 px-3 text-[11px] font-bold text-white hover:bg-green-700 disabled:opacity-40"
                                     >
-                                      {addReception.isPending ? 'Enregistrement…' : '✔ Valider → Stock fini'}
+                                      {addReception.isPending ? 'Enregistrement…' : '✔ Valider réception'}
                                     </button>
                                   </div>
                                 </div>
@@ -637,7 +667,7 @@ export function StockReceptionsPanel({
                                     setAllocLineId(null);
                                     const opening = openAddLineId !== ln.id;
                                     setOpenAddLineId(opening ? ln.id : null);
-                                    const restant = Math.max(1, ln.quantite - qteRecue);
+                                    const restant = Math.max(1, Math.max(ln.quantite, ln.quantite_a_produire ?? ln.quantite) - qteRecue);
                                     setAddQte(opening ? String(restant) : '');
                                     setAddNote('');
                                     setAddMotifSurplus('');

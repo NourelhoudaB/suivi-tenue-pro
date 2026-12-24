@@ -89,6 +89,7 @@ export default function Layout() {
                 </span>
               )}
               <button
+                type="button"
                 onClick={signOut}
                 className="flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 text-xs font-medium text-gray-600 transition-colors hover:border-brand hover:text-brand sm:min-h-[38px] sm:px-2.5"
                 aria-label={T.signOut}

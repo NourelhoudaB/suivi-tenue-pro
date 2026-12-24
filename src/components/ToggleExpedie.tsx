@@ -52,9 +52,13 @@ export function ToggleExpedie<T extends ToggleExpedieLigne>({
   }, [derivedEtat, row.qte_livree]);
 
   async function persist(nextEtat: EtatExpedition, qteLivree: number) {
+    const prevEtat = derivedEtat;
+    const prevQty = row.qte_livree && row.qte_livree > 0 ? String(row.qte_livree) : '';
     setSaving(true);
     try {
-      const isFullyDelivered = nextEtat === 'livree_tout' || (totalQte > 0 && qteLivree >= totalQte);
+      const isFullyDelivered =
+        nextEtat === 'livree_tout' ||
+        (nextEtat === 'livree_partiel' && totalQte > 0 && qteLivree >= totalQte);
       const finalEtat: EtatExpedition = isFullyDelivered ? 'livree_tout' : nextEtat;
       const finalQte = isFullyDelivered ? (totalQte || qteLivree) : Math.max(0, qteLivree);
       const r = await updateRow('commande_lignes', ligne.id, {
@@ -66,6 +70,8 @@ export function ToggleExpedie<T extends ToggleExpedieLigne>({
       else toast('État de livraison mis à jour ✔', 'ok');
       qc.invalidateQueries({ predicate: (q) => ['commandes', 'a_expedier'].includes(String(q.queryKey[0])) });
     } catch (e) {
+      setEtat(prevEtat);
+      setQtyDraft(prevQty);
       toast((e as Error).message, 'err');
     } finally {
       setSaving(false);
@@ -78,7 +84,10 @@ export function ToggleExpedie<T extends ToggleExpedieLigne>({
       setQtyDraft('');
       void persist('non_pret', 0);
     } else if (next === 'pret') {
-      void persist('pret', row.qte_livree ?? 0);
+      const preservedQte =
+        row.qte_livree != null && totalQte > 0 && row.qte_livree >= totalQte ? 0 : (row.qte_livree ?? 0);
+      if (preservedQte === 0) setQtyDraft('');
+      void persist('pret', preservedQte);
     } else if (next === 'livree_tout') {
       if (totalQte > 0) setQtyDraft(String(totalQte));
       void persist('livree_tout', totalQte);

@@ -44,6 +44,7 @@ const Graphiste = lazy(() => import('./pages/Graphiste'));
 const SortieChaine = lazy(() => import('./pages/SortieChaine'));
 const RdCollections = lazy(() => import('./pages/RdCollections'));
 const EchangesCommandes = lazy(() => import('./pages/EchangesCommandes'));
+const InventaireJournalier = lazy(() => import('./pages/InventaireJournalier'));
 
 function ForcePasswordChange({ onDone, onSignOut }: { onDone: () => void; onSignOut: () => void }) {
   const [pwd, setPwd] = useState('');
@@ -162,7 +163,7 @@ export default function App() {
           <Route path="etape/matelassage" element={<Guard roles={['matelassage', 'responsable', 'ordo']}><Matelassage /></Guard>} />
           <Route path="etape/coupe" element={<Guard roles={['coupe', 'responsable', 'ordo']}><Coupe /></Guard>} />
           <Route path="etape/etiquetage" element={<Guard roles={['etiquetage', 'responsable', 'ordo']}><Etiquetage /></Guard>} />
-          <Route path="etape/semi_fini" element={<Guard roles={['etiquetage', 'responsable', 'ordo', 'responsable_stock']}><SemiFini /></Guard>} />
+          <Route path="etape/semi_fini" element={<Guard roles={['etiquetage', 'responsable', 'ordo', 'responsable_stock', 'commercial', 'admin']}><SemiFini /></Guard>} />
           <Route path="sortie-chaine" element={<Guard roles={R.sortieChaine}><SortieChaine /></Guard>} />
           <Route path="etape/impression" element={<Guard roles={R.impression}><Impression /></Guard>} />
           <Route path="etape/picage" element={<Guard roles={R.picage}><Picage /></Guard>} />
@@ -174,6 +175,7 @@ export default function App() {
           <Route path="suivi-commandes" element={<Guard roles={R.suiviCommandes}><SuiviCommandes /></Guard>} />
           <Route path="echanges-commandes" element={<Guard roles={R.echangesCommandes}><EchangesCommandes /></Guard>} />
           <Route path="reservations" element={<Guard roles={R.reservations}><ReservationsStock /></Guard>} />
+          <Route path="inventaire-journalier" element={<Guard roles={R.inventaireJournalier}><InventaireJournalier /></Guard>} />
           <Route path="ticket/:ordreId" element={<Ticket />} />
           <Route path="taches" element={<Guard roles={R.taches}><Taches /></Guard>} />
           <Route path="ordres" element={<Guard roles={R.ordres}><Ordres /></Guard>} />

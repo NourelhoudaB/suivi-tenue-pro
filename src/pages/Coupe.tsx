@@ -648,10 +648,10 @@ function Item({ r, manager, canMove, onMove }: { r: Row; manager: boolean; canMo
 }
 
 export default function Coupe() {
-  const { session, profile } = useAuth();
+  const { session, hasAnyRole } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
-  const manager = !!profile && ['admin', 'responsable'].includes(profile.role);
+  const manager = hasAnyRole(['admin', 'responsable', 'ordo']);
   const [tab, setTab] = useState<'fiches' | 'file'>('fiches');
   const [search, setSearch] = useState('');
   const [showOverdue, setShowOverdue] = useState(false);

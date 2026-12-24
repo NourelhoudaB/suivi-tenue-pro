@@ -35,23 +35,48 @@ const MAP: Record<string, string[]> = {
   commande_echanges: ['commande_echanges'],
   missions_jour: ['missions_jour'],
   demandes_manque_ordo: ['demandes_manque_ordo'],
+  commande_notes: ['commande_notes', 'commandes', 'taches_jour'],
+  stock_receptions: ['stock_receptions', 'stock_receptions_historique', 'commandes'],
+  stock_receptions_historique: ['stock_receptions_historique'],
+  sorties_tissu: ['sorties_tissu'],
+  demandes_tissu: ['demandes_tissu'],
+  chaine_fins_taches: ['chaine_fins_taches', 'commandes'],
+  chaine_receptions: ['chaine_receptions'],
+  profiles: ['profiles'],
 };
 
-/** Realtime : toute modification invalide les requêtes concernées (listes et tableau de bord vivants). */
+/** Realtime : toute modification invalide les requêtes concernées (regroupées sur 250ms pour éviter les rafales). */
 export function useRealtimeSync() {
   const qc = useQueryClient();
   const { session } = useAuth();
   const uid = session?.user.id ?? null;
   useEffect(() => {
     if (!uid) return;
+    const pendingKeys = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleInvalidate = (keys: string[]) => {
+      keys.forEach((k) => pendingKeys.add(k));
+      if (timer) return;
+      timer = setTimeout(() => {
+        const batch = Array.from(pendingKeys);
+        pendingKeys.clear();
+        timer = null;
+        if (batch.length) {
+          qc.invalidateQueries({ predicate: (q) => batch.includes(String(q.queryKey[0])) });
+        }
+      }, 250);
+    };
     let ch = supabase.channel('rt-suivi');
     for (const [table, keys] of Object.entries(MAP)) {
       ch = ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
-        qc.invalidateQueries({ predicate: (q) => keys.includes(String(q.queryKey[0])) });
+        scheduleInvalidate(keys);
       });
     }
     ch.subscribe();
-    return () => { supabase.removeChannel(ch); };
+    return () => {
+      if (timer) clearTimeout(timer);
+      supabase.removeChannel(ch);
+    };
   }, [qc, uid]);
 }
 
@@ -61,12 +86,12 @@ export function useOfflineSync() {
   const toast = useToast();
   useEffect(() => {
     const run = async () => {
-      const errors = await flushQueue();
+      const { errors, processed } = await flushQueue();
       errors.forEach((e) => toast(`Synchronisation refusée : ${e}`, 'err'));
-      qc.invalidateQueries();
+      if (processed > 0) qc.invalidateQueries();
     };
     window.addEventListener('online', run);
-    run();
+    void run();
     return () => window.removeEventListener('online', run);
   }, [qc, toast]);
 }
@@ -88,18 +113,35 @@ export function useNotifications() {
 /** Génère (une fois par session) les alertes d'expédition en retard et du Plan du jour. */
 export function useLateAlerts() {
   const qc = useQueryClient();
-  const { profile } = useAuth();
+  const { profile, hasAnyRole } = useAuth();
   useEffect(() => {
     if (!profile || !navigator.onLine) return;
-    if (!['admin', 'responsable', 'commercial', 'responsable_stock'].includes(profile.role)) return;
-    if (sessionStorage.getItem('stp_late_alerts')) return;
-    sessionStorage.setItem('stp_late_alerts', '1');
-    supabase.rpc('generer_alertes_retard').then(() => qc.invalidateQueries({ queryKey: ['notifications'] }));
-    if (profile.role === 'admin' || profile.role === 'responsable') {
-      supabase.rpc('generer_alertes_plan_jour').then(() => qc.invalidateQueries({ queryKey: ['notifications'] }));
-      supabase.rpc('generer_alertes_reclamations').then(() => qc.invalidateQueries({ queryKey: ['notifications'] }));
+    if (!hasAnyRole(['admin', 'responsable', 'ordo', 'commercial', 'responsable_stock'])) return;
+    try {
+      if (sessionStorage.getItem('stp_late_alerts')) return;
+    } catch {
+      return;
     }
-  }, [profile, qc]);
+    let cancelled = false;
+    const calls: PromiseLike<{ error: unknown }>[] = [
+      supabase.rpc('generer_alertes_retard'),
+    ];
+    if (hasAnyRole(['admin', 'responsable', 'ordo'])) {
+      calls.push(
+        supabase.rpc('generer_alertes_plan_jour'),
+        supabase.rpc('generer_alertes_reclamations'),
+      );
+    }
+    void Promise.allSettled(calls).then((results) => {
+      if (cancelled) return;
+      const anySuccess = results.some((r) => r.status === 'fulfilled' && !r.value.error);
+      if (anySuccess) {
+        try { sessionStorage.setItem('stp_late_alerts', '1'); } catch { /* ignore */ }
+        qc.invalidateQueries({ queryKey: ['notifications'] });
+      }
+    });
+    return () => { cancelled = true; };
+  }, [profile, hasAnyRole, qc]);
 }
 
 export function useOnline() {

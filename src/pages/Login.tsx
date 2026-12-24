@@ -25,8 +25,13 @@ export default function Login() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setErr(await signIn(email.trim(), pwd));
-    setBusy(false);
+    try {
+      setErr(await signIn(email.trim(), pwd));
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : 'Erreur de connexion');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (

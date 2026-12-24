@@ -300,7 +300,7 @@ export default function PlanDuJour() {
     queryFn: async () => {
       const { data } = await supabase
         .from('commandes')
-        .select('id, reference, date_livraison, notes, commercial_nom, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, modeles(nom))')
+        .select('id, reference, date_livraison, notes, commercial_nom, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, quantite_a_produire, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(100);
       return (data ?? []) as unknown as {
@@ -310,7 +310,7 @@ export default function PlanDuJour() {
         notes: string | null;
         commercial_nom: string | null;
         clients?: { nom: string; telephone?: string | null } | null;
-        commande_lignes?: { id: string; taille: string; couleur: string; quantite: number; modeles?: { nom: string } | null }[];
+        commande_lignes?: { id: string; taille: string; couleur: string; quantite: number; quantite_a_produire?: number | null; modeles?: { nom: string } | null }[];
       }[];
     },
   });
@@ -322,9 +322,9 @@ export default function PlanDuJour() {
     const lines = specificArticle
       ? allLines.filter((l) => (l.modeles?.nom ?? 'Article') === specificArticle)
       : allLines;
-    const totalQte = lines.reduce((s, l) => s + l.quantite, 0);
+    const totalQte = lines.reduce((s, l) => s + (l.quantite_a_produire ?? l.quantite), 0);
     const couleurs = [...new Set(lines.map((l) => l.couleur).filter(Boolean))].join(', ');
-    const taillesStr = lines.map((l) => `${l.taille}:${l.quantite}`).join(', ');
+    const taillesStr = lines.map((l) => `${l.taille}:${l.quantite_a_produire ?? l.quantite}`).join(', ');
     const artNames = [...new Set(lines.map((l) => l.modeles?.nom).filter(Boolean) as string[])];
     const modeleNom = specificArticle || artNames.join(' + ') || '';
     const clientNom = c.clients?.nom ?? '';

@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { useCatalogueProduits } from '../lib/planJour';
+import { sanitizeHttpUrl } from '../lib/format';
 import { useToast } from './Toast';
 import { Btn, Input } from './ui';
 import type { CatalogueProduit, SourceImage } from '../lib/types';
+
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const BLOCKED_UPLOAD_EXTS = new Set(['html', 'htm', 'js', 'mjs', 'cjs', 'exe', 'bat', 'cmd', 'sh', 'php', 'jsp']);
 
 export interface PickedImage {
   source: SourceImage;
@@ -16,32 +20,46 @@ export interface PickedImage {
 
 /** Compresse une image côté client en haute netteté (2000px max, JPEG 0.92) pour impression atelier claire. */
 export async function compressImage(file: File, maxDim = 2000): Promise<Blob> {
-  if (!file.type.startsWith('image/')) return file;
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-  const w = Math.max(1, Math.round(bitmap.width * scale));
-  const h = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return file;
-  ctx.drawImage(bitmap, 0, 0, w, h);
-  bitmap.close();
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob ?? file), 'image/jpeg', 0.92);
-  });
+  if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') return file;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return file;
+  }
+  try {
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    return await new Promise<Blob>((resolve) => {
+      canvas.toBlob((blob) => resolve(blob ?? file), 'image/jpeg', 0.92);
+    });
+  } finally {
+    bitmap.close();
+  }
 }
 
 /** Upload un fichier (image compressée, PDF ou fichier .plt / .hpgl) dans le bucket task-images. */
 export async function uploadToTaskImages(file: File, folder = 'tasks'): Promise<string> {
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new Error('Fichier trop volumineux (maximum 50 Mo).');
+  }
   const lowerName = file.name.toLowerCase();
-  const isImage = file.type.startsWith('image/');
+  const rawExt = lowerName.includes('.') ? (lowerName.split('.').pop()?.replace(/[^a-z0-9]/g, '') ?? '') : '';
+  if (rawExt && BLOCKED_UPLOAD_EXTS.has(rawExt)) {
+    throw new Error(`Type de fichier non autorisé (.${rawExt}).`);
+  }
+  const isImage = file.type.startsWith('image/') && file.type !== 'image/svg+xml';
   const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
   const isPlt = lowerName.endsWith('.plt');
   const isHpgl = lowerName.endsWith('.hpgl');
   const payload = isImage ? await compressImage(file, 2000) : file;
-  const rawExt = lowerName.includes('.') ? lowerName.split('.').pop()?.replace(/[^a-z0-9]/g, '') : '';
   const ext = isImage ? 'jpg' : isPdf ? 'pdf' : isPlt ? 'plt' : isHpgl ? 'hpgl' : (rawExt || 'bin');
   const contentType = isImage
     ? 'image/jpeg'
@@ -68,8 +86,14 @@ export async function uploadLogoFile(
   file: File,
   folder = 'logos',
 ): Promise<{ url: string; fileName: string; fileExt: string; mimeType: string }> {
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new Error('Fichier trop volumineux (maximum 50 Mo).');
+  }
   const lowerName = file.name.toLowerCase();
   const rawExt = lowerName.includes('.') ? (lowerName.split('.').pop()?.replace(/[^a-z0-9]/g, '') ?? '') : '';
+  if (rawExt && BLOCKED_UPLOAD_EXTS.has(rawExt)) {
+    throw new Error(`Type de fichier non autorisé (.${rawExt}).`);
+  }
   const ext = rawExt || 'bin';
   const mimeByExt: Record<string, string> = {
     ai: 'application/postscript',
@@ -148,6 +172,17 @@ export async function downloadAllLogoFiles(
 export function ImageLightbox({ url, titre, produitUrl, onClose }: {
   url: string; titre?: string; produitUrl?: string | null; onClose: () => void;
 }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const safeProduitUrl = sanitizeHttpUrl(produitUrl);
+  const safeImgUrl = sanitizeHttpUrl(url) ?? '';
+
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-4"
@@ -158,9 +193,9 @@ export function ImageLightbox({ url, titre, produitUrl, onClose }: {
       <div className="mb-3 flex w-full max-w-2xl items-center justify-between text-white" onClick={(e) => e.stopPropagation()}>
         <span className="truncate text-sm font-semibold">{titre || 'Aperçu image'}</span>
         <div className="flex items-center gap-2">
-          {produitUrl && (
+          {safeProduitUrl && (
             <a
-              href={produitUrl} target="_blank" rel="noreferrer"
+              href={safeProduitUrl} target="_blank" rel="noreferrer"
               className="rounded border border-white/40 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
             >
               Voir sur tenuepro.tn
@@ -174,7 +209,7 @@ export function ImageLightbox({ url, titre, produitUrl, onClose }: {
         </div>
       </div>
       <img
-        src={url} alt={titre || ''}
+        src={safeImgUrl} alt={titre || ''}
         referrerPolicy="no-referrer"
         className="max-h-[82vh] max-w-full rounded object-contain"
         onClick={(e) => e.stopPropagation()}
@@ -205,6 +240,8 @@ export function printClearImages(images: PickedImage[], title = 'Photos article'
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const pages = images
     .map((im, idx) => {
+      const safeUrl = sanitizeHttpUrl(im.url);
+      if (!safeUrl) return '';
       const cap = !isGenericFileCaption(im.titre) ? im.titre : '';
       const counter = images.length > 1 ? ` (${idx + 1}/${images.length})` : '';
       return `
@@ -214,7 +251,7 @@ export function printClearImages(images: PickedImage[], title = 'Photos article'
           ${cap ? `<div class="sub">${safe(cap)}</div>` : ''}
         </div>
         <div class="img-wrap">
-          <img src="${safe(im.url)}" alt="${safe(cap || title)}" />
+          <img src="${safe(safeUrl)}" alt="${safe(cap || title)}" />
         </div>
       </section>`;
     })
@@ -403,6 +440,7 @@ export default function ImagePicker({
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'catalogue' | 'upload' | 'url'>(defaultTab);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [collection, setCollection] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState('');
@@ -410,8 +448,13 @@ export default function ImagePicker({
   const [urlInput, setUrlInput] = useState('');
   const [urlTitle, setUrlTitle] = useState('');
 
-  const { data: produits, isLoading } = useCatalogueProduits(search);
-  const isManager = profile?.role === 'admin' || profile?.role === 'responsable';
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(id);
+  }, [search]);
+
+  const { data: produits, isLoading } = useCatalogueProduits(debouncedSearch, open);
+  const isManager = profile?.role === 'admin' || profile?.role === 'responsable' || profile?.role === 'ordo';
 
   async function syncCatalogue() {
     setSyncing(true);
@@ -452,8 +495,11 @@ export default function ImagePicker({
   }
 
   function addUrl() {
-    const u = urlInput.trim();
-    if (!u) return;
+    const u = sanitizeHttpUrl(urlInput);
+    if (!u) {
+      if (urlInput.trim()) toast('URL invalide (utilisez http:// ou https://)', 'err');
+      return;
+    }
     onChange([...images, { source: 'url', url: u, titre: urlTitle.trim() || 'Image' }]);
     setUrlInput('');
     setUrlTitle('');
