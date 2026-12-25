@@ -26,6 +26,22 @@ export type Priorite = 'haute' | 'normale' | 'basse';
 export type SousStatut = 'pret' | 'en_sous_assemblage' | 'en_attente' | 'termine';
 export type TypeLigne = 'standard' | 'personnalise';
 export type StatutLigne = 'a_reserver' | 'reserve' | 'en_rupture' | 'reassort_en_cours' | 'disponible' | 'en_production' | 'livre';
+export type StatutCommercialCommande =
+  | 'injoignable'
+  | 'a_preparer'
+  | 'rupture_stock'
+  | 're_conception'
+  | 'broderie'
+  | 'personnaliser'
+  | 'recuperation'
+  | 'a_confirmer'
+  | 'rupture_stock_traite';
+export type StatutLivraisonCommande =
+  | 'en_preparation'
+  | 'prepare'
+  | 'en_livraison'
+  | 'livree'
+  | 'retour';
 export type ModeleBaseType =
   | 'creation_nouveau'
   | 'modification_base_ordinaire'

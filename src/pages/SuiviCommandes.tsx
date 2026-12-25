@@ -13,14 +13,28 @@ import {
   useCommandeImages,
   type BranchStatus,
 } from '../lib/planJour';
-import { DESTINATION_LABELS, EMPLACEMENTS_PERSO, isRdOrExpress, ROLE_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS, TYPES_MARQUAGE } from '../lib/constants';
+import {
+  DESTINATION_LABELS,
+  EMPLACEMENTS_PERSO,
+  isRdOrExpress,
+  ROLE_LABELS,
+  STATUT_COMMERCIAL_CLASSES,
+  STATUT_COMMERCIAL_LABELS,
+  STATUT_COMMERCIAL_OPTIONS,
+  STATUT_LIGNE_CLASSES,
+  STATUT_LIGNE_LABELS,
+  STATUT_LIVRAISON_CLASSES,
+  STATUT_LIVRAISON_LABELS,
+  STATUT_LIVRAISON_OPTIONS,
+  TYPES_MARQUAGE,
+} from '../lib/constants';
 import { generateBonCommandePdf } from '../lib/bonCommandePdf';
 import { generateArchiveCommandesPdf } from '../lib/archiveCommandesPdf';
 import { formatSpecsSummary } from '../lib/articleSpecs';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
 import { formatMonthLabel, getMonthKey, groupByMonth, resolveCommandeDeliveryDate } from '../lib/monthlyArchive';
 import { getActiveClientPhone } from '../lib/phone';
-import type { ArticleSpecs, DemandeManqueOrdo, StatutLigne, SurplusDestination, TacheJour, TypeLigne } from '../lib/types';
+import type { ArticleSpecs, DemandeManqueOrdo, StatutCommercialCommande, StatutLigne, StatutLivraisonCommande, SurplusDestination, TacheJour, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ImageThumbs } from '../components/ImagePicker';
 import { ArticlePicker } from '../components/ArticlePicker';
@@ -39,6 +53,8 @@ interface CommandeSuiviRow {
   date_commande: string;
   date_livraison: string | null;
   statut: string;
+  statut_commercial?: StatutCommercialCommande | null;
+  statut_livraison?: StatutLivraisonCommande | null;
   notes: string | null;
   commercial_nom: string | null;
   suivi_par?: string | null;
@@ -237,6 +253,7 @@ export function CommandesStatusTable({
   const canAccessDevis = hasAnyRole(['commercial', 'ordo', 'responsable', 'admin']);
   const isCommercial = hasAnyRole(['commercial', 'graphiste']);
   const canEditOrderRole = hasAnyRole(['commercial', 'graphiste', 'ordo']);
+  const canEditSuiviStatuts = hasAnyRole(['admin', 'responsable', 'ordo', 'commercial', 'graphiste', 'responsable_stock']);
   const qc = useQueryClient();
   const toast = useToast();
   const [devisCommande, setDevisCommande] = useState<DevisSourceCommande | null>(null);
@@ -245,6 +262,8 @@ export function CommandesStatusTable({
   const [archiveMonth, setArchiveMonth] = useState<string | null>(null);
   const [archivePdfBusy, setArchivePdfBusy] = useState(false);
   const [commercialFilter, setCommercialFilter] = useState<string>('all');
+  const [statutCommercialFilter, setStatutCommercialFilter] = useState<'all' | '__none__' | StatutCommercialCommande>('all');
+  const [statutLivraisonFilter, setStatutLivraisonFilter] = useState<'all' | '__none__' | StatutLivraisonCommande>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'personnalise' | 'standard' | 'mixte'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'livraison' | 'priorite'>('recent');
   const [viewMode, setViewMode] = useState<'tableau' | 'cartes'>('tableau');
@@ -264,8 +283,8 @@ export function CommandesStatusTable({
     article: string;
     taille: string;
     couleur: string;
-    quantite: number;
-    quantite_a_produire: number;
+    quantite: number | '';
+    quantite_a_produire: number | '';
     surplus_destination: SurplusDestination | '';
     motif_ecart_production: string;
     type_ligne: TypeLigne;
@@ -584,6 +603,46 @@ export function CommandesStatusTable({
     },
   });
 
+  const updateSuiviStatut = useMutation({
+    mutationFn: async (vars: {
+      commandeId: string;
+      field: 'statut_commercial' | 'statut_livraison';
+      value: string;
+    }) => {
+      const cleanVal = vars.value ? vars.value : null;
+      const { error } = await supabase.rpc('update_commande_suivi_statuts', {
+        p_commande_id: vars.commandeId,
+        p_statut_commercial: vars.field === 'statut_commercial' ? cleanVal : null,
+        p_statut_livraison: vars.field === 'statut_livraison' ? cleanVal : null,
+        p_update_commercial: vars.field === 'statut_commercial',
+        p_update_livraison: vars.field === 'statut_livraison',
+      });
+      if (error) throw error;
+      return { ...vars, cleanVal };
+    },
+    onMutate: async (vars) => {
+      await qc.cancelQueries({ queryKey: ['commandes', 'suivi'] });
+      const prev = qc.getQueryData<CommandeSuiviRow[]>(['commandes', 'suivi']);
+      const cleanVal = vars.value ? vars.value : null;
+      qc.setQueryData<CommandeSuiviRow[]>(['commandes', 'suivi'], (old) =>
+        (old ?? []).map((c) => (c.id === vars.commandeId ? { ...c, [vars.field]: cleanVal } : c)),
+      );
+      return { prev };
+    },
+    onError: (e: Error, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(['commandes', 'suivi'], ctx.prev);
+      toast(e.message || 'Erreur lors de la mise à jour du statut', 'err');
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['commande_historique', res.commandeId] });
+      const lbl =
+        res.field === 'statut_commercial'
+          ? (res.cleanVal ? STATUT_COMMERCIAL_LABELS[res.cleanVal] ?? res.cleanVal : 'Non défini')
+          : (res.cleanVal ? STATUT_LIVRAISON_LABELS[res.cleanVal] ?? res.cleanVal : 'Non défini');
+      toast(`Statut mis à jour : ${lbl} ✔`, 'ok');
+    },
+  });
+
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'suivi'],
     refetchOnMount: 'always',
@@ -591,7 +650,7 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, expedie_at, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_pour_ref, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, statut_commercial, statut_livraison, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, expedie_at, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_pour_ref, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(500);
       if (error) throw error;
@@ -832,6 +891,18 @@ export function CommandesStatusTable({
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [commandes]);
 
+  const statutCounts = useMemo(() => {
+    const comm: Record<string, number> = { __none__: 0 };
+    const livr: Record<string, number> = { __none__: 0 };
+    for (const r of enriched) {
+      if (r.cmd.statut_commercial) comm[r.cmd.statut_commercial] = (comm[r.cmd.statut_commercial] ?? 0) + 1;
+      else comm.__none__++;
+      if (r.cmd.statut_livraison) livr[r.cmd.statut_livraison] = (livr[r.cmd.statut_livraison] ?? 0) + 1;
+      else livr.__none__++;
+    }
+    return { comm, livr };
+  }, [enriched]);
+
   const rows = useMemo(() => {
     const filtered = enriched.filter((r) => {
       if (statusFilter === 'actives' && r.progress.livree) return false;
@@ -847,6 +918,14 @@ export function CommandesStatusTable({
       if (commercialFilter !== 'all' && (r.cmd.commercial_nom ?? '').trim().toLowerCase() !== commercialFilter.toLowerCase()) {
         return false;
       }
+      if (statutCommercialFilter === '__none__' && r.cmd.statut_commercial) return false;
+      if (statutCommercialFilter !== 'all' && statutCommercialFilter !== '__none__' && r.cmd.statut_commercial !== statutCommercialFilter) {
+        return false;
+      }
+      if (statutLivraisonFilter === '__none__' && r.cmd.statut_livraison) return false;
+      if (statutLivraisonFilter !== 'all' && statutLivraisonFilter !== '__none__' && r.cmd.statut_livraison !== statutLivraisonFilter) {
+        return false;
+      }
       return matchesOrderSearch(search, [
         r.cmd.reference,
         r.cmd.clients?.telephone,
@@ -856,6 +935,8 @@ export function CommandesStatusTable({
         r.progress.etapeCourante,
         r.detailed.resume,
         r.cmd.notes,
+        r.cmd.statut_commercial ? STATUT_COMMERCIAL_LABELS[r.cmd.statut_commercial] : '',
+        r.cmd.statut_livraison ? STATUT_LIVRAISON_LABELS[r.cmd.statut_livraison] : '',
       ]);
     });
 
@@ -883,7 +964,7 @@ export function CommandesStatusTable({
     }
     // Par défaut : En attente en haut, En cours au milieu, Livrées en bas (les plus récentes en premier dans chaque groupe)
     return [...filtered].sort((a, b) => getStatusRank(a) - getStatusRank(b));
-  }, [enriched, search, statusFilter, archiveMonth, typeFilter, commercialFilter, sortBy]);
+  }, [enriched, search, statusFilter, archiveMonth, typeFilter, commercialFilter, statutCommercialFilter, statutLivraisonFilter, sortBy]);
 
   if (loadingCmds || loadingTasks) return <Spinner />;
 
@@ -957,6 +1038,54 @@ export function CommandesStatusTable({
           onChange={(e) => setSearch(e.target.value)}
           className="!min-h-[38px] min-w-[200px] flex-1 text-xs"
         />
+        <select
+          value={statutCommercialFilter}
+          onChange={(e) => setStatutCommercialFilter(e.target.value as typeof statutCommercialFilter)}
+          aria-label="Filtrer par état de traitement"
+          className={`min-h-[38px] rounded-md border px-2.5 text-xs font-semibold focus:border-brand focus:outline-none ${
+            statutCommercialFilter !== 'all'
+              ? 'border-brand bg-red-50 text-brand'
+              : 'border-gray-200 bg-white text-ink'
+          }`}
+        >
+          <option value="all">État commande : Tous</option>
+          <option value="__none__">— Non défini ({statutCounts.comm.__none__})</option>
+          {STATUT_COMMERCIAL_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label} ({statutCounts.comm[o.value] ?? 0})
+            </option>
+          ))}
+        </select>
+        <select
+          value={statutLivraisonFilter}
+          onChange={(e) => setStatutLivraisonFilter(e.target.value as typeof statutLivraisonFilter)}
+          aria-label="Filtrer par état de livraison"
+          className={`min-h-[38px] rounded-md border px-2.5 text-xs font-semibold focus:border-brand focus:outline-none ${
+            statutLivraisonFilter !== 'all'
+              ? 'border-brand bg-red-50 text-brand'
+              : 'border-gray-200 bg-white text-ink'
+          }`}
+        >
+          <option value="all">État livraison : Tous</option>
+          <option value="__none__">— Non défini ({statutCounts.livr.__none__})</option>
+          {STATUT_LIVRAISON_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label} ({statutCounts.livr[o.value] ?? 0})
+            </option>
+          ))}
+        </select>
+        {(statutCommercialFilter !== 'all' || statutLivraisonFilter !== 'all') && (
+          <button
+            type="button"
+            onClick={() => {
+              setStatutCommercialFilter('all');
+              setStatutLivraisonFilter('all');
+            }}
+            className="min-h-[38px] rounded-md border border-red-200 bg-red-50 px-2.5 text-xs font-bold text-brand hover:bg-brand hover:text-white"
+          >
+            ✕ Effacer états
+          </button>
+        )}
         <select
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
@@ -1269,6 +1398,83 @@ export function CommandesStatusTable({
                           ? 'Attente dispatch Ordo'
                           : detailed.resume}
                     </div>
+                    <div
+                      className="mt-1.5 flex flex-wrap items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                    >
+                      {canEditSuiviStatuts ? (
+                        <>
+                          <select
+                            aria-label={`État commande ${cmd.reference}`}
+                            value={cmd.statut_commercial ?? ''}
+                            onChange={(e) =>
+                              updateSuiviStatut.mutate({
+                                commandeId: cmd.id,
+                                field: 'statut_commercial',
+                                value: e.target.value,
+                              })
+                            }
+                            className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold focus:border-brand focus:outline-none ${
+                              cmd.statut_commercial
+                                ? STATUT_COMMERCIAL_CLASSES[cmd.statut_commercial] ?? 'border-gray-200 bg-white text-ink'
+                                : 'border-gray-200 bg-gray-50 text-gray-500'
+                            }`}
+                          >
+                            <option value="">État : —</option>
+                            {STATUT_COMMERCIAL_OPTIONS.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label={`État livraison ${cmd.reference}`}
+                            value={cmd.statut_livraison ?? ''}
+                            onChange={(e) =>
+                              updateSuiviStatut.mutate({
+                                commandeId: cmd.id,
+                                field: 'statut_livraison',
+                                value: e.target.value,
+                              })
+                            }
+                            className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold focus:border-brand focus:outline-none ${
+                              cmd.statut_livraison
+                                ? STATUT_LIVRAISON_CLASSES[cmd.statut_livraison] ?? 'border-gray-200 bg-white text-ink'
+                                : 'border-gray-200 bg-gray-50 text-gray-500'
+                            }`}
+                          >
+                            <option value="">Livraison : —</option>
+                            {STATUT_LIVRAISON_OPTIONS.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                        </>
+                      ) : (
+                        <>
+                          {cmd.statut_commercial && (
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                                STATUT_COMMERCIAL_CLASSES[cmd.statut_commercial] ?? 'border-gray-200 bg-gray-50 text-ink'
+                              }`}
+                            >
+                              {STATUT_COMMERCIAL_LABELS[cmd.statut_commercial] ?? cmd.statut_commercial}
+                            </span>
+                          )}
+                          {cmd.statut_livraison && (
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                                STATUT_LIVRAISON_CLASSES[cmd.statut_livraison] ?? 'border-gray-200 bg-gray-50 text-ink'
+                              }`}
+                            >
+                              {STATUT_LIVRAISON_LABELS[cmd.statut_livraison] ?? cmd.statut_livraison}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   {/* Avancement & Pièces */}
@@ -1409,6 +1615,90 @@ export function CommandesStatusTable({
                               {cmd.date_livraison ? formatDate(cmd.date_livraison) : 'Non définie'}
                               {isOverdue ? ' · Retard' : ''}
                             </div>
+                          </div>
+                        </div>
+                      )}
+                      {!compact && (
+                        <div
+                          className="mt-2 flex flex-wrap items-center gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400">État commande :</span>
+                            {canEditSuiviStatuts ? (
+                              <select
+                                aria-label={`État commande ${cmd.reference}`}
+                                value={cmd.statut_commercial ?? ''}
+                                onChange={(e) =>
+                                  updateSuiviStatut.mutate({
+                                    commandeId: cmd.id,
+                                    field: 'statut_commercial',
+                                    value: e.target.value,
+                                  })
+                                }
+                                className={`min-h-[30px] rounded-md border px-2 text-xs font-semibold focus:border-brand focus:outline-none ${
+                                  cmd.statut_commercial
+                                    ? STATUT_COMMERCIAL_CLASSES[cmd.statut_commercial] ?? 'border-gray-200 bg-white text-ink'
+                                    : 'border-gray-200 bg-white text-gray-500'
+                                }`}
+                              >
+                                <option value="">—</option>
+                                {STATUT_COMMERCIAL_OPTIONS.map((o) => (
+                                  <option key={o.value} value={o.value}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span
+                                className={`rounded border px-2 py-0.5 text-xs font-bold ${
+                                  cmd.statut_commercial
+                                    ? STATUT_COMMERCIAL_CLASSES[cmd.statut_commercial] ?? 'border-gray-200 bg-gray-50 text-ink'
+                                    : 'border-gray-200 bg-gray-50 text-gray-400'
+                                }`}
+                              >
+                                {cmd.statut_commercial ? STATUT_COMMERCIAL_LABELS[cmd.statut_commercial] : '—'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400">État livraison :</span>
+                            {canEditSuiviStatuts ? (
+                              <select
+                                aria-label={`État livraison ${cmd.reference}`}
+                                value={cmd.statut_livraison ?? ''}
+                                onChange={(e) =>
+                                  updateSuiviStatut.mutate({
+                                    commandeId: cmd.id,
+                                    field: 'statut_livraison',
+                                    value: e.target.value,
+                                  })
+                                }
+                                className={`min-h-[30px] rounded-md border px-2 text-xs font-semibold focus:border-brand focus:outline-none ${
+                                  cmd.statut_livraison
+                                    ? STATUT_LIVRAISON_CLASSES[cmd.statut_livraison] ?? 'border-gray-200 bg-white text-ink'
+                                    : 'border-gray-200 bg-white text-gray-500'
+                                }`}
+                              >
+                                <option value="">—</option>
+                                {STATUT_LIVRAISON_OPTIONS.map((o) => (
+                                  <option key={o.value} value={o.value}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span
+                                className={`rounded border px-2 py-0.5 text-xs font-bold ${
+                                  cmd.statut_livraison
+                                    ? STATUT_LIVRAISON_CLASSES[cmd.statut_livraison] ?? 'border-gray-200 bg-gray-50 text-ink'
+                                    : 'border-gray-200 bg-gray-50 text-gray-400'
+                                }`}
+                              >
+                                {cmd.statut_livraison ? STATUT_LIVRAISON_LABELS[cmd.statut_livraison] : '—'}
+                              </span>
+                            )}
                           </div>
                         </div>
                       )}
@@ -1738,13 +2028,15 @@ export function CommandesStatusTable({
                         {EMPLACEMENTS_PERSO.map((emp) => <option key={emp} value={emp} />)}
                       </datalist>
                       {editLines.map((el, li) => {
-                        const surplus = Math.max(0, (Number(el.quantite_a_produire) || 0) - (Number(el.quantite) || 0));
-                        const belowCmd = (Number(el.quantite_a_produire) || 0) < (Number(el.quantite) || 0);
+                        const qteCmd = Number(el.quantite) || 0;
+                        const qteProd = Number(el.quantite_a_produire) || 0;
+                        const surplus = el.quantite !== '' && el.quantite_a_produire !== '' ? Math.max(0, qteProd - qteCmd) : 0;
+                        const belowCmd = el.quantite !== '' && el.quantite_a_produire !== '' && qteProd < qteCmd;
                         const dejaProduite = Math.max(
                           editReceptionsByLine[el.id] ?? 0,
                           Number(el.rd_express_qte_faite ?? 0),
                         );
-                        const belowProduced = !el.isNew && (Number(el.quantite_a_produire) || 0) < dejaProduite;
+                        const belowProduced = !el.isNew && el.quantite_a_produire !== '' && qteProd < dejaProduite;
                         return (
                           <div key={el.id} className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-white p-2.5">
                             <div className="grid grid-cols-1 gap-2 sm:grid-cols-12 sm:items-end">
@@ -1794,19 +2086,44 @@ export function CommandesStatusTable({
                                 <label className="mb-0.5 block text-[10px] font-bold text-gray-500">Commandée</label>
                                 <Input
                                   type="number"
+                                  inputMode="numeric"
                                   min={1}
                                   disabled={el.expedie}
                                   value={el.quantite}
                                   onChange={(e) => {
-                                    const nextCmd = Math.max(1, Number(e.target.value) || 1);
+                                    const raw = e.target.value;
                                     setEditLines((prev) =>
                                       prev.map((x, idx) => {
                                         if (idx !== li) return x;
                                         const wasEqual = x.quantite_a_produire === x.quantite;
+                                        if (raw === '') {
+                                          return {
+                                            ...x,
+                                            quantite: '',
+                                            quantite_a_produire: wasEqual ? '' : x.quantite_a_produire,
+                                          };
+                                        }
+                                        const parsed = Number.parseInt(raw, 10);
+                                        if (Number.isNaN(parsed)) return x;
+                                        const nextCmd = Math.max(0, parsed);
                                         return {
                                           ...x,
                                           quantite: nextCmd,
                                           quantite_a_produire: wasEqual ? nextCmd : x.quantite_a_produire,
+                                        };
+                                      }),
+                                    );
+                                  }}
+                                  onBlur={() => {
+                                    setEditLines((prev) =>
+                                      prev.map((x, idx) => {
+                                        if (idx !== li) return x;
+                                        if (x.quantite !== '' && x.quantite >= 1) return x;
+                                        const wasEqual = x.quantite_a_produire === x.quantite;
+                                        return {
+                                          ...x,
+                                          quantite: 1,
+                                          quantite_a_produire: wasEqual ? Math.max(dejaProduite, 1) : x.quantite_a_produire,
                                         };
                                       }),
                                     );
@@ -1821,16 +2138,31 @@ export function CommandesStatusTable({
                                   </label>
                                   <Input
                                     type="number"
+                                    inputMode="numeric"
                                     min={dejaProduite}
                                     disabled={el.expedie}
                                     value={el.quantite_a_produire}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      setEditLines((prev) =>
+                                        prev.map((x, idx) => {
+                                          if (idx !== li) return x;
+                                          if (raw === '') return { ...x, quantite_a_produire: '' };
+                                          const parsed = Number.parseInt(raw, 10);
+                                          if (Number.isNaN(parsed)) return x;
+                                          return { ...x, quantite_a_produire: Math.max(0, parsed) };
+                                        }),
+                                      );
+                                    }}
+                                    onBlur={() => {
                                       setEditLines((prev) =>
                                         prev.map((x, idx) =>
-                                          idx === li ? { ...x, quantite_a_produire: Math.max(0, Number(e.target.value) || 0) } : x,
+                                          idx === li && x.quantite_a_produire === ''
+                                            ? { ...x, quantite_a_produire: Math.max(dejaProduite, Number(x.quantite) || 0) }
+                                            : x,
                                         ),
-                                      )
-                                    }
+                                      );
+                                    }}
                                     className="!min-h-[36px] w-full border-brand/50 text-xs font-extrabold text-brand"
                                   />
                                 </div>

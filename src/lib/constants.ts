@@ -284,3 +284,39 @@ export const PAGE_STAGE_ROLE: Record<Etape, AppRole> = {
   etiquetage: 'etiquetage',
   semi_fini: 'semi_fini',
 };
+
+export const STATUT_COMMERCIAL_OPTIONS = [
+  { value: 'injoignable', label: 'Injoignable', cls: 'border-amber-300 bg-amber-50 text-amber-900' },
+  { value: 'a_preparer', label: 'À préparer', cls: 'border-blue-300 bg-blue-50 text-blue-900' },
+  { value: 'rupture_stock', label: 'Rupture de stock', cls: 'border-red-300 bg-red-50 text-brand' },
+  { value: 're_conception', label: 'Ré-conception', cls: 'border-purple-300 bg-purple-50 text-purple-900' },
+  { value: 'broderie', label: 'Broderie', cls: 'border-indigo-300 bg-indigo-50 text-indigo-900' },
+  { value: 'personnaliser', label: 'Personnaliser', cls: 'border-fuchsia-300 bg-fuchsia-50 text-fuchsia-900' },
+  { value: 'recuperation', label: 'Récupération', cls: 'border-teal-300 bg-teal-50 text-teal-900' },
+  { value: 'a_confirmer', label: 'À confirmer', cls: 'border-yellow-400 bg-yellow-50 text-yellow-900' },
+  { value: 'rupture_stock_traite', label: 'Rupture du stock traité', cls: 'border-emerald-300 bg-emerald-50 text-emerald-900' },
+] as const;
+
+export const STATUT_COMMERCIAL_LABELS: Record<string, string> = Object.fromEntries(
+  STATUT_COMMERCIAL_OPTIONS.map((o) => [o.value, o.label]),
+);
+
+export const STATUT_COMMERCIAL_CLASSES: Record<string, string> = Object.fromEntries(
+  STATUT_COMMERCIAL_OPTIONS.map((o) => [o.value, o.cls]),
+);
+
+export const STATUT_LIVRAISON_OPTIONS = [
+  { value: 'en_preparation', label: 'En préparation', cls: 'border-amber-300 bg-amber-50 text-amber-900' },
+  { value: 'prepare', label: 'Préparé', cls: 'border-sky-300 bg-sky-50 text-sky-900' },
+  { value: 'en_livraison', label: 'En livraison', cls: 'border-indigo-300 bg-indigo-50 text-indigo-900' },
+  { value: 'livree', label: 'Livrée', cls: 'border-emerald-300 bg-emerald-50 text-emerald-900' },
+  { value: 'retour', label: 'Retour', cls: 'border-red-300 bg-red-50 text-brand' },
+] as const;
+
+export const STATUT_LIVRAISON_LABELS: Record<string, string> = Object.fromEntries(
+  STATUT_LIVRAISON_OPTIONS.map((o) => [o.value, o.label]),
+);
+
+export const STATUT_LIVRAISON_CLASSES: Record<string, string> = Object.fromEntries(
+  STATUT_LIVRAISON_OPTIONS.map((o) => [o.value, o.cls]),
+);
