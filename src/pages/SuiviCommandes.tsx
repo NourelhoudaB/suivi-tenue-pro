@@ -1304,52 +1304,48 @@ export function CommandesStatusTable({
                       </div>
 
                       {!compact && (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-4 text-xs text-gray-500">
-                          <span>
-                            Commercial : <strong className="font-semibold capitalize text-gray-800">{cmd.commercial_nom?.trim() || '—'}</strong>
-                          </span>
-                          {cmd.suivi_par && (
-                            <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-900">
-                              Suivi par : <strong>{cmd.suivi_par}</strong>
-                            </span>
-                          )}
-                          {(cmd.clients?.telephone || cmd.clients?.telephone_secours) && (() => {
-                            const ph = getActiveClientPhone(cmd.clients);
-                            return (
-                              <span>
-                                Tél :{' '}
-                                <strong className={`font-semibold ${ph.tousHorsService ? 'text-brand line-through' : 'text-gray-800'}`}>
-                                  {ph.resume || cmd.clients?.telephone}
-                                </strong>
-                              </span>
-                            );
-                          })()}
-                          {cmd.clients?.contact_partage_note && (
-                            <span
-                              title={cmd.clients.contact_partage_note}
-                              className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 ring-1 ring-amber-200"
-                            >
-                              👥 Même contact
-                            </span>
-                          )}
-                          <span>
-                            Créée le <strong className="font-semibold text-gray-800">{formatDate(cmd.date_commande)}</strong>
-                          </span>
-                          <span>
-                            Livraison :{' '}
-                            <strong
+                        <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg border border-gray-100 bg-surface/60 px-3 py-2 text-[11px] sm:grid-cols-4">
+                          <div>
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Commercial</div>
+                            <div className="truncate font-semibold capitalize text-ink">
+                              {cmd.commercial_nom?.trim() || '—'}
+                              {cmd.suivi_par && (
+                                <span className="ml-1 font-normal text-blue-800">({cmd.suivi_par})</span>
+                              )}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Téléphone</div>
+                            <div className="truncate font-semibold text-ink">
+                              {(cmd.clients?.telephone || cmd.clients?.telephone_secours) ? (() => {
+                                const ph = getActiveClientPhone(cmd.clients);
+                                return (
+                                  <span className={ph.tousHorsService ? 'text-brand line-through' : ''}>
+                                    {ph.resume || cmd.clients?.telephone}
+                                  </span>
+                                );
+                              })() : '—'}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Créée le</div>
+                            <div className="font-semibold text-ink">{formatDate(cmd.date_commande)}</div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Livraison</div>
+                            <div
                               className={`font-bold ${
                                 isOverdue
                                   ? 'text-brand'
                                   : cmd.date_livraison
-                                    ? 'text-amber-800'
+                                    ? 'text-ink'
                                     : 'text-gray-400'
                               }`}
                             >
                               {cmd.date_livraison ? formatDate(cmd.date_livraison) : 'Non définie'}
-                              {isOverdue ? ' (En retard)' : ''}
-                            </strong>
-                          </span>
+                              {isOverdue ? ' · Retard' : ''}
+                            </div>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -1371,106 +1367,117 @@ export function CommandesStatusTable({
                     </div>
                   </div>
 
-                  {/* Ligne 2 : Barre d'actions dédiée (propre et aérée) */}
+                  {/* Ligne 2 : Barre d'actions unifiée et discrète */}
                   {!compact && (isExpanded || canAccessDevis) && (
                     <div
-                      className="flex flex-wrap items-center gap-1.5 border-t border-gray-100 pt-2 pl-4"
+                      className="flex flex-wrap items-center justify-between gap-2 pt-1.5"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {canAccessDevis && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDevisCommande({
-                              id: cmd.id,
-                              reference: cmd.reference,
-                              clientNom: cmd.clients?.nom || 'Client',
-                              clientTel: cmd.clients?.telephone ?? null,
-                              lignes: rawLines.map((l) => {
-                                const offName = l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article';
-                                const details = [l.couleur, l.taille ? `T.${l.taille}` : ''].filter(Boolean).join(' · ');
-                                return {
-                                  id: l.id,
-                                  produit: details ? `${offName} (${details})` : offName,
-                                  quantite: l.quantite,
-                                };
-                              }),
-                            })
-                          }
-                          className="min-h-[32px] rounded-md border border-brand/40 bg-red-50 px-2.5 text-xs font-bold text-brand transition-colors hover:bg-brand hover:text-white"
-                        >
-                          🧾 Devis
-                        </button>
-                      )}
-                      {isExpanded && (
-                        <>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {canAccessDevis && (
                           <button
                             type="button"
                             onClick={() =>
-                              void generateBonCommandePdf({
+                              setDevisCommande({
+                                id: cmd.id,
                                 reference: cmd.reference,
-                                client: cmd.clients?.nom || 'Client',
-                                telephone: cmd.clients?.telephone,
-                                commercial: cmd.commercial_nom,
-                                dateCommande: cmd.date_commande,
-                                dateLivraison: cmd.date_livraison,
-                                notes: cmd.notes,
-                                rows: rawLines.map((l) => {
+                                clientNom: cmd.clients?.nom || 'Client',
+                                clientTel: cmd.clients?.telephone ?? null,
+                                lignes: rawLines.map((l) => {
                                   const offName = l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article';
-                                  const specTxt = formatSpecsSummary(l.specs);
+                                  const details = [l.couleur, l.taille ? `T.${l.taille}` : ''].filter(Boolean).join(' · ');
                                   return {
-                                    article: specTxt ? `${offName} (${specTxt})` : offName,
-                                    taille: l.taille,
-                                    couleur: l.couleur,
+                                    id: l.id,
+                                    produit: details ? `${offName} (${details})` : offName,
                                     quantite: l.quantite,
-                                    type_ligne: l.type_ligne,
-                                    marquage: l.specs?.marquage || undefined,
                                   };
                                 }),
-                                images: cmdImgs.map((im) => ({ url: im.url, titre: im.titre, source: im.source })),
-                              }).then(() => toast(`Bon de commande BC-${cmd.reference}.pdf téléchargé ✔`, 'ok'))
-                                .catch((e: Error) => toast(e?.message || 'Erreur lors de la génération du PDF', 'err'))
+                              })
                             }
-                            className="min-h-[32px] rounded-md bg-ink px-2.5 text-xs font-semibold text-white transition-colors hover:bg-gray-800"
+                            className="min-h-[30px] rounded-md border border-gray-200 bg-white px-2.5 text-[11px] font-semibold text-ink transition-colors hover:border-brand hover:text-brand"
                           >
-                            📄 Bon de commande
+                            🧾 Devis
                           </button>
-                          {commercialCanEdit && (
+                        )}
+                        {isExpanded && (
+                          <>
                             <button
                               type="button"
-                              onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCmd(cmd))}
-                              className="min-h-[32px] rounded-md border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                              onClick={() =>
+                                void generateBonCommandePdf({
+                                  reference: cmd.reference,
+                                  client: cmd.clients?.nom || 'Client',
+                                  telephone: cmd.clients?.telephone,
+                                  commercial: cmd.commercial_nom,
+                                  dateCommande: cmd.date_commande,
+                                  dateLivraison: cmd.date_livraison,
+                                  notes: cmd.notes,
+                                  rows: rawLines.map((l) => {
+                                    const offName = l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article';
+                                    const specTxt = formatSpecsSummary(l.specs);
+                                    return {
+                                      article: specTxt ? `${offName} (${specTxt})` : offName,
+                                      taille: l.taille,
+                                      couleur: l.couleur,
+                                      quantite: l.quantite,
+                                      type_ligne: l.type_ligne,
+                                      marquage: l.specs?.marquage || undefined,
+                                    };
+                                  }),
+                                  images: cmdImgs.map((im) => ({ url: im.url, titre: im.titre, source: im.source })),
+                                }).then(() => toast(`Bon de commande BC-${cmd.reference}.pdf téléchargé ✔`, 'ok'))
+                                  .catch((e: Error) => toast(e?.message || 'Erreur lors de la génération du PDF', 'err'))
+                              }
+                              className="min-h-[30px] rounded-md bg-ink px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-gray-800"
                             >
-                              {isEditingThis ? '✕ Fermer' : profile?.role === 'ordo' ? '✎ Confirmer / Produire' : '✎ Modifier'}
+                              📄 Bon PDF
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setOpenHistoryCmdId(isHistoryOpen ? null : cmd.id)}
-                            className="min-h-[32px] rounded-md border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 transition-colors hover:border-gray-400 hover:text-ink"
-                          >
-                            Historique
-                          </button>
-                          {commercialCanEdit && canDeleteThisOrder && (
+                            {commercialCanEdit && (
+                              <button
+                                type="button"
+                                onClick={() => (isEditingThis ? setEditingCmdId(null) : startEditCmd(cmd))}
+                                className={`min-h-[30px] rounded-md border px-2.5 text-[11px] font-semibold transition-colors ${
+                                  isEditingThis
+                                    ? 'border-ink bg-ink text-white'
+                                    : 'border-gray-200 bg-white text-ink hover:border-amber-400 hover:bg-amber-50'
+                                }`}
+                              >
+                                {isEditingThis ? '✕ Fermer édition' : profile?.role === 'ordo' ? '✎ Confirmer / Produire' : '✎ Modifier'}
+                              </button>
+                            )}
                             <button
                               type="button"
-                              disabled={deleteCmd.isPending}
-                              onClick={() => {
-                                const clientNom = cmd.clients?.nom || 'Client';
-                                if (
-                                  window.confirm(
-                                    `Supprimer définitivement la commande ${cmd.reference} (${clientNom}) ?\n\nLes articles, tâches liées et logos associés seront également supprimés.`,
-                                  )
-                                ) {
-                                  deleteCmd.mutate(cmd);
-                                }
-                              }}
-                              className="min-h-[32px] rounded-md border border-red-200 bg-red-50 px-2.5 text-xs font-bold text-brand transition-colors hover:bg-brand hover:text-white disabled:opacity-50"
+                              onClick={() => setOpenHistoryCmdId(isHistoryOpen ? null : cmd.id)}
+                              className={`min-h-[30px] rounded-md border px-2.5 text-[11px] font-semibold transition-colors ${
+                                isHistoryOpen
+                                  ? 'border-slate-500 bg-slate-100 text-ink'
+                                  : 'border-gray-200 bg-white text-gray-600 hover:border-gray-400 hover:text-ink'
+                              }`}
                             >
-                              🗑 Supprimer
+                              🕒 Historique
                             </button>
-                          )}
-                        </>
+                          </>
+                        )}
+                      </div>
+                      {isExpanded && commercialCanEdit && canDeleteThisOrder && (
+                        <button
+                          type="button"
+                          disabled={deleteCmd.isPending}
+                          onClick={() => {
+                            const clientNom = cmd.clients?.nom || 'Client';
+                            if (
+                              window.confirm(
+                                `Supprimer définitivement la commande ${cmd.reference} (${clientNom}) ?\n\nLes articles, tâches liées et logos associés seront également supprimés.`,
+                              )
+                            ) {
+                              deleteCmd.mutate(cmd);
+                            }
+                          }}
+                          className="min-h-[30px] rounded-md border border-transparent px-2 text-[11px] font-semibold text-gray-400 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-brand disabled:opacity-50"
+                          title="Supprimer cette commande"
+                        >
+                          🗑 Supprimer
+                        </button>
                       )}
                     </div>
                   )}
@@ -1966,24 +1973,10 @@ export function CommandesStatusTable({
                   </div>
                 )}
 
-                {/* 3. Corps détaillé (dépliable à la demande pour garder la liste lisible) */}
+                {/* 3. Corps détaillé : Articles organisés en colonnes propres + photos intégrées + notes */}
                 {isExpanded && (
                   <>
                     <div className="flex flex-col gap-3 px-4 py-3">
-                      {cmdImgs.length > 0 && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Photos :</span>
-                          <ImageThumbs
-                            images={cmdImgs.map((im) => ({
-                              source: im.source,
-                              url: im.url,
-                              titre: im.titre,
-                              produit_url: im.produit_url,
-                            }))}
-                          />
-                        </div>
-                      )}
-                      {/* Tableau unifié : Articles · Stock / Rupture · État dans le process (zéro doublon) */}
                       {rawLines.length > 0 && (() => {
                         const parsedSuivi = parseOrderNotesSuivi(cmd.notes);
                         const matchedIdx = new Set<number>();
@@ -1999,30 +1992,44 @@ export function CommandesStatusTable({
 
                         return (
                           <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-surface/70 px-3 py-1.5">
-                              <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">
-                                Articles &amp; état dans le process ({rawLines.length})
-                              </span>
-                              {hasRuptureAlert && (
-                                <span className="text-[11px] font-semibold text-orange-900">
-                                  🚨 {totalRupturePcs} pcs en rupture{totalReserveePcs > 0 ? ` · ${totalReserveePcs} réservées` : ''}
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-surface/60 px-3 py-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">
+                                  Articles ({rawLines.length})
                                 </span>
+                                {hasRuptureAlert && (
+                                  <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-900">
+                                    🚨 {totalRupturePcs} rupture{totalReserveePcs > 0 ? ` · ${totalReserveePcs} rés.` : ''}
+                                  </span>
+                                )}
+                              </div>
+                              {cmdImgs.length > 0 && (
+                                <ImageThumbs
+                                  images={cmdImgs.map((im) => ({
+                                    source: im.source,
+                                    url: im.url,
+                                    titre: im.titre,
+                                    produit_url: im.produit_url,
+                                  }))}
+                                />
                               )}
                             </div>
 
                             <div className="overflow-x-auto">
                               <table className="w-full border-collapse text-left text-xs">
                                 <thead>
-                                  <tr className="border-b border-gray-100 bg-gray-50/70 text-[10px] font-bold uppercase text-gray-500">
-                                    <th className="px-3 py-1.5">Article · Couleur · Taille</th>
-                                    <th className="px-2 py-1.5 text-center">Demandée</th>
+                                  <tr className="border-b border-gray-100 bg-gray-50/70 text-[10px] font-bold uppercase tracking-wide text-gray-400">
+                                    <th className="px-3 py-2">Article</th>
+                                    <th className="px-2.5 py-2">Couleur / Taille</th>
+                                    <th className="px-2.5 py-2">Marquage</th>
+                                    <th className="px-2.5 py-2 text-right">Qté</th>
                                     {hasAnyStdStock && (
                                       <>
-                                        <th className="px-2 py-1.5 text-center">Réservée</th>
-                                        <th className="px-2 py-1.5 text-center">Rupture</th>
+                                        <th className="px-2 py-2 text-center">Rés.</th>
+                                        <th className="px-2 py-2 text-center">Rup.</th>
                                       </>
                                     )}
-                                    <th className="px-3 py-1.5">État dans le process</th>
+                                    <th className="px-3 py-2 text-right">Étape</th>
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-100">
@@ -2059,6 +2066,15 @@ export function CommandesStatusTable({
                                             : isTrulyPendingOrdo
                                               ? 'En attente Ordo'
                                               : dl?.etape || STATUT_LIGNE_LABELS[st] || st;
+                                      const marquageVal = l.specs?.marquage || (idx === 0 ? noteItem?.marquage : '') || '';
+                                      const empVal = l.specs?.emplacement || (idx === 0 ? noteItem?.emplacement : '') || '';
+                                      const extraSpecs = [
+                                        l.specs?.tissu,
+                                        l.specs?.bande_fluo ? `Fluo ${l.specs.bande_fluo}` : '',
+                                        l.specs?.col ? `Col ${l.specs.col}` : '',
+                                        l.specs?.fermeture,
+                                        l.specs?.poches ? `Poches ${l.specs.poches}` : '',
+                                      ].filter(Boolean);
 
                                       return (
                                         <tr
@@ -2068,49 +2084,51 @@ export function CommandesStatusTable({
                                               ? 'bg-red-50/40'
                                               : sd && sd.rupture > 0
                                                 ? 'bg-orange-50/35'
-                                                : ''
+                                                : 'hover:bg-gray-50/50'
                                           }
                                         >
-                                          <td className="px-3 py-2">
+                                          <td className="px-3 py-2.5">
                                             <div className="flex flex-wrap items-center gap-1.5">
-                                              <span className="font-bold text-ink">
+                                              <span className="font-semibold text-ink">
                                                 {l.articles_referentiel?.nom_officiel || artName}
                                               </span>
-                                              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isStd ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-900'}`}>
-                                                {isStd ? 'Standard' : 'Perso'}
+                                              <span className={`rounded px-1.5 py-0.2 text-[10px] font-semibold ${isStd ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}`}>
+                                                {isStd ? 'Std' : 'Perso'}
                                               </span>
                                             </div>
-                                            <ArticleSpecsBadges
-                                              couleur={l.couleur}
-                                              taille={l.taille}
-                                              specs={l.specs}
-                                              texteOrigine={l.article_texte_origine}
-                                              nomOfficiel={l.articles_referentiel?.nom_officiel || artName}
-                                              compact
-                                            />
-                                            {idx === 0 && noteItem && (noteItem.marquage || noteItem.emplacement) && !l.specs?.marquage && (
-                                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-gray-600">
-                                                {noteItem.marquage && (
-                                                  <span className="rounded bg-brand/10 px-1.5 py-0.5 font-bold text-brand">
-                                                    🧵 {noteItem.marquage}
-                                                  </span>
-                                                )}
-                                                {noteItem.emplacement && (
-                                                  <span>📍 {noteItem.emplacement}</span>
-                                                )}
+                                            {extraSpecs.length > 0 && (
+                                              <div className="mt-0.5 text-[11px] text-gray-500">
+                                                {extraSpecs.join(' · ')}
                                               </div>
                                             )}
                                           </td>
-                                          <td className="px-2 py-2 text-center font-bold text-ink">
+                                          <td className="px-2.5 py-2.5 text-gray-700">
+                                            <span className="font-medium text-ink">{l.couleur || '—'}</span>
+                                            <span className="mx-1 text-gray-300">·</span>
+                                            <span className="font-semibold text-gray-600">{l.taille || '—'}</span>
+                                          </td>
+                                          <td className="px-2.5 py-2.5">
+                                            {marquageVal ? (
+                                              <div className="flex flex-col items-start gap-0.5">
+                                                <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-bold text-brand">
+                                                  {marquageVal}
+                                                </span>
+                                                {empVal && (
+                                                  <span className="text-[10px] text-gray-500">{empVal}</span>
+                                                )}
+                                              </div>
+                                            ) : (
+                                              <span className="text-gray-400">—</span>
+                                            )}
+                                          </td>
+                                          <td className="px-2.5 py-2.5 text-right font-bold text-ink">
                                             <div>{l.quantite}</div>
                                             {l.quantite_a_produire != null && l.quantite_a_produire !== l.quantite && (
-                                              <div className="mt-0.5 flex flex-col items-center gap-0.5 text-[10px]">
-                                                <span className="rounded bg-brand/10 px-1.5 py-0.5 font-extrabold text-brand">
-                                                  Prod. {l.quantite_a_produire}
-                                                </span>
+                                              <div className="mt-0.5 text-[10px] font-bold text-brand">
+                                                Prod. {l.quantite_a_produire}
                                                 {l.quantite_a_produire > l.quantite && (
-                                                  <span className="rounded bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-800">
-                                                    +{l.quantite_a_produire - l.quantite} → {l.surplus_destination === 'semi_fini' ? 'Semi-fini' : 'Stock fini'}
+                                                  <span className="ml-1 font-normal text-blue-700">
+                                                    (+{l.quantite_a_produire - l.quantite} {l.surplus_destination === 'semi_fini' ? 'SF' : 'Stock'})
                                                   </span>
                                                 )}
                                               </div>
@@ -2118,16 +2136,16 @@ export function CommandesStatusTable({
                                           </td>
                                           {hasAnyStdStock && (
                                             <>
-                                              <td className="px-2 py-2 text-center font-bold text-green-700">
+                                              <td className="px-2 py-2.5 text-center font-bold text-green-700">
                                                 {sd ? sd.reservee : '—'}
                                               </td>
-                                              <td className={`px-2 py-2 text-center font-bold ${sd && sd.rupture > 0 ? 'text-brand' : 'text-gray-400'}`}>
+                                              <td className={`px-2 py-2.5 text-center font-bold ${sd && sd.rupture > 0 ? 'text-brand' : 'text-gray-400'}`}>
                                                 {sd ? sd.rupture : '—'}
                                               </td>
                                             </>
                                           )}
-                                          <td className="px-3 py-2">
-                                            <div className="flex flex-wrap items-center gap-1">
+                                          <td className="px-3 py-2.5 text-right">
+                                            <div className="flex flex-wrap items-center justify-end gap-1">
                                               {decisionLabel && (
                                                 <span className="rounded border border-orange-300 bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-950">
                                                   {decisionLabel}
