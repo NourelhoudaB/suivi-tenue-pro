@@ -5,10 +5,11 @@ import { updateRow } from '../lib/offline';
 import { Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
 import { ToggleExpedie, type EtatExpedition } from '../components/ToggleExpedie';
 import { generateBonLivraisonPdf, printBonCommandePdf, resolveTypeMarquageLabel } from '../lib/bonCommandePdf';
+import { generateArchiveCommandesPdf } from '../lib/archiveCommandesPdf';
 import { useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime } from '../lib/format';
-import { groupByMonth } from '../lib/monthlyArchive';
-import { MonthlyArchiveBar } from '../components/MonthlyArchiveBar';
+import { formatMonthLabel, getMonthKey, groupByMonth } from '../lib/monthlyArchive';
+import { MonthlyArchiveBar, type ArchivePdfRequest } from '../components/MonthlyArchiveBar';
 import { useToast } from '../components/Toast';
 
 interface Row {
@@ -54,6 +55,7 @@ export default function AExpedier() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [q, setQ] = useState('');
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
+  const [archivePdfBusy, setArchivePdfBusy] = useState(false);
   const [undoBusy, setUndoBusy] = useState<string | null>(null);
 
   const { data = [], isLoading } = useQuery({
@@ -161,6 +163,62 @@ export default function AExpedier() {
     if (effectiveArchiveMonth === 'all') return allDeliveredGroups;
     return deliveredMonthBuckets.find((b) => b.key === effectiveArchiveMonth)?.items ?? [];
   }, [allDeliveredGroups, deliveredMonthBuckets, effectiveArchiveMonth]);
+
+  async function handleDownloadDeliveredPdf(req: ArchivePdfRequest) {
+    setArchivePdfBusy(true);
+    try {
+      const getGroupDate = (ls: DeliveredRow[]) => {
+        let latest: string | null = null;
+        for (const r of ls) {
+          if (r.expedie_at && (!latest || r.expedie_at > latest)) latest = r.expedie_at;
+        }
+        return latest;
+      };
+      let subset = allDeliveredGroups;
+      let periodLabel = 'Toutes les commandes livrées';
+      let fileSuffix = 'livrees-tout';
+
+      if (req.mode === 'period' && req.dateFrom && req.dateTo) {
+        subset = allDeliveredGroups.filter((ls) => {
+          const d = (getGroupDate(ls) || '').slice(0, 10);
+          return Boolean(d) && d >= req.dateFrom! && d <= req.dateTo!;
+        });
+        periodLabel = `Du ${formatDate(req.dateFrom)} au ${formatDate(req.dateTo)}`;
+        fileSuffix = `livrees-${req.dateFrom}_au_${req.dateTo}`;
+      } else if (req.monthKey && req.monthKey !== 'all') {
+        subset = allDeliveredGroups.filter((ls) => getMonthKey(getGroupDate(ls)) === req.monthKey);
+        periodLabel = formatMonthLabel(req.monthKey);
+        fileSuffix = `livrees-${req.monthKey}`;
+      }
+
+      if (subset.length === 0) {
+        toast('Aucune commande livrée sur cette période.', 'info');
+        return;
+      }
+
+      await generateArchiveCommandesPdf({
+        periodLabel,
+        fileSuffix,
+        items: subset.map((ls) => ({
+          reference: ls[0].commandes?.reference || 'Commande',
+          client: ls[0].commandes?.clients?.nom || 'Client',
+          dateLivraison: getGroupDate(ls),
+          totalPcs: ls.reduce((s, r) => s + r.quantite, 0),
+          lignes: ls.map((r) => ({
+            article: r.modeles?.nom || r.modeles?.code || 'Article',
+            couleur: r.couleur || '',
+            taille: r.taille || '',
+            quantite: r.quantite,
+          })),
+        })),
+      });
+      toast(`PDF archive téléchargé (${subset.length} commande(s)) ✔`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur lors de la génération du PDF', 'err');
+    } finally {
+      setArchivePdfBusy(false);
+    }
+  }
 
   async function undoDelivered(row: DeliveredRow) {
     setUndoBusy(row.id);
@@ -307,6 +365,8 @@ export default function AExpedier() {
               selectedMonth={effectiveArchiveMonth}
               onSelectMonth={(m) => setArchiveMonth(m ?? 'all')}
               allowAll
+              onDownloadPdf={handleDownloadDeliveredPdf}
+              pdfBusy={archivePdfBusy}
             />
             {deliveredGroups.length === 0 ? (
               <Empty text="Aucune commande livrée pour ce mois." />

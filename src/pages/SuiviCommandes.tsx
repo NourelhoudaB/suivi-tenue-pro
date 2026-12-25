@@ -15,9 +15,10 @@ import {
 } from '../lib/planJour';
 import { DESTINATION_LABELS, EMPLACEMENTS_PERSO, isRdOrExpress, ROLE_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS, TYPES_MARQUAGE } from '../lib/constants';
 import { generateBonCommandePdf } from '../lib/bonCommandePdf';
+import { generateArchiveCommandesPdf } from '../lib/archiveCommandesPdf';
 import { formatSpecsSummary } from '../lib/articleSpecs';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
-import { getMonthKey, groupByMonth, resolveCommandeDeliveryDate } from '../lib/monthlyArchive';
+import { formatMonthLabel, getMonthKey, groupByMonth, resolveCommandeDeliveryDate } from '../lib/monthlyArchive';
 import { getActiveClientPhone } from '../lib/phone';
 import type { ArticleSpecs, DemandeManqueOrdo, StatutLigne, SurplusDestination, TacheJour, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
@@ -26,7 +27,7 @@ import { ArticlePicker } from '../components/ArticlePicker';
 import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StockReceptionsPanel } from '../components/StockReceptionsPanel';
-import { MonthlyArchiveBar } from '../components/MonthlyArchiveBar';
+import { MonthlyArchiveBar, type ArchivePdfRequest } from '../components/MonthlyArchiveBar';
 import DevisCommandeModal, { type DevisSourceCommande } from '../components/DevisCommandeModal';
 import { useToast } from '../components/Toast';
 
@@ -242,6 +243,7 @@ export function CommandesStatusTable({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'actives' | 'retard' | 'bloquee' | 'attente_ordo' | 'en_cours' | 'livree'>('actives');
   const [archiveMonth, setArchiveMonth] = useState<string | null>(null);
+  const [archivePdfBusy, setArchivePdfBusy] = useState(false);
   const [commercialFilter, setCommercialFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'personnalise' | 'standard' | 'mixte'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'livraison' | 'priorite'>('recent');
@@ -757,6 +759,66 @@ export function CommandesStatusTable({
     [enriched],
   );
 
+  async function handleDownloadArchivePdf(req: ArchivePdfRequest) {
+    setArchivePdfBusy(true);
+    try {
+      const deliveredAll = enriched.filter((r) => r.progress.livree);
+      let subset = deliveredAll;
+      let periodLabel = 'Toutes les commandes livrées';
+      let fileSuffix = 'tous-les-mois';
+
+      if (req.mode === 'period' && req.dateFrom && req.dateTo) {
+        subset = deliveredAll.filter((r) => {
+          const d = (r.deliveryDate || r.cmd.date_commande || '').slice(0, 10);
+          return Boolean(d) && d >= req.dateFrom! && d <= req.dateTo!;
+        });
+        periodLabel = `Du ${formatDate(req.dateFrom)} au ${formatDate(req.dateTo)}`;
+        fileSuffix = `${req.dateFrom}_au_${req.dateTo}`;
+      } else if (req.monthKey && req.monthKey !== 'all') {
+        subset = deliveredAll.filter((r) => r.deliveryMonthKey === req.monthKey);
+        periodLabel = formatMonthLabel(req.monthKey);
+        fileSuffix = req.monthKey;
+      }
+
+      if (subset.length === 0) {
+        toast('Aucune commande livrée sur cette période.', 'info');
+        return;
+      }
+
+      await generateArchiveCommandesPdf({
+        periodLabel,
+        fileSuffix,
+        items: subset.map((r) => ({
+          reference: r.cmd.reference,
+          client: r.cmd.clients?.nom || 'Client',
+          telephone: r.cmd.clients?.telephone ?? null,
+          commercial: r.cmd.commercial_nom ?? null,
+          typeCommande:
+            r.detailed.typeCommande === 'mixte'
+              ? 'Mixte'
+              : r.detailed.typeCommande === 'standard'
+                ? 'Standard'
+                : 'Personnalisée',
+          dateCommande: r.cmd.date_commande,
+          dateLivraison: r.deliveryDate,
+          totalPcs: r.totalPcs,
+          lignes: (r.cmd.commande_lignes ?? []).map((l) => ({
+            article: l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article',
+            couleur: l.couleur || '',
+            taille: l.taille || '',
+            quantite: l.quantite,
+            marquage: l.specs?.marquage || null,
+          })),
+        })),
+      });
+      toast(`PDF archive téléchargé (${subset.length} commande(s)) ✔`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur lors de la génération du PDF', 'err');
+    } finally {
+      setArchivePdfBusy(false);
+    }
+  }
+
   const commerciauxList = useMemo(() => {
     const map = new Map<string, number>();
     for (const c of commandes) {
@@ -881,6 +943,8 @@ export function CommandesStatusTable({
           allowAll
           toggleable
           backLabel="← Retour aux commandes actives"
+          onDownloadPdf={handleDownloadArchivePdf}
+          pdfBusy={archivePdfBusy}
         />
       )}
 
@@ -2222,6 +2286,8 @@ export function CommandesStatusTable({
             }
           }}
           allowAll
+          onDownloadPdf={handleDownloadArchivePdf}
+          pdfBusy={archivePdfBusy}
         />
       )}
 
