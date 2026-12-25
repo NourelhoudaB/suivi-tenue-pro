@@ -483,7 +483,7 @@ function TissusASortirPanel({ canValidate }: { canValidate: boolean }) {
                       {dm.quantite_m} m
                     </span>
                     {dm.laize_cm != null && (
-                      <span className="text-xs text-gray-600">Laise {dm.laize_cm} cm</span>
+                      <span className="text-xs text-gray-600">Laize {dm.laize_cm} cm</span>
                     )}
                   </div>
                   <div className="mt-1 text-xs text-gray-500">
@@ -541,7 +541,7 @@ function TissusASortirPanel({ canValidate }: { canValidate: boolean }) {
               Alertes Traceur — Tissus à sortir ({groupedDemands.length})
             </h2>
             <p className="text-[11px] text-gray-500">
-              Regroupés par tissu, couleur et laise (et non par article) avec le métrage total demandé.
+              Regroupés par tissu, couleur et laize (et non par article) avec le métrage total demandé.
             </p>
           </div>
           {canValidate && (
@@ -581,7 +581,7 @@ function TissusASortirPanel({ canValidate }: { canValidate: boolean }) {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-700">Laise (cm)</label>
+                <label className="mb-1 block text-xs font-semibold text-gray-700">Laize (cm)</label>
                 <Input
                   inputMode="decimal"
                   value={manLaize}
@@ -655,7 +655,7 @@ function TissusASortirPanel({ canValidate }: { canValidate: boolean }) {
                       )}
                       {g.laize_cm != null && (
                         <span className="rounded border border-gray-200 bg-surface px-2 py-0.5 text-xs font-semibold text-ink">
-                          Laise : {g.laize_cm} cm
+                          Laize : {g.laize_cm} cm
                         </span>
                       )}
                     </div>
@@ -808,7 +808,7 @@ function TissusASortirPanel({ canValidate }: { canValidate: boolean }) {
               type="search"
               value={searchTxt}
               onChange={(e) => setSearchTxt(e.target.value)}
-              placeholder="Rechercher tissu, couleur, laise…"
+              placeholder="Rechercher tissu, couleur, laize…"
               className="!min-h-[36px] w-full text-xs"
             />
           </div>
@@ -880,7 +880,7 @@ function TissusASortirPanel({ canValidate }: { canValidate: boolean }) {
                       )}
                       {s.laize_cm != null && (
                         <span className="rounded border border-gray-200 bg-surface px-2 py-0.5 text-xs font-semibold text-ink">
-                          Laise : {s.laize_cm} cm
+                          Laize : {s.laize_cm} cm
                         </span>
                       )}
                     </div>
@@ -1117,7 +1117,7 @@ function TraceurDemandesPanel({ commandes }: { commandes: Commande[] }) {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-gray-700">Laise (cm)</label>
+            <label className="mb-1 block text-xs font-semibold text-gray-700">Laize (cm)</label>
             <Input
               inputMode="decimal"
               value={laize}
@@ -1190,7 +1190,7 @@ function TraceurDemandesPanel({ commandes }: { commandes: Commande[] }) {
                   <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-950">
                     {dm.quantite_m} m
                   </span>
-                  {dm.laize_cm != null && <span className="text-xs text-gray-500">Laise {dm.laize_cm} cm</span>}
+                  {dm.laize_cm != null && <span className="text-xs text-gray-500">Laize {dm.laize_cm} cm</span>}
                 </div>
                 <div className="mt-0.5 text-xs text-gray-500">
                   Envoyée le {formatDateTime(dm.created_at)}

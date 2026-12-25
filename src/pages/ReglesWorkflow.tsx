@@ -74,7 +74,7 @@ export default function ReglesWorkflow() {
         <div>
           <h2 className="font-serif text-lg font-bold">Chaîne automatique</h2>
           <p className="text-xs text-gray-500">
-            Lorsqu'une tâche passe à « Terminé », la tâche de l'étape suivante est créée automatiquement avec les mêmes tissu, laise, plis, images et instructions.
+            Lorsqu'une tâche passe à « Terminé », la tâche de l'étape suivante est créée automatiquement avec les mêmes tissu, laize, plis, images et instructions.
           </p>
         </div>
 

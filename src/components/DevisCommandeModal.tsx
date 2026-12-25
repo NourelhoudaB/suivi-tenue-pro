@@ -565,7 +565,7 @@ export default function DevisCommandeModal({
             <div className="mt-5 flex flex-col gap-2 text-xs text-gray-800">
               <p>Nous restons à votre disposition pour toute information complémentaire.</p>
               <p className="mt-2">Cordialement</p>
-              <p className="font-bold">&quot;BON POUR ACCORD ET EXECUTION DU DEVIS&quot;</p>
+              <p className="font-bold">&quot;BON POUR ACCORD ET EXÉCUTION DU DEVIS&quot;</p>
               <div className="mt-1 rounded bg-gray-100 py-1.5 text-center text-sm font-medium text-gray-700">
                 Merci pour votre Confiance
               </div>

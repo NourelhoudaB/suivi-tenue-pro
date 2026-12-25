@@ -415,7 +415,7 @@ async function buildDevisPdfDoc(data: DevisPdfData) {
   y += 7;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.text('"BON POUR ACCORD ET EXECUTION DU DEVIS"', margin, y);
+  doc.text('"BON POUR ACCORD ET EXÉCUTION DU DEVIS"', margin, y);
 
   y += 5;
   doc.setFillColor(238, 238, 238);

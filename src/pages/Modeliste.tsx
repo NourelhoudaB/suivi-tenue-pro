@@ -328,7 +328,7 @@ function FicheModelisteCard({
           <Input disabled={readOnly} value={tissuCouleur} onChange={(e) => setTissuCouleur(e.target.value)} placeholder="Marron / Noir…" className="mt-0.5 !min-h-[40px] w-full text-xs" />
         </div>
         <div>
-          <label className="text-[10px] font-bold text-brand">Laise (cm)</label>
+          <label className="text-[10px] font-bold text-brand">Laize (cm)</label>
           <Input disabled={readOnly} type="number" step="0.5" value={laize} onChange={(e) => setLaize(e.target.value)} placeholder="150" className="mt-0.5 !min-h-[40px] w-full text-xs" />
         </div>
         <div>
@@ -595,7 +595,7 @@ export default function Modeliste() {
                     )}
                     {ex.nt_ref && <span className="text-gray-600">Réf : <strong>{ex.nt_ref}</strong></span>}
                     {d?.tissu_ref && <span className="text-gray-600">Tissu : <strong>{d.tissu_ref} {d.tissu_couleur}</strong></span>}
-                    {d?.laize_cm != null && <span className="text-gray-600">Laise : <strong>{d.laize_cm} cm</strong></span>}
+                    {d?.laize_cm != null && <span className="text-gray-600">Laize : <strong>{d.laize_cm} cm</strong></span>}
                     {d?.quantite_prevue ? <span className="text-gray-600">Qté : <strong>{d.quantite_prevue} pcs</strong></span> : null}
                   </div>
 

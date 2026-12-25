@@ -578,7 +578,7 @@ function FicheTraceurCard({
               <option key={rt.id} value={rt.id}>
                 {rt.tache_details?.extras?.nt_ref ? `[${rt.tache_details.extras.nt_ref}] ` : ''}
                 {rt.modele || rt.titre}
-                {rt.tache_details?.laize_cm ? ` · Laise ${rt.tache_details.laize_cm}cm` : ''}
+                {rt.tache_details?.laize_cm ? ` · Laize ${rt.tache_details.laize_cm} cm` : ''}
               </option>
             ))}
           </Select>
@@ -600,7 +600,7 @@ function FicheTraceurCard({
           <Input disabled={isDone} value={tissuCouleur} onChange={(e) => setTissuCouleur(e.target.value)} placeholder="Marron / Noir…" className="mt-0.5 !min-h-[40px] w-full text-xs" />
         </div>
         <div>
-          <label className="text-[10px] font-bold text-brand">Laise (cm)</label>
+          <label className="text-[10px] font-bold text-brand">Laize (cm)</label>
           <Input disabled={isDone} type="number" step="0.5" value={laize} onChange={(e) => setLaize(e.target.value)} placeholder="150" className="mt-0.5 !min-h-[40px] w-full text-xs" />
         </div>
         <div>
@@ -975,7 +975,7 @@ function CompactTraceurRow({
           <span><span className="text-gray-500">Tissu :</span> <strong>{fabric}</strong></span>
         )}
         {d?.laize_cm != null && (
-          <span><span className="text-gray-500">Laise :</span> <strong>{d.laize_cm} cm</strong></span>
+          <span><span className="text-gray-500">Laize :</span> <strong>{d.laize_cm} cm</strong></span>
         )}
         {besoin && (
           <span className="rounded bg-amber-50 px-2 py-0.5 font-extrabold text-amber-950">

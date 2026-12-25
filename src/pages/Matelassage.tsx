@@ -227,7 +227,7 @@ function FicheMatelassageEditor({
         )}
         {(d?.laize_cm ?? ptd?.laize_cm) != null && (
           <span>
-            <span className="text-gray-500">Laise :</span> <strong>{d?.laize_cm ?? ptd?.laize_cm} cm</strong>
+            <span className="text-gray-500">Laize :</span> <strong>{d?.laize_cm ?? ptd?.laize_cm} cm</strong>
           </span>
         )}
         <span className="rounded bg-amber-100 px-2 py-0.5 font-extrabold text-amber-950">
@@ -343,7 +343,7 @@ function FicheMatelassageEditor({
                           {tex.nt_ref ? `[${tex.nt_ref}] ` : ''}{tr.titre}
                           {td?.tissu_ref ? ` · ${td.tissu_ref}` : ''}
                           {td?.tissu_couleur ? ` (${td.tissu_couleur})` : ''}
-                          {td?.laize_cm ? ` · Laise ${td.laize_cm}cm` : ''}
+                          {td?.laize_cm ? ` · Laize ${td.laize_cm} cm` : ''}
                         </span>
                         <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_JOUR_CLASSES[tr.statut]}`}>
                           {STATUT_JOUR_LABELS[tr.statut]}

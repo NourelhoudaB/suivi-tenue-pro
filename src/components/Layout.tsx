@@ -69,6 +69,17 @@ export default function Layout() {
                 <span className={refreshing ? 'inline-block animate-spin' : ''}>↻</span>
                 <span className="hidden sm:inline">{refreshing ? 'MAJ…' : 'Actualiser'}</span>
               </button>
+              {(profile?.role === 'commercial' || profile?.role === 'graphiste') && (
+                <Link
+                  to="/nouvelle-commande"
+                  className="flex min-h-[36px] items-center justify-center gap-1 rounded-lg bg-brand px-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-brand-dark sm:min-h-[38px] sm:px-3"
+                  aria-label="Nouvelle commande"
+                  title="Créer une nouvelle commande"
+                >
+                  <span>+</span>
+                  <span>Commande</span>
+                </Link>
+              )}
               {profile && (
                 <Link
                   to="/mission-du-jour"

@@ -1364,7 +1364,7 @@ export function MissionDuJourPanel({ initialDate, standalone = false }: { initia
                       )}
                       {!isLivree && nonCount > 0 && (
                         <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-brand ring-1 ring-red-200">
-                          ✕ {nonCount} bloqué
+                          ✕ {nonCount} bloqué{nonCount > 1 ? 's' : ''}
                         </span>
                       )}
                     </div>

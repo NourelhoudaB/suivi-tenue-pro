@@ -238,7 +238,7 @@ export default function Home() {
           >
             <div>
               <div className="font-serif text-lg font-bold">Fiche Traceur</div>
-              <div className="text-xs text-white/85">N°T/Ref, laises, tissus, quantités et tracés</div>
+              <div className="text-xs text-white/85">N°T/Ref, laizes, tissus, quantités et tracés</div>
             </div>
             <IconChevron width={22} height={22} />
           </Link>

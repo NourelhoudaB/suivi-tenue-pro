@@ -2631,9 +2631,24 @@ export function CommandesStatusTable({
 }
 
 export default function SuiviCommandes() {
+  const { profile } = useAuth();
+  const canCreateCommande = profile?.role === 'commercial' || profile?.role === 'graphiste';
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle>Suivi des commandes</PageTitle>
+      <PageTitle
+        right={
+          canCreateCommande ? (
+            <Link
+              to="/nouvelle-commande"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-brand px-3.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-brand-dark"
+            >
+              + Nouvelle commande
+            </Link>
+          ) : undefined
+        }
+      >
+        Suivi des commandes
+      </PageTitle>
       <CommandesStatusTable />
     </div>
   );

@@ -260,7 +260,7 @@ function FicheCoupeCard({
                 🧵 {d.tissu_ref} {d.tissu_couleur}
               </span>
             )}
-            {d?.laize_cm != null && <span className="rounded bg-surface px-2 py-0.5 text-gray-700">Laise : {d.laize_cm} cm</span>}
+            {d?.laize_cm != null && <span className="rounded bg-surface px-2 py-0.5 text-gray-700">Laize : {d.laize_cm} cm</span>}
             {d?.nb_plis != null && <span className="rounded bg-amber-50 px-2 py-0.5 text-amber-900">{d.nb_plis} plis</span>}
             {task.started_at && (
               <span className="rounded bg-orange-50 px-2 py-0.5 text-orange-800">

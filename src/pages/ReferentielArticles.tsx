@@ -405,7 +405,7 @@ export default function ReferentielArticles() {
                   </div>
                 ) : (
                   <span className="rounded bg-surface px-2 py-0.5 text-[11px] font-bold uppercase text-gray-600">
-                    {d.statut}
+                    {d.statut === 'validee' ? 'Validée' : 'Refusée'}
                   </span>
                 )}
               </Card>
