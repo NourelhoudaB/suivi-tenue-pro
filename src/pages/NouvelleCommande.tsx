@@ -891,7 +891,7 @@ export default function NouvelleCommande() {
                     <div className="rounded-lg border border-gray-200 bg-surface/40 p-3">
                       <ImagePicker
                         key={`${art.key}-${art.typeLigne}`}
-                        defaultTab={art.typeLigne === 'standard' ? 'catalogue' : 'upload'}
+                        defaultTab="upload"
                         images={art.images}
                         onChange={(imgs) => updateArticle(idx, { images: imgs })}
                         onSelectProductTitle={(title) => {

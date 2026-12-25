@@ -513,9 +513,27 @@ export default function ImagePicker({
         onRemove={(idx) => onChange(images.filter((_, i) => i !== idx))}
       />
 
-      <Btn type="button" variant="ghost" onClick={() => setOpen((o) => !o)} className="text-sm">
-        {open ? 'Fermer le sélecteur d\'images' : '📷 Ajouter une photo / Catalogue Tenue Pro'}
-      </Btn>
+      <div className="flex flex-wrap gap-2">
+        <label className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-brand/50 bg-white px-3 text-xs font-bold text-ink transition-colors hover:border-brand hover:text-brand">
+          <span>{uploading ? 'Compression et envoi…' : '📸 Importer une image (PC / Galerie)'}</span>
+          <input type="file" accept="image/*" className="hidden" disabled={uploading} onChange={handleFile} />
+        </label>
+        <Btn
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            if (open && tab === 'catalogue') {
+              setOpen(false);
+            } else {
+              setTab('catalogue');
+              setOpen(true);
+            }
+          }}
+          className="!min-h-[40px] flex-1 text-xs"
+        >
+          {open && tab === 'catalogue' ? 'Fermer le catalogue' : '📦 Catalogue Tenue Pro / URL'}
+        </Btn>
+      </div>
 
       {open && (
         <div className="rounded border border-gray-200 bg-surface p-3">
@@ -630,11 +648,17 @@ export default function ImagePicker({
 
           {tab === 'upload' && (
             <div className="flex flex-col gap-2">
-              <label className="flex min-h-[52px] cursor-pointer items-center justify-center rounded border-2 border-dashed border-gray-300 bg-white px-4 text-sm font-semibold text-ink hover:border-brand">
-                <span>{uploading ? 'Compression et envoi…' : '📸 Prendre une photo ou choisir dans la galerie'}</span>
-                <input type="file" accept="image/*" capture="environment" className="hidden" disabled={uploading} onChange={handleFile} />
-              </label>
-              <p className="text-[11px] text-gray-500">Compression automatique (~1200px) avant envoi vers Supabase Storage.</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="flex min-h-[52px] cursor-pointer items-center justify-center rounded border-2 border-dashed border-gray-300 bg-white px-4 text-center text-sm font-semibold text-ink hover:border-brand">
+                  <span>{uploading ? 'Compression et envoi…' : '🖼 Choisir une image (PC / Galerie)'}</span>
+                  <input type="file" accept="image/*" className="hidden" disabled={uploading} onChange={handleFile} />
+                </label>
+                <label className="flex min-h-[52px] cursor-pointer items-center justify-center rounded border-2 border-dashed border-gray-300 bg-white px-4 text-center text-sm font-semibold text-ink hover:border-brand">
+                  <span>{uploading ? 'Compression et envoi…' : '📸 Prendre une photo (Caméra)'}</span>
+                  <input type="file" accept="image/*" capture="environment" className="hidden" disabled={uploading} onChange={handleFile} />
+                </label>
+              </div>
+              <p className="text-[11px] text-gray-500">Compression automatique (~2000px) avant envoi vers Supabase Storage.</p>
             </div>
           )}
 
