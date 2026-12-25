@@ -250,6 +250,9 @@ export default function PlanDuJour() {
   const [showEtiqPopup, setShowEtiqPopup] = useState(false);
   const [sfPopupSearch, setSfPopupSearch] = useState('');
   const [sfPopupFilter, setSfPopupFilter] = useState<'all' | 'coupé' | 'pret a couture' | 'en cours'>('all');
+  const [selectedSfLots, setSelectedSfLots] = useState<
+    Array<{ row: SemiFiniStock; restant: number | null; etatDisplay: string; qte: string }>
+  >([]);
 
   const { data: tasks = [], isLoading } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: profiles = [] } = useProfiles();
@@ -840,6 +843,108 @@ export default function PlanDuJour() {
         qc.invalidateQueries({ queryKey: ['tache_modeles'] });
         toast('Modèle enregistré', 'ok');
       }
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const createEtiqOrdersBatch = useMutation({
+    mutationFn: async () => {
+      if (selectedSfLots.length === 0) throw new Error('Sélectionnez au moins un article dans le stock semi-fini');
+      const targetDate = form.task_date || date;
+      let maxOrder = tasks.reduce((m, t) => Math.max(m, t.ordre_affichage), 0);
+
+      for (const item of selectedSfLots) {
+        const { row, restant, etatDisplay, qte } = item;
+        const parsedQte = parseInt(qte, 10);
+        const qteNum = Number.isFinite(parsedQte) && parsedQte > 0 ? parsedQte : Math.max(0, restant ?? 0);
+        if (restant != null && qteNum > restant) {
+          throw new Error(`Quantité demandée (${qteNum}) supérieure au disponible (${restant} pcs) pour ${row.article}`);
+        }
+        maxOrder += 1;
+        const titre = `${row.article}${row.couleur ? ` · ${row.couleur}` : ''}${row.taille ? ` (T.${row.taille})` : ''}`;
+
+        const extras: Record<string, string> = {
+          semi_fini_stock_id: row.id,
+          semi_fini_etat: etatDisplay,
+        };
+        if (qteNum > 0) extras.semi_fini_qte_remise = String(qteNum);
+        if (form.etiquetage_operateur.trim()) extras.etiquetage_operateur = form.etiquetage_operateur.trim();
+        if (form.etiquetage_destination) extras.etiquetage_destination = form.etiquetage_destination;
+
+        const { data: newT, error: insErr } = await supabase
+          .from('taches_jour')
+          .insert({
+            date: targetDate,
+            role_cible: 'etiquetage',
+            assigne_a: form.assigne_a || null,
+            commande_id: null,
+            ordre_id: null,
+            modele: row.article,
+            titre,
+            instructions: form.instructions.trim(),
+            priorite: form.priorite || 'normale',
+            type_travail: 'fabrication',
+            echeance: form.echeance || null,
+            origine: 'manuelle',
+            statut: 'a_faire',
+            ordre_affichage: maxOrder,
+          })
+          .select('id')
+          .single();
+        if (insErr) throw insErr;
+
+        const { error: detErr } = await supabase.from('tache_details').upsert(
+          {
+            tache_id: newT.id,
+            tissu_ref: '',
+            tissu_couleur: row.couleur || '',
+            tissu_dispo_m: null,
+            laize_cm: null,
+            nb_plis: null,
+            fournisseur: '',
+            longueur_matelas: null,
+            lot: '',
+            tailles: row.taille && qteNum > 0 ? [{ taille: row.taille, quantite: qteNum }] : [],
+            quantite_prevue: qteNum,
+            extras,
+          },
+          { onConflict: 'tache_id' },
+        );
+        if (detErr) throw detErr;
+
+        if (qteNum > 0) {
+          const { error: dedErr } = await supabase.rpc('deduire_stock_semi_fini', {
+            p_semi_fini_id: row.id,
+            p_quantite: qteNum,
+            p_type_mouvement: 'remise_etiquetage',
+            p_commande_id: null,
+            p_tache_id: newT.id,
+            p_destination: form.etiquetage_destination || '',
+            p_operateur: form.etiquetage_operateur.trim() || '',
+            p_note: `Remis à Étiquetage (${titre})`,
+            p_date: targetDate,
+          });
+          if (dedErr) {
+            await supabase.from('taches_jour').delete().eq('id', newT.id);
+            throw new Error(dedErr.message);
+          }
+        }
+      }
+      return selectedSfLots.length;
+    },
+    onSuccess: (count) => {
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
+      setSelectedSfLots([]);
+      setShowEtiqPopup(false);
+      setShowForm(false);
+      toast(
+        count > 1
+          ? `✔ ${count} ordres Étiquetage indépendants créés dans Tâches du jour`
+          : `✔ Ordre Étiquetage créé dans Tâches du jour`,
+        'ok',
+      );
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -2065,7 +2170,7 @@ export default function PlanDuJour() {
                 <div>
                   <h2 className="font-serif text-lg font-bold tracking-tight">Donner un ordre à l'Étiquetage</h2>
                   <p className="mt-0.5 text-xs text-white/70">
-                    Choisissez l'opératrice, la destination et le lot disponible en stock semi-fini
+                    Choisissez l'opératrice, la destination et un ou plusieurs lots du stock semi-fini (1 ordre indépendant par article)
                   </p>
                 </div>
                 <button
@@ -2205,50 +2310,95 @@ export default function PlanDuJour() {
                             : row.etat.toLowerCase() === 'en cours'
                               ? 'bg-orange-50 text-orange-800 border-orange-200'
                               : 'bg-blue-50 text-blue-800 border-blue-200';
-                        const selected = form.semi_fini_stock_id === row.id;
+                        const selectedItem = selectedSfLots.find((s) => s.row.id === row.id);
+                        const selected = Boolean(selectedItem);
                         return (
-                          <button
+                          <div
                             key={row.id}
-                            type="button"
                             onClick={() => {
-                              setForm((f) => ({
-                                ...f,
-                                titre: `${row.article}${row.couleur ? ` · ${row.couleur}` : ''}`,
-                                modele: row.article,
-                                tissu_couleur: row.couleur,
-                                tailles_txt: row.taille && restant ? `${row.taille}:${restant}` : (row.taille || f.tailles_txt),
-                                quantite_prevue: restant != null ? String(restant) : f.quantite_prevue,
-                                semi_fini_qte_remise: restant != null ? String(restant) : f.semi_fini_qte_remise,
-                                semi_fini_stock_id: row.id,
-                                semi_fini_etat: etatDisplay,
-                              }));
+                              setSelectedSfLots((prev) => {
+                                if (prev.some((s) => s.row.id === row.id)) {
+                                  return prev.filter((s) => s.row.id !== row.id);
+                                }
+                                return [
+                                  ...prev,
+                                  {
+                                    row,
+                                    restant,
+                                    etatDisplay,
+                                    qte: restant != null ? String(restant) : '',
+                                  },
+                                ];
+                              });
                             }}
-                            className={`flex w-full items-center justify-between gap-3 border-l-4 px-3.5 py-2.5 text-left text-xs transition-colors ${
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedSfLots((prev) =>
+                                  prev.some((s) => s.row.id === row.id)
+                                    ? prev.filter((s) => s.row.id !== row.id)
+                                    : [...prev, { row, restant, etatDisplay, qte: restant != null ? String(restant) : '' }],
+                                );
+                              }
+                            }}
+                            className={`flex w-full cursor-pointer items-center justify-between gap-3 border-l-4 px-3.5 py-2.5 text-left text-xs transition-colors ${
                               selected
                                 ? 'border-l-brand bg-red-50/50'
                                 : 'border-l-transparent hover:bg-surface/70'
                             }`}
                           >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                {selected && <span className="font-bold text-brand">✔</span>}
-                                <span className="truncate font-semibold text-ink">{row.article}</span>
-                              </div>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-gray-500">
-                                {row.couleur && <span>{row.couleur}</span>}
-                                {row.taille && <span className="font-medium text-gray-700">T. {row.taille}</span>}
-                                <span>{formatDate(row.date_entree)}</span>
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              <span
+                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] font-extrabold ${
+                                  selected
+                                    ? 'border-brand bg-brand text-white'
+                                    : 'border-gray-300 bg-white text-transparent'
+                                }`}
+                              >
+                                ✓
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate font-semibold text-ink">{row.article}</div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-gray-500">
+                                  {row.couleur && <span>{row.couleur}</span>}
+                                  {row.taille && <span className="font-medium text-gray-700">T. {row.taille}</span>}
+                                  <span>{formatDate(row.date_entree)}</span>
+                                </div>
                               </div>
                             </div>
-                            <div className="flex shrink-0 items-center gap-2">
+                            <div
+                              className="flex shrink-0 items-center gap-2"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <span className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${etatCls}`}>
                                 {etatDisplay}
                               </span>
-                              <span className="min-w-[54px] rounded-md bg-surface px-2 py-0.5 text-center font-bold text-brand">
-                                {restant != null ? `${restant} pcs` : '—'}
-                              </span>
+                              {selected && selectedItem ? (
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={restant ?? undefined}
+                                    value={selectedItem.qte}
+                                    onChange={(e) =>
+                                      setSelectedSfLots((prev) =>
+                                        prev.map((s) => (s.row.id === row.id ? { ...s, qte: e.target.value } : s)),
+                                      )
+                                    }
+                                    aria-label={`Quantité pour ${row.article}`}
+                                    className="h-7 w-16 rounded border border-brand bg-white px-1.5 text-center text-xs font-extrabold text-brand focus:outline-none"
+                                  />
+                                  <span className="text-[10px] text-gray-500">/{restant ?? '—'}</span>
+                                </div>
+                              ) : (
+                                <span className="min-w-[54px] rounded-md bg-surface px-2 py-0.5 text-center font-bold text-brand">
+                                  {restant != null ? `${restant} pcs` : '—'}
+                                </span>
+                              )}
                             </div>
-                          </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -2257,13 +2407,24 @@ export default function PlanDuJour() {
               </div>
             </div>
 
-            {/* Pied du modal avec récapitulatif en direct */}
+            {/* Pied du modal avec récapitulatif multi-sélection & création directe d'ordres indépendants */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-surface px-5 py-3">
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
-                {form.modele ? (
-                  <span className="rounded bg-white px-2 py-0.5 font-semibold text-ink shadow-sm">{form.modele}</span>
+                {selectedSfLots.length > 0 ? (
+                  <>
+                    <span className="rounded bg-ink px-2 py-0.5 font-bold text-white">
+                      {selectedSfLots.length} article{selectedSfLots.length > 1 ? 's' : ''} choisi{selectedSfLots.length > 1 ? 's' : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSfLots([])}
+                      className="text-[11px] font-semibold text-gray-500 underline hover:text-brand"
+                    >
+                      Effacer
+                    </button>
+                  </>
                 ) : (
-                  <span className="italic text-gray-400">Aucun lot sélectionné</span>
+                  <span className="italic text-gray-400">Cochez un ou plusieurs articles ci-dessus</span>
                 )}
                 {form.etiquetage_operateur && (
                   <span className="rounded bg-brand/10 px-2 py-0.5 font-semibold text-brand">
@@ -2276,9 +2437,46 @@ export default function PlanDuJour() {
                   </span>
                 )}
               </div>
-              <Btn type="button" onClick={() => setShowEtiqPopup(false)} className="!min-h-[38px] px-4 text-xs">
-                ✔ Valider &amp; appliquer
-              </Btn>
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedSfLots.length === 1 && (
+                  <Btn
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      const { row, restant, etatDisplay, qte } = selectedSfLots[0];
+                      const qVal = qte || (restant != null ? String(restant) : '');
+                      setForm((f) => ({
+                        ...f,
+                        titre: `${row.article}${row.couleur ? ` · ${row.couleur}` : ''}`,
+                        modele: row.article,
+                        tissu_couleur: row.couleur,
+                        tailles_txt: row.taille && qVal ? `${row.taille}:${qVal}` : (row.taille || f.tailles_txt),
+                        quantite_prevue: qVal || f.quantite_prevue,
+                        semi_fini_qte_remise: qVal || f.semi_fini_qte_remise,
+                        semi_fini_stock_id: row.id,
+                        semi_fini_etat: etatDisplay,
+                      }));
+                      setSelectedSfLots([]);
+                      setShowEtiqPopup(false);
+                    }}
+                    className="!min-h-[38px] px-3 text-xs"
+                  >
+                    Remplir le formulaire
+                  </Btn>
+                )}
+                <Btn
+                  type="button"
+                  disabled={selectedSfLots.length === 0 || createEtiqOrdersBatch.isPending}
+                  onClick={() => createEtiqOrdersBatch.mutate()}
+                  className="!min-h-[38px] px-4 text-xs"
+                >
+                  {createEtiqOrdersBatch.isPending
+                    ? 'Création…'
+                    : selectedSfLots.length > 1
+                      ? `✔ Créer ${selectedSfLots.length} ordres séparés`
+                      : "✔ Créer l'ordre"}
+                </Btn>
+              </div>
             </div>
           </div>
         </div>
