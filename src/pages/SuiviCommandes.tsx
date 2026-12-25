@@ -13,7 +13,7 @@ import {
   useCommandeImages,
   type BranchStatus,
 } from '../lib/planJour';
-import { DESTINATION_LABELS, isRdOrExpress, ROLE_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS } from '../lib/constants';
+import { DESTINATION_LABELS, EMPLACEMENTS_PERSO, isRdOrExpress, ROLE_LABELS, STATUT_LIGNE_CLASSES, STATUT_LIGNE_LABELS, TYPES_MARQUAGE } from '../lib/constants';
 import { generateBonCommandePdf } from '../lib/bonCommandePdf';
 import { formatSpecsSummary } from '../lib/articleSpecs';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
@@ -266,6 +266,10 @@ export function CommandesStatusTable({
     quantite_a_produire: number;
     surplus_destination: SurplusDestination | '';
     motif_ecart_production: string;
+    type_ligne: TypeLigne;
+    marquage: string;
+    emplacement: string;
+    existingSpecs: ArticleSpecs | null;
     rd_express_qte_faite?: number;
   }[]>([]);
   const [openHistoryCmdId, setOpenHistoryCmdId] = useState<string | null>(null);
@@ -341,6 +345,10 @@ export function CommandesStatusTable({
         quantite_a_produire: l.quantite_a_produire ?? l.quantite,
         surplus_destination: l.surplus_destination ?? '',
         motif_ecart_production: l.motif_ecart_production ?? '',
+        type_ligne: l.type_ligne ?? 'personnalise',
+        marquage: l.specs?.marquage ?? '',
+        emplacement: l.specs?.emplacement ?? '',
+        existingSpecs: l.specs ?? null,
         rd_express_qte_faite: l.rd_express_qte_faite ?? 0,
       })),
     );
@@ -359,6 +367,10 @@ export function CommandesStatusTable({
         quantite_a_produire: 1,
         surplus_destination: '',
         motif_ecart_production: '',
+        type_ligne: prev[prev.length - 1]?.type_ligne ?? 'personnalise',
+        marquage: prev[prev.length - 1]?.marquage ?? 'DTF',
+        emplacement: prev[prev.length - 1]?.emplacement ?? '',
+        existingSpecs: null,
       },
     ]);
   }
@@ -424,6 +436,14 @@ export function CommandesStatusTable({
         const cleanMotif = el.motif_ecart_production.trim();
         const cleanTaille = el.taille.trim() || 'U';
         const cleanCouleur = el.couleur.trim() || 'Standard';
+        const cleanTypeLigne: TypeLigne = el.type_ligne === 'standard' ? 'standard' : 'personnalise';
+        const cleanMarquage = el.marquage.trim();
+        const cleanEmplacement = cleanMarquage === 'Sans marquage' ? '' : el.emplacement.trim();
+        const nextSpecs: ArticleSpecs = { ...(el.existingSpecs ?? {}) };
+        if (cleanMarquage) nextSpecs.marquage = cleanMarquage;
+        else delete nextSpecs.marquage;
+        if (cleanEmplacement) nextSpecs.emplacement = cleanEmplacement;
+        else delete nextSpecs.emplacement;
 
         if (el.isNew) {
           const artNom = el.article.trim();
@@ -453,6 +473,7 @@ export function CommandesStatusTable({
             commande_id: cmd.id,
             modele_id: modeleId,
             article_id: el.articleId ?? null,
+            specs: nextSpecs,
             taille: cleanTaille,
             couleur: cleanCouleur,
             quantite: cleanQte,
@@ -461,8 +482,8 @@ export function CommandesStatusTable({
             motif_ecart_production: cleanMotif,
             ordo_confirme_at: new Date().toISOString(),
             ordo_confirme_by: session?.user.id ?? null,
-            type_ligne: 'personnalise',
-            statut_ligne: 'en_production',
+            type_ligne: cleanTypeLigne,
+            statut_ligne: cleanTypeLigne === 'standard' ? 'a_reserver' : 'en_production',
           });
           if (insErr) throw insErr;
         } else {
@@ -470,6 +491,9 @@ export function CommandesStatusTable({
           const origQProd = orig?.quantite_a_produire ?? orig?.quantite ?? cleanQte;
           const origDest = orig?.surplus_destination ?? null;
           const origMotif = orig?.motif_ecart_production ?? '';
+          const origTypeLigne: TypeLigne = orig?.type_ligne === 'standard' ? 'standard' : 'personnalise';
+          const origMarquage = orig?.specs?.marquage ?? '';
+          const origEmplacement = orig?.specs?.emplacement ?? '';
           if (
             !orig ||
             orig.taille !== cleanTaille ||
@@ -477,7 +501,10 @@ export function CommandesStatusTable({
             orig.quantite !== cleanQte ||
             origQProd !== cleanQProd ||
             origDest !== cleanSurplusDest ||
-            origMotif !== cleanMotif
+            origMotif !== cleanMotif ||
+            origTypeLigne !== cleanTypeLigne ||
+            origMarquage !== cleanMarquage ||
+            origEmplacement !== cleanEmplacement
           ) {
             const { error: lErr } = await supabase
               .from('commande_lignes')
@@ -488,6 +515,8 @@ export function CommandesStatusTable({
                 quantite_a_produire: cleanQProd,
                 surplus_destination: cleanSurplusDest,
                 motif_ecart_production: cleanMotif,
+                type_ligne: cleanTypeLigne,
+                specs: nextSpecs,
                 ordo_confirme_at: new Date().toISOString(),
                 ordo_confirme_by: session?.user.id ?? null,
               })
@@ -1627,6 +1656,9 @@ export function CommandesStatusTable({
                       <datalist id="suivi-edit-tailles-datalist">
                         {TAILLES_EDIT_RAPIDES.map((t) => <option key={t} value={t} />)}
                       </datalist>
+                      <datalist id="suivi-edit-emplacements-datalist">
+                        {EMPLACEMENTS_PERSO.map((emp) => <option key={emp} value={emp} />)}
+                      </datalist>
                       {editLines.map((el, li) => {
                         const surplus = Math.max(0, (Number(el.quantite_a_produire) || 0) - (Number(el.quantite) || 0));
                         const belowCmd = (Number(el.quantite_a_produire) || 0) < (Number(el.quantite) || 0);
@@ -1735,6 +1767,83 @@ export function CommandesStatusTable({
                                   </button>
                                 )}
                               </div>
+                            </div>
+
+                            {/* Type article (Standard / Personnalisée) + Type de personnalisation (DTF / Broderie / …) + Emplacement */}
+                            <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2 text-[11px]">
+                              <div className="flex items-center gap-1">
+                                <span className="font-bold text-gray-500">Type :</span>
+                                {(['standard', 'personnalise'] as const).map((tl) => (
+                                  <button
+                                    key={tl}
+                                    type="button"
+                                    disabled={el.expedie}
+                                    onClick={() =>
+                                      setEditLines((prev) =>
+                                        prev.map((x, idx) => (idx === li ? { ...x, type_ligne: tl } : x)),
+                                      )
+                                    }
+                                    className={`min-h-[28px] rounded-md border px-2 font-bold transition-colors disabled:opacity-45 ${
+                                      el.type_ligne === tl
+                                        ? tl === 'standard'
+                                          ? 'border-blue-600 bg-blue-600 text-white'
+                                          : 'border-amber-600 bg-amber-600 text-white'
+                                        : 'border-gray-200 bg-surface text-gray-700 hover:border-gray-400'
+                                    }`}
+                                  >
+                                    {tl === 'standard' ? 'Standard' : 'Personnalisée'}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="font-bold text-gray-500">Personnalisation :</span>
+                                {TYPES_MARQUAGE.map((m) => (
+                                  <button
+                                    key={m}
+                                    type="button"
+                                    disabled={el.expedie}
+                                    onClick={() =>
+                                      setEditLines((prev) =>
+                                        prev.map((x, idx) =>
+                                          idx === li
+                                            ? {
+                                                ...x,
+                                                marquage: m,
+                                                emplacement: m === 'Sans marquage' ? '' : x.emplacement,
+                                              }
+                                            : x,
+                                        ),
+                                      )
+                                    }
+                                    className={`min-h-[28px] rounded-md border px-2 font-bold transition-colors disabled:opacity-45 ${
+                                      el.marquage === m
+                                        ? 'border-brand bg-brand text-white'
+                                        : 'border-gray-200 bg-white text-ink hover:border-brand'
+                                    }`}
+                                  >
+                                    {m}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {el.marquage !== 'Sans marquage' && (
+                                <div className="flex min-w-[180px] flex-1 items-center gap-1">
+                                  <span className="shrink-0 font-bold text-gray-500">Emplacement :</span>
+                                  <Input
+                                    list="suivi-edit-emplacements-datalist"
+                                    value={el.emplacement}
+                                    disabled={el.expedie}
+                                    onChange={(e) =>
+                                      setEditLines((prev) =>
+                                        prev.map((x, idx) => (idx === li ? { ...x, emplacement: e.target.value } : x)),
+                                      )
+                                    }
+                                    placeholder="Ex: Cœur / Poitrine, Dos…"
+                                    className="!min-h-[28px] w-full text-[11px]"
+                                  />
+                                </div>
+                              )}
                             </div>
 
                             {/* Bloc Surplus (uniquement si À produire > Commandée) */}
