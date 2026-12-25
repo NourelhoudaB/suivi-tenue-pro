@@ -17,6 +17,8 @@ import {
   DESTINATION_LABELS,
   EMPLACEMENTS_PERSO,
   isRdOrExpress,
+  parseProvenances,
+  PROVENANCE_COMMANDE_OPTIONS,
   ROLE_LABELS,
   STATUT_COMMERCIAL_CLASSES,
   STATUT_COMMERCIAL_LABELS,
@@ -43,6 +45,7 @@ import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../com
 import { StockReceptionsPanel } from '../components/StockReceptionsPanel';
 import { MonthlyArchiveBar, type ArchivePdfRequest } from '../components/MonthlyArchiveBar';
 import DevisCommandeModal, { type DevisSourceCommande } from '../components/DevisCommandeModal';
+import { ProvenancePickerModal } from '../components/ProvenancePickerModal';
 import { useToast } from '../components/Toast';
 
 const TAILLES_EDIT_RAPIDES = ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', 'T1', 'T2', 'T3', 'Standard'];
@@ -55,6 +58,7 @@ interface CommandeSuiviRow {
   statut: string;
   statut_commercial?: StatutCommercialCommande | null;
   statut_livraison?: StatutLivraisonCommande | null;
+  provenance?: string | null;
   notes: string | null;
   commercial_nom: string | null;
   suivi_par?: string | null;
@@ -255,9 +259,11 @@ export function CommandesStatusTable({
   const canEditOrderRole = hasAnyRole(['commercial', 'graphiste', 'ordo']);
   const canDeleteManager = hasAnyRole(['admin', 'responsable', 'ordo']);
   const canEditSuiviStatuts = hasAnyRole(['admin', 'responsable', 'ordo', 'commercial', 'graphiste', 'responsable_stock']);
+  const canEditProvenance = hasAnyRole(['admin', 'responsable', 'ordo', 'commercial', 'graphiste']);
   const qc = useQueryClient();
   const toast = useToast();
   const [devisCommande, setDevisCommande] = useState<DevisSourceCommande | null>(null);
+  const [provenanceModalCmd, setProvenanceModalCmd] = useState<CommandeSuiviRow | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'actives' | 'retard' | 'bloquee' | 'attente_ordo' | 'en_cours' | 'livree'>('actives');
   const [archiveMonth, setArchiveMonth] = useState<string | null>(null);
@@ -265,6 +271,7 @@ export function CommandesStatusTable({
   const [commercialFilter, setCommercialFilter] = useState<string>('all');
   const [statutCommercialFilter, setStatutCommercialFilter] = useState<'all' | '__none__' | StatutCommercialCommande>('all');
   const [statutLivraisonFilter, setStatutLivraisonFilter] = useState<'all' | '__none__' | StatutLivraisonCommande>('all');
+  const [provenanceFilter, setProvenanceFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'personnalise' | 'standard' | 'mixte'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'livraison' | 'priorite'>('recent');
   const [viewMode, setViewMode] = useState<'tableau' | 'cartes'>('tableau');
@@ -647,6 +654,36 @@ export function CommandesStatusTable({
     },
   });
 
+  const updateProvenance = useMutation({
+    mutationFn: async (vars: { commandeId: string; provenance: string }) => {
+      const cleanVal = vars.provenance.trim() || null;
+      const { error } = await supabase.rpc('update_commande_provenance', {
+        p_commande_id: vars.commandeId,
+        p_provenance: cleanVal,
+      });
+      if (error) throw error;
+      return { ...vars, cleanVal };
+    },
+    onMutate: async (vars) => {
+      await qc.cancelQueries({ queryKey: ['commandes', 'suivi'] });
+      const prev = qc.getQueryData<CommandeSuiviRow[]>(['commandes', 'suivi']);
+      const cleanVal = vars.provenance.trim() || null;
+      qc.setQueryData<CommandeSuiviRow[]>(['commandes', 'suivi'], (old) =>
+        (old ?? []).map((c) => (c.id === vars.commandeId ? { ...c, provenance: cleanVal } : c)),
+      );
+      return { prev };
+    },
+    onError: (e: Error, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(['commandes', 'suivi'], ctx.prev);
+      toast(e.message || 'Erreur lors de la mise à jour de la provenance', 'err');
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['commande_historique', res.commandeId] });
+      setProvenanceModalCmd(null);
+      toast(`Provenance mise à jour : ${res.cleanVal ?? 'Non définie'} ✔`, 'ok');
+    },
+  });
+
   const { data: commandes = [], isLoading: loadingCmds } = useQuery({
     queryKey: ['commandes', 'suivi'],
     refetchOnMount: 'always',
@@ -654,7 +691,7 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, statut_commercial, statut_livraison, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, expedie_at, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_pour_ref, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, statut_commercial, statut_livraison, provenance, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, expedie_at, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_pour_ref, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(500);
       if (error) throw error;
@@ -930,12 +967,18 @@ export function CommandesStatusTable({
       if (statutLivraisonFilter !== 'all' && statutLivraisonFilter !== '__none__' && r.cmd.statut_livraison !== statutLivraisonFilter) {
         return false;
       }
+      if (provenanceFilter === '__none__' && r.cmd.provenance) return false;
+      if (provenanceFilter !== 'all' && provenanceFilter !== '__none__') {
+        const provs = parseProvenances(r.cmd.provenance);
+        if (!provs.includes(provenanceFilter)) return false;
+      }
       return matchesOrderSearch(search, [
         r.cmd.reference,
         r.cmd.clients?.telephone,
         r.cmd.clients?.telephone_secours,
         r.cmd.clients?.nom,
         r.cmd.commercial_nom,
+        r.cmd.provenance,
         r.progress.etapeCourante,
         r.detailed.resume,
         r.cmd.notes,
@@ -968,7 +1011,7 @@ export function CommandesStatusTable({
     }
     // Par défaut : En attente en haut, En cours au milieu, Livrées en bas (les plus récentes en premier dans chaque groupe)
     return [...filtered].sort((a, b) => getStatusRank(a) - getStatusRank(b));
-  }, [enriched, search, statusFilter, archiveMonth, typeFilter, commercialFilter, statutCommercialFilter, statutLivraisonFilter, sortBy]);
+  }, [enriched, search, statusFilter, archiveMonth, typeFilter, commercialFilter, statutCommercialFilter, statutLivraisonFilter, provenanceFilter, sortBy]);
 
   if (loadingCmds || loadingTasks) return <Spinner />;
 
@@ -1090,6 +1133,18 @@ export function CommandesStatusTable({
             ✕ Effacer états
           </button>
         )}
+        <select
+          value={provenanceFilter}
+          onChange={(e) => setProvenanceFilter(e.target.value)}
+          aria-label="Filtrer par provenance"
+          className="min-h-[38px] rounded-md border border-gray-200 bg-white px-2.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+        >
+          <option value="all">📍 Toutes provenances</option>
+          <option value="__none__">— Sans provenance</option>
+          {PROVENANCE_COMMANDE_OPTIONS.map((p) => (
+            <option key={p} value={p}>{p}</option>
+          ))}
+        </select>
         <select
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
@@ -1564,6 +1619,34 @@ export function CommandesStatusTable({
                           <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-extrabold text-white">
                             🔥 URGENT
                           </span>
+                        )}
+                        {parseProvenances(cmd.provenance).length > 0 ? (
+                          <button
+                            type="button"
+                            disabled={!canEditProvenance}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (canEditProvenance) setProvenanceModalCmd(cmd);
+                            }}
+                            title={canEditProvenance ? 'Modifier la provenance' : 'Provenance'}
+                            className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900 transition-colors hover:border-brand disabled:cursor-default"
+                          >
+                            📍 {cmd.provenance}
+                          </button>
+                        ) : (
+                          canEditProvenance && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setProvenanceModalCmd(cmd);
+                              }}
+                              title="Définir la provenance"
+                              className="rounded border border-dashed border-gray-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-gray-500 transition-colors hover:border-brand hover:text-brand"
+                            >
+                              + Provenance
+                            </button>
+                          )
                         )}
                         {parsedUrgence && (
                           <span className="rounded bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-ink">
@@ -2630,6 +2713,18 @@ export function CommandesStatusTable({
       {devisCommande && (
         <DevisCommandeModal commande={devisCommande} onClose={() => setDevisCommande(null)} />
       )}
+
+      <ProvenancePickerModal
+        open={Boolean(provenanceModalCmd)}
+        value={provenanceModalCmd?.provenance ?? ''}
+        title={provenanceModalCmd ? `Provenance — ${provenanceModalCmd.reference}` : 'Provenance'}
+        saving={updateProvenance.isPending}
+        onClose={() => setProvenanceModalCmd(null)}
+        onSave={(val) => {
+          if (!provenanceModalCmd) return;
+          updateProvenance.mutate({ commandeId: provenanceModalCmd.id, provenance: val });
+        }}
+      />
     </div>
   );
 }

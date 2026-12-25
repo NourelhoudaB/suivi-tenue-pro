@@ -320,3 +320,31 @@ export const STATUT_LIVRAISON_LABELS: Record<string, string> = Object.fromEntrie
 export const STATUT_LIVRAISON_CLASSES: Record<string, string> = Object.fromEntries(
   STATUT_LIVRAISON_OPTIONS.map((o) => [o.value, o.cls]),
 );
+
+export const PROVENANCE_COMMANDE_OPTIONS = [
+  'Appel téléphonique',
+  'Page Facebook',
+  'Site web',
+  'Instagram',
+  'WhatsApp',
+  'TikTok',
+  'Google',
+  'Magasin',
+  'Autre(s)',
+  'Réclamation test',
+  'Commentaires',
+  'Prospections',
+  'Clients',
+] as const;
+
+export function parseProvenances(raw?: string | null): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function formatProvenances(list: string[]): string {
+  return [...new Set(list.map((s) => s.trim()).filter(Boolean))].join(', ');
+}

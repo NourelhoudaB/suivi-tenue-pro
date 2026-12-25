@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { hasBroderie, hasDTF } from '../lib/constants';
+import { hasBroderie, hasDTF, parseProvenances } from '../lib/constants';
 import { todayDateStr, useCatalogueProduits } from '../lib/planJour';
 import type { ArticleSpecs, ClientRecord, ProduitFiniStock, TypeLigne } from '../lib/types';
 import type { SmartOption } from '../lib/fuzzyMatch';
@@ -27,6 +27,7 @@ import { Btn, Card, Input, PageTitle, Select } from '../components/ui';
 import ImagePicker, { type PickedImage } from '../components/ImagePicker';
 import { SmartCombobox } from '../components/SmartCombobox';
 import { ArticlePicker } from '../components/ArticlePicker';
+import { ProvenancePickerModal } from '../components/ProvenancePickerModal';
 import { useToast } from '../components/Toast';
 
 type TypeMarquage = 'DTF' | 'Broderie' | 'Broderie + DTF' | 'Sans marquage';
@@ -155,6 +156,8 @@ export default function NouvelleCommande() {
   const [estUrgent, setEstUrgent] = useState(false);
   const [dateLivraison, setDateLivraison] = useState('');
   const [noteUrgence, setNoteUrgence] = useState('');
+  const [provenance, setProvenance] = useState('');
+  const [showProvenanceModal, setShowProvenanceModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   // 2. Articles multiples (chacun avec ses propres tailles/couleurs/personnalisation/photos)
@@ -453,6 +456,7 @@ export default function NouvelleCommande() {
           commercial_nom: commName,
           suivi_par: suiviPar.trim(),
           est_urgent: estUrgent,
+          provenance: provenance.trim() || null,
         })
         .select('id')
         .single();
@@ -651,6 +655,7 @@ export default function NouvelleCommande() {
       setEstUrgent(false);
       setDateLivraison('');
       setNoteUrgence('');
+      setProvenance('');
       setArticles([createEmptyArticle()]);
     },
     onError: (e: Error) => toast(e.message, 'err'),
@@ -817,6 +822,28 @@ export default function NouvelleCommande() {
                   />
                   🔥 Marquer cette commande comme URGENTE
                 </label>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 block text-xs font-semibold text-gray-700">
+                  Provenance de la commande
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowProvenanceModal(true)}
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 text-xs font-bold text-ink transition-colors hover:border-brand hover:text-brand"
+                  >
+                    <span>📍 {provenance ? 'Modifier la provenance' : 'Choisir la provenance…'}</span>
+                  </button>
+                  {parseProvenances(provenance).map((p) => (
+                    <span
+                      key={p}
+                      className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-900"
+                    >
+                      {p}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
           </Card>
@@ -1222,6 +1249,17 @@ export default function NouvelleCommande() {
             </Btn>
           </Card>
 
+          {/* Modale Provenance */}
+          <ProvenancePickerModal
+            open={showProvenanceModal}
+            value={provenance}
+            onClose={() => setShowProvenanceModal(false)}
+            onSave={(val) => {
+              setProvenance(val);
+              setShowProvenanceModal(false);
+            }}
+          />
+
           {/* Modale Récapitulatif avant validation */}
           {showConfirmModal && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -1261,6 +1299,10 @@ export default function NouvelleCommande() {
                     <span className="text-gray-500">Commercial :</span>{' '}
                     <strong className="text-ink">{commercialNom.trim()}</strong>
                     {suiviPar.trim() && <span className="text-gray-600"> · Suivi : {suiviPar.trim()}</span>}
+                  </div>
+                  <div>
+                    <span className="text-gray-500">Provenance :</span>{' '}
+                    <strong className="text-ink">{provenance.trim() || 'Non précisée'}</strong>
                   </div>
                   <div>
                     <span className="text-gray-500">Livraison :</span>{' '}
