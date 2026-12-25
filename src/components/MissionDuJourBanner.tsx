@@ -11,10 +11,12 @@ import {
   type BonCommandePdfData,
 } from '../lib/bonCommandePdf';
 import { formatDate } from '../lib/format';
+import { groupByMonth } from '../lib/monthlyArchive';
 import { ROLE_LABELS } from '../lib/constants';
-import type { CatalogueProduit, MissionJour, MissionJourReponse, TaskImage, TypeLigne } from '../lib/types';
+import type { AppRole, CatalogueProduit, MissionJour, MissionJourReponse, TaskImage, TypeLigne } from '../lib/types';
 import { Btn, Input, Select } from './ui';
 import { ImageLightbox, type PickedImage } from './ImagePicker';
+import { MonthlyArchiveBar } from './MonthlyArchiveBar';
 import { useToast } from './Toast';
 
 const PROBLEME_CATEGORIES = [
@@ -56,6 +58,14 @@ function normText(s?: string | null): string {
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** Filtre les missions visibles selon le rôle : R&D et Chaîne Express ne voient que les missions explicitement cochées pour eux. */
+export function filterMissionsForRole(missions: MissionJour[], role?: AppRole | null): MissionJour[] {
+  if (role === 'rd' || role === 'responsable_rd_express') {
+    return missions.filter((m) => Boolean(m.inclure_rd_express));
+  }
+  return missions;
 }
 
 /** Résout la commande associée à une mission (par commande_id ou par référence). */
@@ -207,6 +217,24 @@ export function useActiveMissionsJour() {
         .order('date', { ascending: true })
         .order('priorite_rang', { ascending: true })
         .order('created_at', { ascending: true });
+      if (error) return [] as MissionJour[];
+      return (data ?? []) as MissionJour[];
+    },
+  });
+}
+
+/** Charge l'historique des missions livrées (pour archivage mensuel sans perte de données). */
+export function useDeliveredMissionsJour() {
+  return useQuery({
+    queryKey: ['missions_jour', 'delivered_all'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('missions_jour')
+        .select('*')
+        .eq('statut', 'livree')
+        .order('updated_at', { ascending: false })
+        .order('date', { ascending: false })
+        .limit(500);
       if (error) return [] as MissionJour[];
       return (data ?? []) as MissionJour[];
     },
@@ -519,8 +547,10 @@ function priorityOrderBadgeClass(ordre: number): string {
 
 /** Bandeau compact visible sur TOUS les comptes en haut de l'application dès qu'une Mission du jour est active. */
 export function MissionDuJourStrip() {
+  const { profile } = useAuth();
   const today = todayDateStr();
-  const { data: active = [] } = useActiveMissionsJour();
+  const { data: activeRaw = [] } = useActiveMissionsJour();
+  const active = useMemo(() => filterMissionsForRole(activeRaw, profile?.role), [activeRaw, profile?.role]);
   const [expanded, setExpanded] = useState(false);
   const [zoomImg, setZoomImg] = useState<PickedImage | null>(null);
   const [bonMissionId, setBonMissionId] = useState<string | null>(null);
@@ -685,7 +715,7 @@ export function MissionDuJourStrip() {
 }
 
 /** Carte complète Mission du jour : lecture pour TOUS les comptes + gestion pour Ordo & Manager. */
-export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
+export function MissionDuJourPanel({ initialDate, standalone = false }: { initialDate?: string; standalone?: boolean }) {
   const { profile, hasAnyRole } = useAuth();
   const canManage = hasAnyRole(['ordo', 'responsable']);
   const qc = useQueryClient();
@@ -700,25 +730,45 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
   const [clientNom, setClientNom] = useState('');
   const [objectif, setObjectif] = useState('');
   const [rang, setRang] = useState('1');
+  const [inclureRdExpress, setInclureRdExpress] = useState(false);
   const [zoomImg, setZoomImg] = useState<PickedImage | null>(null);
   const [bonMissionId, setBonMissionId] = useState<string | null>(null);
   const [nonFormMissionId, setNonFormMissionId] = useState<string | null>(null);
   const [nonCategorie, setNonCategorie] = useState<string>('manque_stock');
   const [nonMotif, setNonMotif] = useState('');
+  const [archiveMonth, setArchiveMonth] = useState<string | null>(null);
 
   const { data: missionsByDate = [] } = useMissionsJour(selectedDate);
   const { data: activeAllMissions = [] } = useActiveMissionsJour();
-  const missions = useMemo(() => {
-    if (canManage) return missionsByDate;
+  const { data: deliveredAllMissions = [] } = useDeliveredMissionsJour();
+
+  // Missions actives uniquement (les livrées s'écartent complètement de la page active vers les archives mensuelles)
+  const activeMissions = useMemo(() => {
+    if (canManage) return missionsByDate.filter((m) => m.statut === 'en_cours');
     const seen = new Set<string>();
     const merged: MissionJour[] = [];
     for (const m of [...activeAllMissions, ...missionsByDate]) {
+      if (m.statut !== 'en_cours') continue;
       if (seen.has(m.id)) continue;
       seen.add(m.id);
       merged.push(m);
     }
-    return merged;
-  }, [canManage, missionsByDate, activeAllMissions]);
+    return filterMissionsForRole(merged, profile?.role);
+  }, [canManage, missionsByDate, activeAllMissions, profile?.role]);
+
+  const deliveredBuckets = useMemo(() => {
+    const visibleDelivered = canManage
+      ? deliveredAllMissions
+      : filterMissionsForRole(deliveredAllMissions, profile?.role);
+    return groupByMonth(visibleDelivered, (m) => m.updated_at || m.date);
+  }, [canManage, deliveredAllMissions, profile?.role]);
+
+  const activeArchiveBucket = useMemo(
+    () => (archiveMonth ? deliveredBuckets.find((b) => b.key === archiveMonth) ?? null : null),
+    [archiveMonth, deliveredBuckets],
+  );
+
+  const missions = archiveMonth ? (activeArchiveBucket?.items ?? []) : activeMissions;
   const enriched = useMissionsEnriched(missions);
 
   const missionIds = useMemo(() => missions.map((m) => m.id), [missions]);
@@ -820,7 +870,7 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
     queryFn: async () => {
       const { data } = await supabase
         .from('commandes')
-        .select('id, reference, date_livraison, clients(nom)')
+        .select('id, reference, date_livraison, chaine_production, clients(nom)')
         .neq('statut', 'termine')
         .order('date_livraison', { ascending: true, nullsFirst: false })
         .limit(100);
@@ -828,6 +878,7 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
         id: string;
         reference: string;
         date_livraison: string | null;
+        chaine_production?: string | null;
         clients?: { nom: string } | null;
       }[];
     },
@@ -847,19 +898,62 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
         priorite_rang: nextRang,
         objectif: obj || "Priorité de livraison aujourd'hui — focus équipe",
         statut: 'en_cours',
+        inclure_rd_express: inclureRdExpress,
         created_by_nom: profile?.full_name ?? '',
       });
       if (error) throw new Error(error.message);
+
+      if (inclureRdExpress && commandeId) {
+        const selectedCmd = commandes.find((c) => c.id === commandeId);
+        if (selectedCmd?.chaine_production === 'rd' || selectedCmd?.chaine_production === 'chaine_express') {
+          await supabase
+            .from('commandes')
+            .update({
+              rd_express_priorite_active: true,
+              rd_express_ordre: nextRang,
+            })
+            .eq('id', commandeId);
+        }
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['missions_jour'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
       setCommandeId('');
       setCommandeRef('');
       setClientNom('');
       setObjectif('');
       setRang(String(missions.length + 2));
+      setInclureRdExpress(false);
       setShowAdd(false);
-      toast("Mission du jour publiée pour toute l'équipe ✔", 'ok');
+      toast(
+        inclureRdExpress
+          ? "Mission du jour publiée (incluant R&D & Chaîne Express) ✔"
+          : "Mission du jour publiée pour toute l'équipe ✔",
+        'ok',
+      );
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const toggleRdExpress = useMutation({
+    mutationFn: async (m: MissionJour) => {
+      const next = !Boolean(m.inclure_rd_express);
+      const { error } = await supabase
+        .from('missions_jour')
+        .update({ inclure_rd_express: next })
+        .eq('id', m.id);
+      if (error) throw new Error(error.message);
+      return next;
+    },
+    onSuccess: (next) => {
+      qc.invalidateQueries({ queryKey: ['missions_jour'] });
+      toast(
+        next
+          ? 'Mission ajoutée aux comptes R&D & Chaîne Express ✔'
+          : 'Mission retirée des comptes R&D & Chaîne Express',
+        next ? 'ok' : 'info',
+      );
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -869,10 +963,16 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
       const next = m.statut === 'livree' ? 'en_cours' : 'livree';
       const { error } = await supabase.from('missions_jour').update({ statut: next }).eq('id', m.id);
       if (error) throw new Error(error.message);
+      return next;
     },
-    onSuccess: () => {
+    onSuccess: (next) => {
       qc.invalidateQueries({ queryKey: ['missions_jour'] });
-      toast('Statut Mission du jour mis à jour ✔', 'ok');
+      toast(
+        next === 'livree'
+          ? 'Commande livrée — archivée dans le mois (historique conservé) ✔'
+          : 'Mission remise dans les priorités en cours ✔',
+        'ok',
+      );
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -901,7 +1001,7 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
-  if (!canManage && missions.length === 0) return null;
+  if (!standalone && !canManage && activeMissions.length === 0 && deliveredBuckets.length === 0) return null;
 
   const activeBonMission = bonMissionId ? missions.find((m) => m.id === bonMissionId) : null;
   const activeBonMeta = activeBonMission ? enriched[activeBonMission.id] : null;
@@ -931,18 +1031,24 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
             <>
               <button
                 type="button"
-                onClick={() => setSelectedDate(today)}
+                onClick={() => {
+                  setArchiveMonth(null);
+                  setSelectedDate(today);
+                }}
                 className={`min-h-[32px] rounded-md border px-2.5 text-[11px] font-bold ${
-                  selectedDate === today ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'
+                  !archiveMonth && selectedDate === today ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'
                 }`}
               >
                 Aujourd&apos;hui
               </button>
               <button
                 type="button"
-                onClick={() => setSelectedDate(tomorrow)}
+                onClick={() => {
+                  setArchiveMonth(null);
+                  setSelectedDate(tomorrow);
+                }}
                 className={`min-h-[32px] rounded-md border px-2.5 text-[11px] font-bold ${
-                  selectedDate === tomorrow ? 'border-blue-700 bg-blue-700 text-white' : 'border-gray-300 bg-white text-ink'
+                  !archiveMonth && selectedDate === tomorrow ? 'border-blue-700 bg-blue-700 text-white' : 'border-gray-300 bg-white text-ink'
                 }`}
               >
                 Demain
@@ -951,7 +1057,8 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
                 type="button"
                 variant={showAdd ? 'ghost' : 'primary'}
                 onClick={() => {
-                  setRang(String(missions.length + 1));
+                  setArchiveMonth(null);
+                  setRang(String(activeMissions.length + 1));
                   setShowAdd((v) => !v);
                 }}
                 className="!min-h-[32px] px-3 text-xs font-bold"
@@ -1036,6 +1143,32 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
             className="!min-h-[38px] w-full text-xs"
           />
 
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-purple-200 bg-purple-50/70 px-3 py-2 text-xs">
+            <span className="font-bold text-purple-950">
+              ⚡ Envoyer vers Chaîne R&amp;D &amp; Express ?
+            </span>
+            <div className="inline-flex rounded-lg border border-purple-300 bg-white p-0.5 font-bold">
+              <button
+                type="button"
+                onClick={() => setInclureRdExpress(false)}
+                className={`min-h-[30px] rounded-md px-3 text-xs transition-colors ${
+                  !inclureRdExpress ? 'bg-ink text-white shadow-sm' : 'text-gray-600 hover:text-ink'
+                }`}
+              >
+                Non
+              </button>
+              <button
+                type="button"
+                onClick={() => setInclureRdExpress(true)}
+                className={`min-h-[30px] rounded-md px-3 text-xs transition-colors ${
+                  inclureRdExpress ? 'bg-purple-600 text-white shadow-sm' : 'text-purple-800 hover:text-purple-950'
+                }`}
+              >
+                ✔ Oui
+              </button>
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2">
             <Btn type="button" variant="ghost" onClick={() => setShowAdd(false)} className="!min-h-[34px] text-xs">
               Annuler
@@ -1094,9 +1227,40 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
         </div>
       )}
 
+      {/* Boutons d'archives mensuelles : les commandes faites et livrées s'écartent de la page active sans perte d'historique */}
+      {deliveredBuckets.length > 0 && (
+        <div className="mt-3">
+          <MonthlyArchiveBar
+            title="Archives livrées par mois"
+            buckets={deliveredBuckets}
+            selectedMonth={archiveMonth}
+            onSelectMonth={setArchiveMonth}
+            toggleable
+            backLabel="← Retour aux priorités en cours"
+            compact
+          />
+        </div>
+      )}
+
+      {archiveMonth && activeArchiveBucket && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-950">
+          <span>
+            📁 Archive <strong>{activeArchiveBucket.label}</strong> — {activeArchiveBucket.count} commande{activeArchiveBucket.count > 1 ? 's' : ''} faite{activeArchiveBucket.count > 1 ? 's' : ''} et livrée{activeArchiveBucket.count > 1 ? 's' : ''} (historique conservé)
+          </span>
+        </div>
+      )}
+
       {missions.length === 0 ? (
         <p className="mt-3 rounded-lg border border-dashed border-amber-300 bg-white/80 px-3 py-2 text-xs text-gray-600">
-          Aucune mission prioritaire définie pour le {formatDate(selectedDate)}. Cliquez sur <strong>+ Priorité</strong> pour indiquer à toute l&apos;équipe quelles commandes livrer en premier.
+          {archiveMonth ? (
+            <>Aucune commande livrée enregistrée pour ce mois.</>
+          ) : canManage ? (
+            <>
+              Aucune mission prioritaire en cours pour le {formatDate(selectedDate)}. Cliquez sur <strong>+ Priorité</strong> pour indiquer à toute l&apos;équipe quelles commandes livrer en premier.
+            </>
+          ) : (
+            <>Aucune mission prioritaire en cours pour votre compte actuellement.</>
+          )}
         </p>
       ) : (
         <div className="mt-3 flex flex-col gap-2.5">
@@ -1135,7 +1299,7 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {m.commande_ref && (
-                          <span className={`font-mono text-xs font-extrabold ${isLivree ? 'line-through' : 'text-ink'}`}>
+                          <span className="font-mono text-xs font-extrabold text-ink">
                             {m.commande_ref}
                           </span>
                         )}
@@ -1160,6 +1324,11 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
                         {isLivree && (
                           <span className="rounded bg-green-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
                             ✔ Livrée
+                          </span>
+                        )}
+                        {m.inclure_rd_express && (
+                          <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900 ring-1 ring-purple-200">
+                            R&amp;D / Express
                           </span>
                         )}
                       </div>
@@ -1310,6 +1479,25 @@ export function MissionDuJourPanel({ initialDate }: { initialDate?: string }) {
 
                     {canManage && (
                       <>
+                        {!isLivree && (
+                          <button
+                            type="button"
+                            disabled={toggleRdExpress.isPending}
+                            onClick={() => toggleRdExpress.mutate(m)}
+                            title={
+                              m.inclure_rd_express
+                                ? 'Retirer des comptes R&D & Chaîne Express'
+                                : 'Ajouter aussi aux comptes R&D & Chaîne Express'
+                            }
+                            className={`min-h-[28px] rounded border px-2 text-[11px] font-bold transition-colors ${
+                              m.inclure_rd_express
+                                ? 'border-purple-400 bg-purple-600 text-white hover:bg-purple-700'
+                                : 'border-gray-300 bg-white text-gray-600 hover:border-purple-400 hover:text-purple-800'
+                            }`}
+                          >
+                            {m.inclure_rd_express ? '☑ R&D / Express' : '☐ R&D / Express'}
+                          </button>
+                        )}
                         {!isLivree && (
                           <>
                             <button

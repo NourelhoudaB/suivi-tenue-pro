@@ -283,6 +283,7 @@ export default function MaJournee() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [savingCr, setSavingCr] = useState(false);
   const [searchCmd, setSearchCmd] = useState('');
+  const [showDoneTasks, setShowDoneTasks] = useState(false);
 
   const uid = session?.user.id ?? '';
   const myTasks = useMemo(() => {
@@ -305,7 +306,11 @@ export default function MaJournee() {
   );
   const { data: imagesByCmd } = useCommandeImages(myCmdIds);
 
-  const doneCount = myTasks.filter((t) => t.statut === 'termine').length;
+  const activeTasks = useMemo(() => myTasks.filter((t) => t.statut !== 'termine'), [myTasks]);
+  const doneTasks = useMemo(() => myTasks.filter((t) => t.statut === 'termine'), [myTasks]);
+  const displayedTasks = showDoneTasks ? doneTasks : activeTasks;
+
+  const doneCount = doneTasks.length;
   const pct = myTasks.length ? Math.round((doneCount / myTasks.length) * 100) : 0;
 
   function openCr(task: TacheJour, targetStatut: StatutTacheJour) {
@@ -422,21 +427,51 @@ export default function MaJournee() {
             <div className="h-full rounded-full bg-green-600 transition-all" style={{ width: `${pct}%` }} />
           </div>
 
-          <Input
-            type="search"
-            placeholder="Rechercher par N° commande (ex: CMD-…), client, article…"
-            value={searchCmd}
-            onChange={(e) => setSearchCmd(e.target.value)}
-            className="!min-h-[40px] w-full text-xs"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              type="search"
+              placeholder="Rechercher par N° commande (ex: CMD-…), client, article…"
+              value={searchCmd}
+              onChange={(e) => setSearchCmd(e.target.value)}
+              className="!min-h-[40px] min-w-[200px] flex-1 text-xs"
+            />
+            <div className="inline-flex rounded-lg border border-gray-200 bg-gray-100 p-0.5 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setShowDoneTasks(false)}
+                className={`min-h-[34px] rounded-md px-3 transition-colors ${
+                  !showDoneTasks ? 'bg-ink text-white shadow-sm' : 'text-gray-600 hover:text-ink'
+                }`}
+              >
+                Actives ({activeTasks.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowDoneTasks(true)}
+                className={`min-h-[34px] rounded-md px-3 transition-colors ${
+                  showDoneTasks ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-800 hover:text-emerald-950'
+                }`}
+              >
+                📁 Terminées ({doneTasks.length})
+              </button>
+            </div>
+          </div>
 
           {isLoading ? (
             <Spinner />
-          ) : !myTasks.length ? (
-            <Empty text="Aucune tâche prévue aujourd'hui." />
+          ) : !displayedTasks.length ? (
+            <Empty
+              text={
+                showDoneTasks
+                  ? 'Aucune tâche terminée sur cette période.'
+                  : doneTasks.length > 0
+                    ? 'Toutes vos tâches sont terminées ✔ — retrouvez-les dans « 📁 Terminées ».'
+                    : "Aucune tâche prévue aujourd'hui."
+              }
+            />
           ) : (
             <div className="flex flex-col gap-3">
-              {myTasks.map((t) => (
+              {displayedTasks.map((t) => (
                 <TaskCard
                   key={t.id}
                   rawTask={t}

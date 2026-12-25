@@ -17,6 +17,7 @@ import { DESTINATION_LABELS, isRdOrExpress, ROLE_LABELS, STATUT_LIGNE_CLASSES, S
 import { generateBonCommandePdf } from '../lib/bonCommandePdf';
 import { formatSpecsSummary } from '../lib/articleSpecs';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
+import { getMonthKey, groupByMonth, resolveCommandeDeliveryDate } from '../lib/monthlyArchive';
 import { getActiveClientPhone } from '../lib/phone';
 import type { ArticleSpecs, DemandeManqueOrdo, StatutLigne, SurplusDestination, TacheJour, TypeLigne } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
@@ -25,6 +26,7 @@ import { ArticlePicker } from '../components/ArticlePicker';
 import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StockReceptionsPanel } from '../components/StockReceptionsPanel';
+import { MonthlyArchiveBar } from '../components/MonthlyArchiveBar';
 import DevisCommandeModal, { type DevisSourceCommande } from '../components/DevisCommandeModal';
 import { useToast } from '../components/Toast';
 
@@ -70,6 +72,7 @@ interface CommandeSuiviRow {
     ordo_confirme_at?: string | null;
     ordo_confirme_by?: string | null;
     expedie: boolean;
+    expedie_at?: string | null;
     type_ligne?: TypeLigne;
     statut_ligne?: StatutLigne;
     qte_reservee?: number;
@@ -237,7 +240,8 @@ export function CommandesStatusTable({
   const toast = useToast();
   const [devisCommande, setDevisCommande] = useState<DevisSourceCommande | null>(null);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'retard' | 'bloquee' | 'attente_ordo' | 'en_cours' | 'livree'>('all');
+  const [statusFilter, setStatusFilter] = useState<'actives' | 'retard' | 'bloquee' | 'attente_ordo' | 'en_cours' | 'livree'>('actives');
+  const [archiveMonth, setArchiveMonth] = useState<string | null>(null);
   const [commercialFilter, setCommercialFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'personnalise' | 'standard' | 'mixte'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'livraison' | 'priorite'>('recent');
@@ -549,9 +553,9 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_pour_ref, modeles(nom))')
+        .select('id, reference, date_commande, date_livraison, statut, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, expedie_at, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_pour_ref, modeles(nom))')
         .order('created_at', { ascending: false })
-        .limit(120);
+        .limit(500);
       if (error) throw error;
       return (data ?? []) as unknown as CommandeSuiviRow[];
     },
@@ -664,6 +668,8 @@ export function CommandesStatusTable({
         (hasRuptureAlert ? 30 : 0) +
         (isTrulyPendingOrdo ? 20 : 0) +
         (progress.livree ? -100 : 0);
+      const deliveryDate = resolveCommandeDeliveryDate(c);
+      const deliveryMonthKey = getMonthKey(deliveryDate);
       return {
         cmd: c,
         tasks,
@@ -683,25 +689,37 @@ export function CommandesStatusTable({
         isOverdue,
         hasUrgence,
         priorityScore,
+        deliveryDate,
+        deliveryMonthKey,
       };
     });
   }, [commandes, tasksByCommande, manquesByCommande, todayIso]);
 
   const counts = useMemo(() => {
+    let actives = 0;
     let retard = 0;
     let bloquee = 0;
     let attenteOrdo = 0;
     let enCours = 0;
     let livree = 0;
     for (const r of enriched) {
-      if (r.isOverdue) retard++;
-      if (r.isBlocked) bloquee++;
-      if (r.isTrulyPendingOrdo) attenteOrdo++;
-      if (!r.progress.livree && !r.isTrulyPendingOrdo) enCours++;
-      if (r.progress.livree) livree++;
+      if (r.progress.livree) {
+        livree++;
+      } else {
+        actives++;
+        if (r.isOverdue) retard++;
+        if (r.isBlocked) bloquee++;
+        if (r.isTrulyPendingOrdo) attenteOrdo++;
+        if (!r.isTrulyPendingOrdo) enCours++;
+      }
     }
-    return { all: enriched.length, retard, bloquee, attenteOrdo, enCours, livree };
+    return { actives, retard, bloquee, attenteOrdo, enCours, livree };
   }, [enriched]);
+
+  const deliveredBuckets = useMemo(
+    () => groupByMonth(enriched.filter((r) => r.progress.livree), (r) => r.deliveryDate),
+    [enriched],
+  );
 
   const commerciauxList = useMemo(() => {
     const map = new Map<string, number>();
@@ -718,11 +736,15 @@ export function CommandesStatusTable({
 
   const rows = useMemo(() => {
     const filtered = enriched.filter((r) => {
-      if (statusFilter === 'retard' && !r.isOverdue) return false;
-      if (statusFilter === 'bloquee' && !r.isBlocked) return false;
-      if (statusFilter === 'attente_ordo' && !r.isTrulyPendingOrdo) return false;
+      if (statusFilter === 'actives' && r.progress.livree) return false;
+      if (statusFilter === 'retard' && (!r.isOverdue || r.progress.livree)) return false;
+      if (statusFilter === 'bloquee' && (!r.isBlocked || r.progress.livree)) return false;
+      if (statusFilter === 'attente_ordo' && (!r.isTrulyPendingOrdo || r.progress.livree)) return false;
       if (statusFilter === 'en_cours' && (r.progress.livree || r.isTrulyPendingOrdo)) return false;
-      if (statusFilter === 'livree' && !r.progress.livree) return false;
+      if (statusFilter === 'livree') {
+        if (!r.progress.livree) return false;
+        if (archiveMonth && archiveMonth !== 'all' && r.deliveryMonthKey !== archiveMonth) return false;
+      }
       if (typeFilter !== 'all' && r.detailed.typeCommande !== typeFilter) return false;
       if (commercialFilter !== 'all' && (r.cmd.commercial_nom ?? '').trim().toLowerCase() !== commercialFilter.toLowerCase()) {
         return false;
@@ -739,19 +761,31 @@ export function CommandesStatusTable({
       ]);
     });
 
+    const getStatusRank = (r: (typeof filtered)[number]) => {
+      if (r.progress.livree) return 2; // En bas : Livrées
+      if (r.isTrulyPendingOrdo) return 0; // En haut : En attente
+      return 1; // Au milieu : En cours / En production
+    };
+
     if (sortBy === 'livraison') {
       return [...filtered].sort((a, b) => {
-        if (a.progress.livree !== b.progress.livree) return a.progress.livree ? 1 : -1;
+        const rankDiff = getStatusRank(a) - getStatusRank(b);
+        if (rankDiff !== 0) return rankDiff;
         const da = a.cmd.date_livraison ?? '9999-12-31';
         const db = b.cmd.date_livraison ?? '9999-12-31';
         return da.localeCompare(db);
       });
     }
     if (sortBy === 'priorite') {
-      return [...filtered].sort((a, b) => b.priorityScore - a.priorityScore);
+      return [...filtered].sort((a, b) => {
+        const rankDiff = getStatusRank(a) - getStatusRank(b);
+        if (rankDiff !== 0) return rankDiff;
+        return b.priorityScore - a.priorityScore;
+      });
     }
-    return filtered;
-  }, [enriched, search, statusFilter, typeFilter, commercialFilter, sortBy]);
+    // Par défaut : En attente en haut, En cours au milieu, Livrées en bas (les plus récentes en premier dans chaque groupe)
+    return [...filtered].sort((a, b) => getStatusRank(a) - getStatusRank(b));
+  }, [enriched, search, statusFilter, archiveMonth, typeFilter, commercialFilter, sortBy]);
 
   if (loadingCmds || loadingTasks) return <Spinner />;
 
@@ -760,19 +794,26 @@ export function CommandesStatusTable({
       {/* 1. Bandeau KPI & filtres d'état cliquables */}
       <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
         {([
-          { k: 'all', label: 'Toutes', count: counts.all, activeCls: 'border-ink bg-ink text-white', idleCls: 'border-gray-200 bg-white text-ink hover:border-gray-400' },
+          { k: 'actives', label: 'Actives', count: counts.actives, activeCls: 'border-ink bg-ink text-white', idleCls: 'border-gray-200 bg-white text-ink hover:border-gray-400' },
           { k: 'attente_ordo', label: 'Attente Ordo', count: counts.attenteOrdo, activeCls: 'border-amber-500 bg-amber-500 text-white', idleCls: counts.attenteOrdo > 0 ? 'border-amber-200 bg-amber-50/70 text-amber-950 hover:border-amber-400' : 'border-gray-200 bg-white text-gray-500' },
           { k: 'en_cours', label: 'En production', count: counts.enCours, activeCls: 'border-blue-600 bg-blue-600 text-white', idleCls: 'border-gray-200 bg-white text-ink hover:border-blue-300' },
           { k: 'bloquee', label: 'Bloquées', count: counts.bloquee, activeCls: 'border-brand bg-brand text-white', idleCls: counts.bloquee > 0 ? 'border-red-200 bg-red-50 text-brand hover:border-brand' : 'border-gray-200 bg-white text-gray-500' },
           { k: 'retard', label: 'En retard', count: counts.retard, activeCls: 'border-brand bg-brand text-white', idleCls: counts.retard > 0 ? 'border-red-200 bg-red-50 text-brand hover:border-brand' : 'border-gray-200 bg-white text-gray-500' },
-          { k: 'livree', label: 'Livrées', count: counts.livree, activeCls: 'border-emerald-600 bg-emerald-600 text-white', idleCls: 'border-gray-200 bg-white text-emerald-800 hover:border-emerald-400' },
+          { k: 'livree', label: '📁 Livrées', count: counts.livree, activeCls: 'border-emerald-600 bg-emerald-600 text-white', idleCls: 'border-emerald-200 bg-emerald-50/60 text-emerald-900 hover:border-emerald-400' },
         ] as const).map((item) => {
           const active = statusFilter === item.k;
           return (
             <button
               key={item.k}
               type="button"
-              onClick={() => setStatusFilter(item.k)}
+              onClick={() => {
+                setStatusFilter(item.k);
+                if (item.k === 'livree') {
+                  setArchiveMonth((prev) => prev ?? deliveredBuckets[0]?.key ?? 'all');
+                } else {
+                  setArchiveMonth(null);
+                }
+              }}
               className={`flex flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors ${
                 active ? item.activeCls : item.idleCls
               }`}
@@ -785,6 +826,27 @@ export function CommandesStatusTable({
           );
         })}
       </div>
+
+      {/* Barre d'archives mensuelles en haut uniquement quand on consulte l'onglet Livrées */}
+      {statusFilter === 'livree' && deliveredBuckets.length > 0 && (
+        <MonthlyArchiveBar
+          title="Archives commandes livrées par mois"
+          buckets={deliveredBuckets}
+          selectedMonth={archiveMonth ?? 'all'}
+          onSelectMonth={(monthKey) => {
+            if (monthKey === null) {
+              setStatusFilter('actives');
+              setArchiveMonth(null);
+            } else {
+              setStatusFilter('livree');
+              setArchiveMonth(monthKey);
+            }
+          }}
+          allowAll
+          toggleable
+          backLabel="← Retour aux commandes actives"
+        />
+      )}
 
       {/* 2. Barre de recherche, tri, filtre type & mode compact/déplié */}
       <div className="flex flex-wrap items-center gap-2">
@@ -2012,6 +2074,23 @@ export function CommandesStatusTable({
           })}
         </div>
       )}
+      {/* En bas : Archives mensuelles des commandes livrées (En attente en haut → En cours au milieu → Livrées en bas) */}
+      {statusFilter !== 'livree' && deliveredBuckets.length > 0 && (
+        <MonthlyArchiveBar
+          title="Commandes livrées — Archives par mois"
+          buckets={deliveredBuckets}
+          selectedMonth={null}
+          onSelectMonth={(monthKey) => {
+            if (monthKey) {
+              setStatusFilter('livree');
+              setArchiveMonth(monthKey);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+          }}
+          allowAll
+        />
+      )}
+
       {devisCommande && (
         <DevisCommandeModal commande={devisCommande} onClose={() => setDevisCommande(null)} />
       )}

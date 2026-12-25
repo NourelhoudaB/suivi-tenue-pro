@@ -766,6 +766,7 @@ export interface MissionJour {
   priorite_rang: number;
   objectif: string;
   statut: 'en_cours' | 'livree';
+  inclure_rd_express?: boolean;
   created_by: string | null;
   created_by_nom: string;
   created_at: string;

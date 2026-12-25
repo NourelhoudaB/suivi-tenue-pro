@@ -7,6 +7,8 @@ import { ToggleExpedie, type EtatExpedition } from '../components/ToggleExpedie'
 import { generateBonLivraisonPdf, printBonCommandePdf, resolveTypeMarquageLabel } from '../lib/bonCommandePdf';
 import { useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime } from '../lib/format';
+import { groupByMonth } from '../lib/monthlyArchive';
+import { MonthlyArchiveBar } from '../components/MonthlyArchiveBar';
 import { useToast } from '../components/Toast';
 
 interface Row {
@@ -48,6 +50,7 @@ export default function AExpedier() {
   const qc = useQueryClient();
   const toast = useToast();
   const [tab, setTab] = useState<'a_expedier' | 'livrees'>('a_expedier');
+  const [archiveMonth, setArchiveMonth] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [q, setQ] = useState('');
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
@@ -74,7 +77,7 @@ export default function AExpedier() {
         .select('id, commande_id, taille, couleur, quantite, expedie, expedie_at, etat_expedition, qte_livree, modeles(code, nom), commandes(reference, clients(nom))')
         .eq('expedie', true)
         .order('expedie_at', { ascending: false, nullsFirst: false })
-        .limit(80);
+        .limit(500);
       if (error) throw error;
       return (data ?? []) as unknown as DeliveredRow[];
     },
@@ -121,7 +124,7 @@ export default function AExpedier() {
     return [...map.values()];
   }, [data, q, statusFilter]);
 
-  const deliveredGroups = useMemo(() => {
+  const allDeliveredGroups = useMemo(() => {
     const query = q.trim().toLowerCase();
     const filtered = delivered.filter(
       (r) =>
@@ -136,6 +139,28 @@ export default function AExpedier() {
     }
     return [...map.values()];
   }, [delivered, q]);
+
+  const deliveredMonthBuckets = useMemo(
+    () =>
+      groupByMonth(allDeliveredGroups, (ls) => {
+        let latest: string | null = null;
+        for (const r of ls) {
+          if (r.expedie_at && (!latest || r.expedie_at > latest)) latest = r.expedie_at;
+        }
+        return latest;
+      }),
+    [allDeliveredGroups],
+  );
+
+  const effectiveArchiveMonth =
+    archiveMonth && (archiveMonth === 'all' || deliveredMonthBuckets.some((b) => b.key === archiveMonth))
+      ? archiveMonth
+      : deliveredMonthBuckets[0]?.key ?? 'all';
+
+  const deliveredGroups = useMemo(() => {
+    if (effectiveArchiveMonth === 'all') return allDeliveredGroups;
+    return deliveredMonthBuckets.find((b) => b.key === effectiveArchiveMonth)?.items ?? [];
+  }, [allDeliveredGroups, deliveredMonthBuckets, effectiveArchiveMonth]);
 
   async function undoDelivered(row: DeliveredRow) {
     setUndoBusy(row.id);
@@ -230,7 +255,7 @@ export default function AExpedier() {
         onChange={setTab}
         options={[
           { v: 'a_expedier', label: `📦 À expédier (${kpis.lignes})` },
-          { v: 'livrees', label: '✔ Livrées récemment (Annuler)' },
+          { v: 'livrees', label: '📁 Archives livrées (par mois)' },
         ]}
       />
 
@@ -272,10 +297,21 @@ export default function AExpedier() {
       {tab === 'livrees' ? (
         loadingDelivered ? (
           <Spinner />
-        ) : deliveredGroups.length === 0 ? (
-          <Empty text="Aucune ligne livrée récemment." />
+        ) : allDeliveredGroups.length === 0 ? (
+          <Empty text="Aucune commande livrée enregistrée." />
         ) : (
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-4">
+            <MonthlyArchiveBar
+              title="Commandes livrées par mois"
+              buckets={deliveredMonthBuckets}
+              selectedMonth={effectiveArchiveMonth}
+              onSelectMonth={(m) => setArchiveMonth(m ?? 'all')}
+              allowAll
+            />
+            {deliveredGroups.length === 0 ? (
+              <Empty text="Aucune commande livrée pour ce mois." />
+            ) : (
+              <div className="flex flex-col gap-5">
             {deliveredGroups.map((ls) => {
               const first = ls[0];
               const totalPcs = ls.reduce((s, r) => s + r.quantite, 0);
@@ -333,6 +369,8 @@ export default function AExpedier() {
                 </article>
               );
             })}
+              </div>
+            )}
           </div>
         )
       ) : isLoading ? (

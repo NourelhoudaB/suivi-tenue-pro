@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMissionBonCommandeData,
+  filterMissionsForRole,
   findMissionCommande,
   resolveMissionArticleImages,
   type MissionCommandeDetail,
 } from './MissionDuJourBanner';
 import { filterImagesForOrderedArticles } from '../lib/bonCommandePdf';
-import type { CatalogueProduit, TaskImage } from '../lib/types';
+import type { CatalogueProduit, MissionJour, TaskImage } from '../lib/types';
 
 const sampleCmd: MissionCommandeDetail = {
   id: 'cmd-1',
@@ -123,5 +124,32 @@ describe('MissionDuJourBanner helpers', () => {
     ];
     const filtered = filterImagesForOrderedArticles(imgs, ['BLOUSE NOIR col chemise']);
     expect(filtered.map((i) => i.titre)).toEqual(['Noir-devant', 'Blouse Médicale — Noir']);
+  });
+
+  it('filters missions for R&D and Chaîne Express accounts using inclure_rd_express', () => {
+    const base: MissionJour = {
+      id: 'm-1',
+      date: '2026-12-24',
+      commande_id: null,
+      commande_ref: 'CMD-1',
+      client_nom: 'Client A',
+      priorite_rang: 1,
+      objectif: 'Test',
+      statut: 'en_cours',
+      inclure_rd_express: false,
+      created_by: null,
+      created_by_nom: 'Ordo',
+      created_at: '2026-12-24T08:00:00Z',
+      updated_at: '2026-12-24T08:00:00Z',
+    };
+    const list: MissionJour[] = [
+      base,
+      { ...base, id: 'm-2', commande_ref: 'CMD-2', inclure_rd_express: true },
+    ];
+
+    expect(filterMissionsForRole(list, 'coupe').map((m) => m.id)).toEqual(['m-1', 'm-2']);
+    expect(filterMissionsForRole(list, 'ordo').map((m) => m.id)).toEqual(['m-1', 'm-2']);
+    expect(filterMissionsForRole(list, 'responsable_rd_express').map((m) => m.id)).toEqual(['m-2']);
+    expect(filterMissionsForRole(list, 'rd').map((m) => m.id)).toEqual(['m-2']);
   });
 });

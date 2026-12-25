@@ -9,9 +9,9 @@ import { ROLE_LABELS, STAGES, STAGE_LABELS, STATUT_CLASSES, STATUT_LABELS } from
 import type { Etape, Statut } from '../lib/types';
 import {
   IconBell, IconCalc, IconCalendar, IconChart, IconCheck, IconChevron,
-  IconLayers, IconReport, IconSettings, IconStock, IconTruck, IconUpload, IconUsers,
+  IconLayers, IconReport, IconSettings, IconStock, IconTarget, IconTruck, IconUpload, IconUsers,
 } from '../components/Icons';
-import { MissionDuJourPanel } from '../components/MissionDuJourBanner';
+import { filterMissionsForRole, useActiveMissionsJour } from '../components/MissionDuJourBanner';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -122,43 +122,14 @@ function useOrdoVisibiliteKpis(enabled: boolean) {
   });
 }
 
-function useRdExpressPrioritesOrdo(enabled: boolean) {
-  return useQuery({
-    queryKey: ['commandes', 'rd_express_priorites_ordo'],
-    enabled,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('commandes')
-        .select('id, reference, date_livraison, chaine_production, rd_express_ordre, rd_express_recu_at, rd_express_finition, clients(nom)')
-        .in('chaine_production', ['rd', 'chaine_express'])
-        .eq('rd_express_priorite_active', true)
-        .eq('rd_express_finition', false)
-        .order('rd_express_ordre', { ascending: true, nullsFirst: false })
-        .order('created_at', { ascending: true })
-        .limit(30);
-      if (error) return [];
-      return (data ?? []) as unknown as {
-        id: string;
-        reference: string;
-        date_livraison: string | null;
-        chaine_production: string | null;
-        rd_express_ordre: number | null;
-        rd_express_recu_at: string | null;
-        clients?: { nom: string } | null;
-      }[];
-    },
-  });
-}
-
 export default function Home() {
   const { session, profile } = useAuth();
   const toShip = useToShipCount();
   const { data: notifs } = useNotifications();
+  const { data: activeMissions = [] } = useActiveMissionsJour();
   const [showMore, setShowMore] = useState(false);
   const stockKpis = useStockDashboardKpis(profile?.role === 'responsable_stock');
   const ordoKpis = useOrdoVisibiliteKpis(profile?.role === 'ordo' || profile?.role === 'responsable');
-  const isRdExpressAccount = profile?.role === 'responsable_rd_express' || profile?.role === 'rd';
-  const rdExpressPrios = useRdExpressPrioritesOrdo(isRdExpressAccount);
   const canSeeEchanges = !!profile && ['ordo', 'responsable', 'commercial', 'graphiste', 'admin'].includes(profile.role);
   const { data: unreadEchanges = 0 } = useQuery({
     queryKey: ['commande_echanges', 'unread_count', session?.user.id],
@@ -178,6 +149,7 @@ export default function Home() {
   const r = profile.role;
   const worker = (STAGES as string[]).includes(r);
   const unreadNotifs = notifs?.filter((n) => !n.lu && n.type !== 'message').length ?? 0;
+  const activeMissionCount = filterMissionsForRole(activeMissions, r).length;
 
   return (
     <div className="flex flex-col gap-6">
@@ -186,49 +158,18 @@ export default function Home() {
         <p className="text-xs text-gray-500">Suivi de commande et de production · Tenue Pro</p>
       </div>
 
-      {/* Mission du jour globale : masquée pour R&D et Chaîne Express (qui ne voient que les priorités cliquées par Ordo) */}
-      {!isRdExpressAccount && <MissionDuJourPanel />}
-
-      {isRdExpressAccount && (rdExpressPrios.data?.length ?? 0) > 0 && (
-        <section className="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-3.5">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="font-serif text-sm font-extrabold text-ink">
-              🎯 Commandes prioritaires R&amp;D / Express ({rdExpressPrios.data?.length})
-            </h2>
-            <Link to="/etape/rd-express" className="text-xs font-bold text-brand hover:underline">
-              Ouvrir le poste →
-            </Link>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            {(rdExpressPrios.data ?? []).map((c, idx) => (
-              <Link
-                key={c.id}
-                to="/etape/rd-express"
-                className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-xs hover:border-brand"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-black text-white ${
-                      idx === 0 ? 'bg-brand' : idx === 1 ? 'bg-amber-500' : 'bg-ink'
-                    }`}
-                  >
-                    {idx + 1}
-                  </span>
-                  <span className="truncate font-bold text-ink">{c.clients?.nom || 'Client'}</span>
-                  <span className="font-mono text-[11px] text-gray-500">{c.reference}</span>
-                </div>
-                <span className="shrink-0 text-[11px] font-semibold">
-                  {c.rd_express_recu_at ? (
-                    <span className="text-green-700">✔ Reçue</span>
-                  ) : (
-                    <span className="text-amber-800">À recevoir</span>
-                  )}
-                </span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+      {/* Accès rapide vers la page dédiée Mission du jour (sans encombrer l'accueil) */}
+      <RowLink
+        to="/mission-du-jour"
+        icon={<IconTarget className="text-brand" />}
+        title="Mission du jour — Priorités"
+        sub={
+          activeMissionCount > 0
+            ? `${activeMissionCount} priorité${activeMissionCount > 1 ? 's' : ''} en cours · ouvrir la page dédiée`
+            : 'Consulter ou gérer les priorités de livraison sur la page dédiée'
+        }
+        badge={activeMissionCount}
+      />
 
       {r === 'rd' && (
         <>

@@ -9,9 +9,10 @@ import { forceAppRefresh } from '../lib/pwa';
 import { useTheme } from '../lib/theme';
 import {
   IconBell, IconBox, IconCalc, IconCalendar, IconChart, IconCheck, IconHome,
-  IconLayers, IconLogOut, IconQr, IconReport, IconStock, IconTruck,
+  IconLayers, IconLogOut, IconQr, IconReport, IconStock, IconTarget, IconTruck,
 } from './Icons';
 import InternalMessengerBubble from './InternalMessengerBubble';
+import { filterMissionsForRole, useActiveMissionsJour } from './MissionDuJourBanner';
 
 const ICONS: Record<NavIcon, typeof IconHome> = {
   home: IconHome, box: IconBox, layers: IconLayers, chart: IconChart, bell: IconBell,
@@ -26,10 +27,12 @@ export default function Layout() {
   const online = useOnline();
   const pending = usePendingOps().length;
   const { data: notifs } = useNotifications();
+  const { data: activeMissions = [] } = useActiveMissionsJour();
   useRealtimeSync();
   useOfflineSync();
   useLateAlerts();
   const unread = notifs?.filter((n) => !n.lu && n.type !== 'message').length ?? 0;
+  const activeMissionCount = filterMissionsForRole(activeMissions, profile?.role).length;
   const items = (profile ? (NAV[profile.role] ?? []) : []).filter(Boolean);
 
   return (
@@ -66,6 +69,22 @@ export default function Layout() {
                 <span className={refreshing ? 'inline-block animate-spin' : ''}>↻</span>
                 <span className="hidden sm:inline">{refreshing ? 'MAJ…' : 'Actualiser'}</span>
               </button>
+              {profile && (
+                <Link
+                  to="/mission-du-jour"
+                  className="relative flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50/90 px-2 text-xs font-semibold text-amber-950 transition-colors hover:border-brand hover:text-brand sm:min-h-[38px] sm:px-2.5"
+                  aria-label="Mission du jour"
+                  title="Mission du jour — Priorités"
+                >
+                  <IconTarget width={15} height={15} />
+                  <span className="hidden sm:inline">Mission</span>
+                  {activeMissionCount > 0 && (
+                    <span className="min-w-[18px] rounded-full bg-brand px-1 text-center text-[10px] font-bold text-white">
+                      {activeMissionCount}
+                    </span>
+                  )}
+                </Link>
+              )}
               {profile && (
                 <Link
                   to="/alertes"

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../lib/auth';
 import { useProfiles } from '../lib/queries';
 import {
   formatTailles, mergeTaskAndCommandeImages, parsePltFiles, parseTaillesInput, shiftDate, todayDateStr,
@@ -21,7 +22,7 @@ import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImageP
 import { ArticlePicker } from '../components/ArticlePicker';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { OrdoManquesPanel } from '../components/OrdoManquesPanel';
-import { MissionDuJourPanel } from '../components/MissionDuJourBanner';
+import { useActiveMissionsJour } from '../components/MissionDuJourBanner';
 import { useToast } from '../components/Toast';
 
 interface ComboOption {
@@ -229,6 +230,8 @@ function taskToForm(t: TacheJour): FormState {
 }
 
 export default function PlanDuJour() {
+  const { profile } = useAuth();
+  const isOrdo = profile?.role === 'ordo';
   const qc = useQueryClient();
   const toast = useToast();
   const dp = useDateOrPeriodState();
@@ -518,7 +521,9 @@ export default function PlanDuJour() {
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
-  const filtered = useMemo(() => {
+  const [showDoneTasks, setShowDoneTasks] = useState(false);
+
+  const filteredAll = useMemo(() => {
     return tasks.filter((t) => {
       if (roleTab !== 'all' && t.role_cible !== roleTab) return false;
       if (personFilter === 'unassigned' && t.assigne_a) return false;
@@ -537,6 +542,17 @@ export default function PlanDuJour() {
       ]);
     });
   }, [tasks, roleTab, personFilter, searchCmd]);
+
+  const activeFilteredCount = useMemo(
+    () => filteredAll.filter((t) => t.statut !== 'termine').length,
+    [filteredAll],
+  );
+  const doneFilteredCount = filteredAll.length - activeFilteredCount;
+
+  const filtered = useMemo(
+    () => filteredAll.filter((t) => (showDoneTasks ? t.statut === 'termine' : t.statut !== 'termine')),
+    [filteredAll, showDoneTasks],
+  );
 
   const saveTask = useMutation({
     mutationFn: async (f: FormState) => {
@@ -892,21 +908,32 @@ export default function PlanDuJour() {
   }
 
   const roleUsers = usersForRole(form.role_cible);
+  const { data: activeMissions = [] } = useActiveMissionsJour();
 
   return (
     <div className="flex flex-col gap-4">
       <PageTitle
         right={
-          <Btn onClick={() => { setForm(emptyForm(roleTab === 'all' ? 'modeliste' : roleTab, date)); setShowForm((s) => !s); }}>
-            {showForm ? 'Fermer' : '+ Tâche'}
-          </Btn>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/mission-du-jour"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-950 hover:border-brand hover:text-brand"
+            >
+              <span>🎯 Mission du jour</span>
+              {activeMissions.length > 0 && (
+                <span className="rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                  {activeMissions.length}
+                </span>
+              )}
+            </Link>
+            <Btn onClick={() => { setForm(emptyForm(roleTab === 'all' ? 'modeliste' : roleTab, date)); setShowForm((s) => !s); }}>
+              {showForm ? 'Fermer' : '+ Tâche'}
+            </Btn>
+          </div>
         }
       >
         Plan du jour
       </PageTitle>
-
-      {/* Mission du jour : commandes prioritaires à livrer en premier (visible par tous les comptes) */}
-      <MissionDuJourPanel initialDate={date} />
 
       {/* Manques stock signalés par Responsable Stock -> Arbitrage Ordo */}
       <OrdoManquesPanel />
@@ -1743,20 +1770,48 @@ export default function PlanDuJour() {
           onChange={(e) => setSearchCmd(e.target.value)}
           className="!min-h-[42px] flex-1 text-xs"
         />
-        <Select value={personFilter} onChange={(e) => setPersonFilter(e.target.value)} className="!min-h-[42px] text-xs text-gray-600 sm:w-64">
+        <Select value={personFilter} onChange={(e) => setPersonFilter(e.target.value)} className="!min-h-[42px] text-xs text-gray-600 sm:w-56">
           <option value="all">Toute l'équipe</option>
           <option value="unassigned">Non assignées (À prendre)</option>
           {activeUsers.map((u) => (
             <option key={u.id} value={u.id}>{u.full_name} · {ROLE_LABELS[u.role]}</option>
           ))}
         </Select>
+        <div className="inline-flex shrink-0 rounded-lg border border-gray-200 bg-gray-100 p-0.5 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setShowDoneTasks(false)}
+            className={`min-h-[36px] rounded-md px-3 transition-colors ${
+              !showDoneTasks ? 'bg-ink text-white shadow-sm' : 'text-gray-600 hover:text-ink'
+            }`}
+          >
+            Actives ({activeFilteredCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowDoneTasks(true)}
+            className={`min-h-[36px] rounded-md px-3 transition-colors ${
+              showDoneTasks ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-800 hover:text-emerald-950'
+            }`}
+          >
+            📁 Terminées ({doneFilteredCount})
+          </button>
+        </div>
       </div>
 
       {/* Liste épurée des tâches (clic pour déplier détails & actions) */}
       {isLoading ? (
         <Spinner />
       ) : !filtered.length ? (
-        <Empty text="Aucune tâche pour cette date." />
+        <Empty
+          text={
+            showDoneTasks
+              ? 'Aucune tâche terminée sur cette sélection.'
+              : doneFilteredCount > 0
+                ? 'Toutes les tâches sont terminées ✔ — consultez-les dans « 📁 Terminées ».'
+                : 'Aucune tâche pour cette date.'
+          }
+        />
       ) : (
         <div className="flex flex-col gap-2">
           {filtered.map((t, idx) => {
@@ -1985,10 +2040,12 @@ export default function PlanDuJour() {
           })}
         </div>
       )}
-      {/* Réservation produit existant dans l'Ordre du jour */}
-      <Card className="p-3">
-        <ReservationsStockPanel dateFilter={date} embedded />
-      </Card>
+      {/* Réservation produit existant dans l'Ordre du jour (masqué pour Ordo qui utilise déjà ses propres panneaux dédiés) */}
+      {!isOrdo && (
+        <Card className="p-3">
+          <ReservationsStockPanel dateFilter={date} embedded />
+        </Card>
+      )}
 
       {/* Pop-up Manager : Stock Semi-fini disponible & dispatch Étiquetage */}
       {showEtiqPopup && (

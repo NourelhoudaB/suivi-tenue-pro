@@ -49,6 +49,7 @@ const InventaireJournalier = lazy(() => import('./pages/InventaireJournalier'));
 const ReferentielArticles = lazy(() => import('./pages/ReferentielArticles'));
 const ClientsGestion = lazy(() => import('./pages/ClientsGestion'));
 const RapportErreurs = lazy(() => import('./pages/RapportErreurs'));
+const MissionDuJour = lazy(() => import('./pages/MissionDuJour'));
 
 function ForcePasswordChange({ onDone, onSignOut }: { onDone: () => void; onSignOut: () => void }) {
   const [pwd, setPwd] = useState('');
@@ -189,6 +190,7 @@ export default function App() {
           <Route path="ordres" element={<Guard roles={R.ordres}><Ordres /></Guard>} />
           <Route path="tableau" element={<Guard roles={R.tableau}><Tableau /></Guard>} />
           <Route path="alertes" element={<Alertes />} />
+          <Route path="mission-du-jour" element={<MissionDuJour />} />
           <Route path="equipe" element={<Guard roles={R.equipe}><Equipe /></Guard>} />
           <Route path="plan-du-jour" element={<Guard roles={R.planDuJour}><PlanDuJour /></Guard>} />
           <Route path="ma-journee" element={<Guard roles={R.maJournee}><MaJournee /></Guard>} />
