@@ -525,6 +525,12 @@ export function CommandesStatusTable({
           }
         }
       }
+      // Synchroniser les tâches marquage (supprimer DTF/Broderie non démarrées si retirées, créer la nouvelle si ajoutée)
+      const { error: syncErr } = await supabase.rpc('sync_commande_marquage_tasks', {
+        p_commande_id: cmd.id,
+      });
+      if (syncErr) throw syncErr;
+
       const actorLabel =
         profile?.role === 'ordo'
           ? 'Ordo'
@@ -535,6 +541,7 @@ export function CommandesStatusTable({
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['commandes'] });
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['commande_historique'] });
       setEditingCmdId(null);
       toast('Commande modifiée et enregistrée dans l’historique ✔', 'ok');
