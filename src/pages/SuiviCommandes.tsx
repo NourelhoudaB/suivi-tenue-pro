@@ -274,22 +274,22 @@ export function CommandesStatusTable({
   }[]>([]);
   const [openHistoryCmdId, setOpenHistoryCmdId] = useState<string | null>(null);
 
-  // Quantités déjà reçues / produites par ligne (pour empêcher quantite_a_produire < déjà produite)
-  const { data: editReceptionsByLine = new Map<string, number>() } = useQuery({
-    queryKey: ['stock_receptions', 'edit_guard', editingCmdId],
+  // Quantités déjà reçues / produites par ligne (objet JSON sérialisable pour le cache localStorage)
+  const { data: editReceptionsByLine = {} } = useQuery<Record<string, number>>({
+    queryKey: ['stock_receptions', 'edit_guard_v2', editingCmdId],
     enabled: !!editingCmdId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('stock_receptions')
         .select('commande_ligne_id, quantite')
         .eq('commande_id', editingCmdId!);
-      const map = new Map<string, number>();
-      if (error || !data) return map;
+      const rec: Record<string, number> = {};
+      if (error || !data) return rec;
       for (const r of data as { commande_ligne_id: string | null; quantite: number }[]) {
         if (!r.commande_ligne_id) continue;
-        map.set(r.commande_ligne_id, (map.get(r.commande_ligne_id) ?? 0) + (r.quantite || 0));
+        rec[r.commande_ligne_id] = (rec[r.commande_ligne_id] ?? 0) + (r.quantite || 0);
       }
-      return map;
+      return rec;
     },
   });
 
@@ -382,7 +382,7 @@ export function CommandesStatusTable({
         const cleanQte = Math.max(1, Math.floor(Number(el.quantite) || 1));
         const cleanQProd = Math.max(0, Math.floor(Number(el.quantite_a_produire) || 0));
         const dejaProduite = Math.max(
-          editReceptionsByLine.get(el.id) ?? 0,
+          editReceptionsByLine[el.id] ?? 0,
           Number(el.rd_express_qte_faite ?? 0),
         );
         if (!el.isNew && cleanQProd < dejaProduite) {
@@ -1663,7 +1663,7 @@ export function CommandesStatusTable({
                         const surplus = Math.max(0, (Number(el.quantite_a_produire) || 0) - (Number(el.quantite) || 0));
                         const belowCmd = (Number(el.quantite_a_produire) || 0) < (Number(el.quantite) || 0);
                         const dejaProduite = Math.max(
-                          editReceptionsByLine.get(el.id) ?? 0,
+                          editReceptionsByLine[el.id] ?? 0,
                           Number(el.rd_express_qte_faite ?? 0),
                         );
                         const belowProduced = !el.isNew && (Number(el.quantite_a_produire) || 0) < dejaProduite;
