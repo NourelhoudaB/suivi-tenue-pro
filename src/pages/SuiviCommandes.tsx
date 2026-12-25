@@ -253,6 +253,7 @@ export function CommandesStatusTable({
   const canAccessDevis = hasAnyRole(['commercial', 'ordo', 'responsable', 'admin']);
   const isCommercial = hasAnyRole(['commercial', 'graphiste']);
   const canEditOrderRole = hasAnyRole(['commercial', 'graphiste', 'ordo']);
+  const canDeleteManager = hasAnyRole(['admin', 'responsable', 'ordo']);
   const canEditSuiviStatuts = hasAnyRole(['admin', 'responsable', 'ordo', 'commercial', 'graphiste', 'responsable_stock']);
   const qc = useQueryClient();
   const toast = useToast();
@@ -579,8 +580,11 @@ export function CommandesStatusTable({
 
   const deleteCmd = useMutation({
     mutationFn: async (cmd: CommandeSuiviRow) => {
-      const { error } = await supabase.from('commandes').delete().eq('id', cmd.id);
+      const { data, error } = await supabase.from('commandes').delete().eq('id', cmd.id).select('id');
       if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error('Suppression refusée : vous n\'avez pas les droits ou cette commande est déjà clôturée/livrée.');
+      }
       return cmd;
     },
     onSuccess: (cmd) => {
@@ -1205,7 +1209,7 @@ export function CommandesStatusTable({
             const effectiveUpdSummary = useTaskUpd ? latestTaskUpd!.last_update_summary : cmd.last_update_summary;
             const rawLines = cmd.commande_lignes ?? [];
             const commercialCanEdit = canEditOrderRole && !progress.livree && cmd.statut !== 'termine';
-            const canDeleteThisOrder = isCommercial && !progress.livree && cmd.statut !== 'termine';
+            const canDeleteThisOrder = canDeleteManager || (isCommercial && !progress.livree && cmd.statut !== 'termine');
             const commercialLockReason = 'Commande entièrement livrée';
             const isEditingThis = editingCmdId === cmd.id;
             const isHistoryOpen = openHistoryCmdId === cmd.id;
@@ -1813,7 +1817,7 @@ export function CommandesStatusTable({
                           </>
                         )}
                       </div>
-                      {isExpanded && commercialCanEdit && canDeleteThisOrder && (
+                      {canDeleteThisOrder && (
                         <button
                           type="button"
                           disabled={deleteCmd.isPending}
@@ -1827,7 +1831,7 @@ export function CommandesStatusTable({
                               deleteCmd.mutate(cmd);
                             }
                           }}
-                          className="min-h-[30px] rounded-md border border-transparent px-2 text-[11px] font-semibold text-gray-400 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-brand disabled:opacity-50"
+                          className="min-h-[30px] rounded-md border border-red-200 bg-white px-2.5 text-[11px] font-semibold text-brand transition-colors hover:border-brand hover:bg-red-50 disabled:opacity-50"
                           title="Supprimer cette commande"
                         >
                           🗑 Supprimer
