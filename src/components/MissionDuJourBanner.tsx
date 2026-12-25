@@ -737,6 +737,17 @@ export function MissionDuJourPanel({ initialDate, standalone = false }: { initia
   const [nonCategorie, setNonCategorie] = useState<string>('manque_stock');
   const [nonMotif, setNonMotif] = useState('');
   const [archiveMonth, setArchiveMonth] = useState<string | null>(null);
+  const [expandedMissionIds, setExpandedMissionIds] = useState<Set<string>>(() => new Set());
+  const [showValidatedByMe, setShowValidatedByMe] = useState(false);
+
+  function toggleMissionExpand(id: string) {
+    setExpandedMissionIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   const { data: missionsByDate = [] } = useMissionsJour(selectedDate);
   const { data: activeAllMissions = [] } = useActiveMissionsJour();
@@ -1227,8 +1238,7 @@ export function MissionDuJourPanel({ initialDate, standalone = false }: { initia
         </div>
       )}
 
-      {/* Boutons d'archives mensuelles : les commandes faites et livrées s'écartent de la page active sans perte d'historique */}
-      {deliveredBuckets.length > 0 && (
+      {archiveMonth && deliveredBuckets.length > 0 && (
         <div className="mt-3">
           <MonthlyArchiveBar
             title="Archives livrées par mois"
@@ -1243,400 +1253,457 @@ export function MissionDuJourPanel({ initialDate, standalone = false }: { initia
       )}
 
       {archiveMonth && activeArchiveBucket && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-950">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-950">
           <span>
-            📁 Archive <strong>{activeArchiveBucket.label}</strong> — {activeArchiveBucket.count} commande{activeArchiveBucket.count > 1 ? 's' : ''} faite{activeArchiveBucket.count > 1 ? 's' : ''} et livrée{activeArchiveBucket.count > 1 ? 's' : ''} (historique conservé)
+            📁 Archive <strong>{activeArchiveBucket.label}</strong> — {activeArchiveBucket.count} commande{activeArchiveBucket.count > 1 ? 's' : ''} faite{activeArchiveBucket.count > 1 ? 's' : ''} et livrée{activeArchiveBucket.count > 1 ? 's' : ''}
           </span>
         </div>
       )}
 
-      {missions.length === 0 ? (
-        <p className="mt-3 rounded-lg border border-dashed border-amber-300 bg-white/80 px-3 py-2 text-xs text-gray-600">
-          {archiveMonth ? (
-            <>Aucune commande livrée enregistrée pour ce mois.</>
-          ) : canManage ? (
-            <>
-              Aucune mission prioritaire en cours pour le {formatDate(selectedDate)}. Cliquez sur <strong>+ Priorité</strong> pour indiquer à toute l&apos;équipe quelles commandes livrer en premier.
-            </>
-          ) : (
-            <>Aucune mission prioritaire en cours pour votre compte actuellement.</>
-          )}
-        </p>
-      ) : (
-        <div className="mt-3 flex flex-col gap-2.5">
-          {missions.map((m, idx) => {
-            const displayOrdre = m.statut === 'en_cours' ? idx + 1 : m.priorite_rang;
-            const isTop = displayOrdre === 1 && m.statut === 'en_cours';
-            const isLivree = m.statut === 'livree';
-            const meta = enriched[m.id];
-            const cmd = meta?.cmd ?? null;
-            const imgs = meta?.images ?? [];
-            const lignes = meta?.lignes ?? [];
-            const totalPcs = meta?.totalPcs ?? 0;
+      {(() => {
+        // Pour les services opérationnels : dès qu'ils ont cliqué "✔ OK", la commande s'écarte de la liste active vers un tiroir replié
+        const canHideValidated = Boolean(!archiveMonth && !canManage && profile && profile.role !== 'admin');
+        const primaryMissions = canHideValidated
+          ? missions.filter((m) => {
+              const myRep = (reponsesByMission.get(m.id) ?? []).find((r) => r.service_role === profile?.role);
+              return myRep?.statut !== 'ok';
+            })
+          : missions;
+        const validatedByMeMissions = canHideValidated
+          ? missions.filter((m) => {
+              const myRep = (reponsesByMission.get(m.id) ?? []).find((r) => r.service_role === profile?.role);
+              return myRep?.statut === 'ok';
+            })
+          : [];
 
-            return (
-              <div
-                key={m.id}
-                className={`flex flex-col gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
-                  isLivree
-                    ? 'border-green-200 bg-green-50/70 text-gray-600'
-                    : isTop
-                      ? 'border-brand bg-red-50/60 shadow-sm'
-                      : 'border-amber-200 bg-white'
-                }`}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                    <span
-                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-black ${
-                        isLivree
-                          ? 'bg-green-600 text-white'
-                          : priorityOrderBadgeClass(displayOrdre)
-                      }`}
-                    >
-                      {displayOrdre}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {m.commande_ref && (
-                          <span className="font-mono text-xs font-extrabold text-ink">
-                            {m.commande_ref}
-                          </span>
-                        )}
-                        {m.client_nom && (
-                          <span className="font-bold text-ink">· {m.client_nom}</span>
-                        )}
-                        {!canManage && m.date !== today && (
-                          <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-900">
-                            Pour le {formatDate(m.date)}
-                          </span>
-                        )}
-                        {cmd?.date_livraison && (
-                          <span className="rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-gray-700 ring-1 ring-gray-200">
-                            Liv. {formatDate(cmd.date_livraison)}
-                          </span>
-                        )}
-                        {isTop && (
-                          <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
-                            🔥 À livrer en 1er
-                          </span>
-                        )}
-                        {isLivree && (
-                          <span className="rounded bg-green-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-                            ✔ Livrée
-                          </span>
-                        )}
-                        {m.inclure_rd_express && (
-                          <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900 ring-1 ring-purple-200">
-                            R&amp;D / Express
-                          </span>
-                        )}
-                      </div>
-                      {m.objectif && (
-                        <p className="mt-0.5 text-xs font-medium text-gray-700">{m.objectif}</p>
+        const renderMissionCard = (m: MissionJour, idx: number) => {
+          const displayOrdre = m.statut === 'en_cours' ? idx + 1 : m.priorite_rang;
+          const isTop = displayOrdre === 1 && m.statut === 'en_cours';
+          const isLivree = m.statut === 'livree';
+          const meta = enriched[m.id];
+          const cmd = meta?.cmd ?? null;
+          const imgs = meta?.images ?? [];
+          const lignes = meta?.lignes ?? [];
+          const totalPcs = meta?.totalPcs ?? 0;
+          const isCardExpanded = expandedMissionIds.has(m.id);
+          const hasDetails = imgs.length > 0 || lignes.length > 0;
+          const reps = reponsesByMission.get(m.id) ?? [];
+          const myRep = profile ? reps.find((r) => r.service_role === profile.role) : null;
+          const canRespond = Boolean(!isLivree && profile && profile.role !== 'admin');
+          const isNonOpen = nonFormMissionId === m.id;
+          const okCount = reps.filter((r) => r.statut === 'ok').length;
+          const nonCount = reps.filter((r) => r.statut === 'non' && !r.resolu).length;
+
+          return (
+            <div
+              key={m.id}
+              className={`flex flex-col gap-2 rounded-xl border px-3 py-2 text-xs transition-colors ${
+                isLivree
+                  ? 'border-green-200 bg-green-50/70 text-gray-600'
+                  : isTop
+                    ? 'border-brand/70 bg-red-50/40 shadow-2xs'
+                    : 'border-amber-200 bg-white'
+              }`}
+            >
+              {/* Ligne compacte principale */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-black ${
+                      isLivree
+                        ? 'bg-green-600 text-white'
+                        : priorityOrderBadgeClass(displayOrdre)
+                    }`}
+                  >
+                    {displayOrdre}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {m.client_nom && (
+                        <span className="truncate font-bold text-ink">{m.client_nom}</span>
                       )}
-
-                      {/* Réponses des services (OK / NON) + boutons d'action pour mon service */}
-                      {!isLivree && (() => {
-                        const reps = reponsesByMission.get(m.id) ?? [];
-                        const myRep = profile ? reps.find((r) => r.service_role === profile.role) : null;
-                        const canRespond = Boolean(profile && profile.role !== 'admin');
-                        const isNonOpen = nonFormMissionId === m.id;
-                        return (
-                          <div className="mt-2 flex flex-col gap-1.5">
-                            {reps.length > 0 && (
-                              <div className="flex flex-wrap gap-1">
-                                {reps.map((r) => (
-                                  <span
-                                    key={r.id}
-                                    title={r.motif || undefined}
-                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                                      r.statut === 'ok'
-                                        ? 'border-green-300 bg-green-50 text-green-800'
-                                        : r.resolu
-                                          ? 'border-gray-300 bg-gray-100 text-gray-500 line-through'
-                                          : 'border-red-300 bg-red-100 text-brand'
-                                    }`}
-                                  >
-                                    {r.statut === 'ok' ? '✔' : '✕'} {ROLE_LABELS[r.service_role] ?? r.service_role}
-                                    {r.statut === 'non' && !r.resolu
-                                      ? ` : ${PROBLEME_LABELS[r.categorie_probleme] || r.motif}`
-                                      : ' OK'}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-
-                            {canRespond && (
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={submitServiceResponse.isPending}
-                                  onClick={() => {
-                                    setNonFormMissionId(null);
-                                    submitServiceResponse.mutate({ missionId: m.id, statut: 'ok' });
-                                  }}
-                                  className={`min-h-[34px] rounded-lg border px-3 text-[11px] font-extrabold transition-colors ${
-                                    myRep?.statut === 'ok'
-                                      ? 'border-green-700 bg-green-600 text-white shadow-sm'
-                                      : 'border-green-400 bg-green-50 text-green-900 hover:bg-green-600 hover:text-white'
-                                  }`}
-                                >
-                                  ✔ OK — Peut sortir
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (isNonOpen) {
-                                      setNonFormMissionId(null);
-                                    } else {
-                                      setNonFormMissionId(m.id);
-                                      setNonCategorie(myRep?.categorie_probleme || 'manque_stock');
-                                      setNonMotif(myRep?.statut === 'non' ? myRep.motif : '');
-                                    }
-                                  }}
-                                  className={`min-h-[34px] rounded-lg border px-3 text-[11px] font-extrabold transition-colors ${
-                                    myRep?.statut === 'non' && !myRep.resolu
-                                      ? 'border-brand bg-brand text-white shadow-sm'
-                                      : 'border-red-300 bg-red-50 text-brand hover:bg-brand hover:text-white'
-                                  }`}
-                                >
-                                  ✕ NON — Manque / Problème
-                                </button>
-                              </div>
-                            )}
-
-                            {isNonOpen && (
-                              <div className="mt-1 flex flex-col gap-2 rounded-xl border-2 border-brand/50 bg-white p-2.5 text-xs shadow-sm">
-                                <div className="font-bold text-brand">
-                                  🚨 Signaler que la commande ne peut pas passer tout de suite :
-                                </div>
-                                <div className="flex flex-wrap gap-1">
-                                  {PROBLEME_CATEGORIES.map((cat) => (
-                                    <button
-                                      key={cat.v}
-                                      type="button"
-                                      onClick={() => setNonCategorie(cat.v)}
-                                      className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${
-                                        nonCategorie === cat.v
-                                          ? 'border-brand bg-brand text-white'
-                                          : 'border-gray-300 bg-surface text-ink'
-                                      }`}
-                                    >
-                                      {cat.label}
-                                    </button>
-                                  ))}
-                                </div>
-                                <Input
-                                  value={nonMotif}
-                                  onChange={(e) => setNonMotif(e.target.value)}
-                                  placeholder="Précisez le manque ou le problème (obligatoire)…"
-                                  className="!min-h-[38px] text-xs"
-                                />
-                                <div className="flex justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setNonFormMissionId(null)}
-                                    className="min-h-[34px] rounded border border-gray-300 bg-white px-2.5 text-[11px] font-semibold text-gray-600"
-                                  >
-                                    Annuler
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={submitServiceResponse.isPending || !nonMotif.trim()}
-                                    onClick={() =>
-                                      submitServiceResponse.mutate({
-                                        missionId: m.id,
-                                        statut: 'non',
-                                        categorie: nonCategorie,
-                                        motif: nonMotif,
-                                      })
-                                    }
-                                    className="min-h-[34px] rounded bg-brand px-3 text-[11px] font-extrabold text-white hover:bg-brand-dark disabled:opacity-45"
-                                  >
-                                    🚨 Alerter le Manager
-                                  </button>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
+                      {m.commande_ref && (
+                        <span className="rounded bg-ink/90 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                          {m.commande_ref}
+                        </span>
+                      )}
+                      {totalPcs > 0 && (
+                        <span className="text-[11px] font-semibold text-gray-500">
+                          {lignes.length} art. · {totalPcs} pcs
+                        </span>
+                      )}
+                      {cmd?.date_livraison && (
+                        <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-gray-600 ring-1 ring-gray-200">
+                          Liv. {formatDate(cmd.date_livraison)}
+                        </span>
+                      )}
+                      {!canManage && m.date !== today && (
+                        <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-900">
+                          {formatDate(m.date)}
+                        </span>
+                      )}
+                      {isTop && (
+                        <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
+                          🔥 1er
+                        </span>
+                      )}
+                      {isLivree && (
+                        <span className="rounded bg-green-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                          ✔ Livrée
+                        </span>
+                      )}
+                      {m.inclure_rd_express && (
+                        <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900">
+                          R&amp;D/Express
+                        </span>
+                      )}
+                      {!isLivree && okCount > 0 && (
+                        <span className="rounded-full bg-green-50 px-1.5 py-0.5 text-[10px] font-bold text-green-800 ring-1 ring-green-200">
+                          ✔ {okCount} OK
+                        </span>
+                      )}
+                      {!isLivree && nonCount > 0 && (
+                        <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-brand ring-1 ring-red-200">
+                          ✕ {nonCount} bloqué
+                        </span>
+                      )}
                     </div>
-                  </div>
-
-                  <div className="flex shrink-0 flex-wrap items-center gap-1">
-                    {cmd && (
-                      <button
-                        type="button"
-                        onClick={() => setBonMissionId(m.id)}
-                        className="inline-flex min-h-[28px] items-center gap-1 rounded-md bg-ink px-2.5 text-[11px] font-bold text-white transition-colors hover:bg-gray-800"
-                        title="Voir le Bon de commande et les articles commandés"
-                      >
-                        📄 Bon de commande{totalPcs > 0 ? ` (${totalPcs} pcs)` : ''}
-                      </button>
-                    )}
-
-                    {canManage && (
-                      <>
-                        {!isLivree && (
-                          <button
-                            type="button"
-                            disabled={toggleRdExpress.isPending}
-                            onClick={() => toggleRdExpress.mutate(m)}
-                            title={
-                              m.inclure_rd_express
-                                ? 'Retirer des comptes R&D & Chaîne Express'
-                                : 'Ajouter aussi aux comptes R&D & Chaîne Express'
-                            }
-                            className={`min-h-[28px] rounded border px-2 text-[11px] font-bold transition-colors ${
-                              m.inclure_rd_express
-                                ? 'border-purple-400 bg-purple-600 text-white hover:bg-purple-700'
-                                : 'border-gray-300 bg-white text-gray-600 hover:border-purple-400 hover:text-purple-800'
-                            }`}
-                          >
-                            {m.inclure_rd_express ? '☑ R&D / Express' : '☐ R&D / Express'}
-                          </button>
-                        )}
-                        {!isLivree && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => changeRang.mutate({ id: m.id, nextRang: m.priorite_rang - 1 })}
-                              disabled={m.priorite_rang <= 1 || changeRang.isPending}
-                              className="h-7 w-7 rounded border border-gray-200 bg-white text-[11px] font-bold disabled:opacity-30"
-                              title="Monter la priorité"
-                            >
-                              ▲
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => changeRang.mutate({ id: m.id, nextRang: m.priorite_rang + 1 })}
-                              disabled={changeRang.isPending}
-                              className="h-7 w-7 rounded border border-gray-200 bg-white text-[11px] font-bold disabled:opacity-30"
-                              title="Descendre la priorité"
-                            >
-                              ▼
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          disabled={toggleStatut.isPending}
-                          onClick={() => toggleStatut.mutate(m)}
-                          className={`min-h-[28px] rounded border px-2 text-[11px] font-bold ${
-                            isLivree
-                              ? 'border-gray-300 bg-white text-gray-600'
-                              : 'border-green-500 bg-green-600 text-white hover:bg-green-700'
-                          }`}
-                        >
-                          {isLivree ? '↩ En cours' : '✔ Livrée'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={deleteMission.isPending}
-                          onClick={() => {
-                            if (confirm('Retirer cette mission du jour ?')) deleteMission.mutate(m.id);
-                          }}
-                          className="h-7 rounded border border-red-200 bg-white px-2 text-[11px] font-bold text-brand hover:bg-red-50"
-                          title="Supprimer"
-                        >
-                          🗑
-                        </button>
-                      </>
+                    {m.objectif && (
+                      <p className="mt-0.5 truncate text-[11px] text-gray-600">{m.objectif}</p>
                     )}
                   </div>
                 </div>
 
-                {/* Photos des articles en priorité + Articles commandés (visibles pour TOUS les responsables) */}
-                {(imgs.length > 0 || lignes.length > 0) && (
-                  <div className="flex flex-col gap-2.5 border-t border-amber-200/80 pt-2.5">
-                    {imgs.length > 0 && (
-                      <div>
-                        <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wide text-gray-600">
-                          🖼 Photos des articles en priorité ({imgs.length})
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {imgs.map((img, i) => (
-                            <button
-                              key={`${img.url}-${i}`}
-                              type="button"
-                              onClick={() => setZoomImg(img)}
-                              className="group flex flex-col items-center overflow-hidden rounded-lg border border-gray-200 bg-white p-1 shadow-sm transition-colors hover:border-brand"
-                              title="Cliquer pour agrandir en plein écran"
-                            >
-                              <img
-                                src={img.url}
-                                alt={img.titre}
-                                referrerPolicy="no-referrer"
-                                loading="lazy"
-                                className="h-20 w-20 rounded object-cover transition-transform group-hover:scale-105 sm:h-24 sm:w-24"
-                              />
-                              {img.titre && (
-                                <span className="mt-1 max-w-[84px] truncate text-[10px] font-semibold text-ink sm:max-w-[96px]">
-                                  {img.titre}
-                                </span>
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                {/* Actions compactes sur 1 ligne */}
+                <div className="flex shrink-0 flex-wrap items-center gap-1">
+                  {canRespond && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={submitServiceResponse.isPending}
+                        onClick={() => {
+                          setNonFormMissionId(null);
+                          submitServiceResponse.mutate({ missionId: m.id, statut: 'ok' });
+                        }}
+                        className={`min-h-[28px] rounded-md border px-2.5 text-[11px] font-extrabold transition-colors ${
+                          myRep?.statut === 'ok'
+                            ? 'border-green-700 bg-green-600 text-white'
+                            : 'border-green-400 bg-green-50 text-green-900 hover:bg-green-600 hover:text-white'
+                        }`}
+                      >
+                        ✔ OK
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isNonOpen) {
+                            setNonFormMissionId(null);
+                          } else {
+                            setNonFormMissionId(m.id);
+                            setNonCategorie(myRep?.categorie_probleme || 'manque_stock');
+                            setNonMotif(myRep?.statut === 'non' ? myRep.motif : '');
+                          }
+                        }}
+                        className={`min-h-[28px] rounded-md border px-2 text-[11px] font-extrabold transition-colors ${
+                          myRep?.statut === 'non' && !myRep.resolu
+                            ? 'border-brand bg-brand text-white'
+                            : 'border-red-300 bg-red-50 text-brand hover:bg-brand hover:text-white'
+                        }`}
+                      >
+                        ✕ NON
+                      </button>
+                    </>
+                  )}
 
-                    {lignes.length > 0 && (
-                      <div>
-                        <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
-                          <span className="text-[10px] font-extrabold uppercase tracking-wide text-gray-600">
-                            📦 Articles commandés ({lignes.length} ligne{lignes.length > 1 ? 's' : ''} · {totalPcs} pcs)
+                  {cmd && (
+                    <button
+                      type="button"
+                      onClick={() => setBonMissionId(m.id)}
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded-md bg-ink px-2 text-[11px] font-bold text-white transition-colors hover:bg-gray-800"
+                      title="Ouvrir le Bon de commande"
+                    >
+                      📄 Bon
+                    </button>
+                  )}
+
+                  {hasDetails && (
+                    <button
+                      type="button"
+                      onClick={() => toggleMissionExpand(m.id)}
+                      className="min-h-[28px] rounded-md border border-gray-200 bg-surface px-2 text-[11px] font-semibold text-ink hover:border-gray-400"
+                    >
+                      {isCardExpanded ? '▴ Masquer' : '▾ Détails'}
+                    </button>
+                  )}
+
+                  {canManage && (
+                    <>
+                      {!isLivree && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => changeRang.mutate({ id: m.id, nextRang: m.priorite_rang - 1 })}
+                            disabled={m.priorite_rang <= 1 || changeRang.isPending}
+                            className="h-7 w-7 rounded border border-gray-200 bg-white text-[11px] font-bold disabled:opacity-30"
+                            title="Monter"
+                          >
+                            ▲
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => changeRang.mutate({ id: m.id, nextRang: m.priorite_rang + 1 })}
+                            disabled={changeRang.isPending}
+                            className="h-7 w-7 rounded border border-gray-200 bg-white text-[11px] font-bold disabled:opacity-30"
+                            title="Descendre"
+                          >
+                            ▼
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        disabled={toggleStatut.isPending}
+                        onClick={() => toggleStatut.mutate(m)}
+                        className={`min-h-[28px] rounded border px-2 text-[11px] font-bold ${
+                          isLivree
+                            ? 'border-gray-300 bg-white text-gray-600'
+                            : 'border-green-500 bg-green-600 text-white hover:bg-green-700'
+                        }`}
+                      >
+                        {isLivree ? '↩ En cours' : '✔ Livrée'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deleteMission.isPending}
+                        onClick={() => {
+                          if (confirm('Retirer cette mission du jour ?')) deleteMission.mutate(m.id);
+                        }}
+                        className="h-7 rounded border border-red-200 bg-white px-2 text-[11px] font-bold text-brand hover:bg-red-50"
+                        title="Supprimer"
+                      >
+                        🗑
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Formulaire signalement NON (ouvert uniquement sur clic) */}
+              {isNonOpen && (
+                <div className="flex flex-col gap-2 rounded-xl border-2 border-brand/50 bg-white p-2.5 text-xs shadow-sm">
+                  <div className="font-bold text-brand">
+                    🚨 Signaler un manque / problème :
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {PROBLEME_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.v}
+                        type="button"
+                        onClick={() => setNonCategorie(cat.v)}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                          nonCategorie === cat.v
+                            ? 'border-brand bg-brand text-white'
+                            : 'border-gray-300 bg-surface text-ink'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                  <Input
+                    value={nonMotif}
+                    onChange={(e) => setNonMotif(e.target.value)}
+                    placeholder="Précisez le manque ou le problème (obligatoire)…"
+                    className="!min-h-[38px] text-xs"
+                  />
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setNonFormMissionId(null)}
+                      className="min-h-[32px] rounded border border-gray-300 bg-white px-2.5 text-[11px] font-semibold text-gray-600"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitServiceResponse.isPending || !nonMotif.trim()}
+                      onClick={() =>
+                        submitServiceResponse.mutate({
+                          missionId: m.id,
+                          statut: 'non',
+                          categorie: nonCategorie,
+                          motif: nonMotif,
+                        })
+                      }
+                      className="min-h-[32px] rounded bg-brand px-3 text-[11px] font-extrabold text-white hover:bg-brand-dark disabled:opacity-45"
+                    >
+                      🚨 Alerter le Manager
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Détails dépliables (uniquement quand l'utilisateur clique sur "▾ Détails") */}
+              {isCardExpanded && (
+                <div className="flex flex-col gap-2.5 border-t border-gray-200/80 pt-2.5">
+                  {/* Détail des réponses services + toggle R&D/Express pour Manager */}
+                  {(reps.length > 0 || (canManage && !isLivree)) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-1">
+                        {reps.map((r) => (
+                          <span
+                            key={r.id}
+                            title={r.motif || undefined}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                              r.statut === 'ok'
+                                ? 'border-green-300 bg-green-50 text-green-800'
+                                : r.resolu
+                                  ? 'border-gray-300 bg-gray-100 text-gray-500 line-through'
+                                  : 'border-red-300 bg-red-100 text-brand'
+                            }`}
+                          >
+                            {r.statut === 'ok' ? '✔' : '✕'} {ROLE_LABELS[r.service_role] ?? r.service_role}
+                            {r.statut === 'non' && !r.resolu
+                              ? ` : ${PROBLEME_LABELS[r.categorie_probleme] || r.motif}`
+                              : ' OK'}
                           </span>
-                          {lignes.length > 6 && cmd && (
-                            <button
-                              type="button"
-                              onClick={() => setBonMissionId(m.id)}
-                              className="text-[11px] font-bold text-brand hover:underline"
-                            >
-                              Voir tout dans le Bon de commande →
-                            </button>
-                          )}
-                        </div>
-                        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-                          <table className="w-full border-collapse text-left text-[11px]">
-                            <thead>
-                              <tr className="border-b border-gray-200 bg-surface text-[10px] font-bold uppercase text-gray-600">
-                                <th className="px-2 py-1.5">Article</th>
-                                <th className="px-2 py-1.5">Type / Marquage</th>
-                                <th className="px-2 py-1.5 text-center">Couleur</th>
-                                <th className="px-2 py-1.5 text-center">Taille</th>
-                                <th className="px-2 py-1.5 text-right">Qté</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100">
-                              {lignes.slice(0, 6).map((l) => (
-                                <tr key={l.id}>
-                                  <td className="px-2 py-1.5 font-bold text-ink">{l.modeles?.nom || 'Article'}</td>
-                                  <td className="px-2 py-1.5 text-gray-600">
-                                    {resolveTypeMarquageLabel(
-                                      { article: l.modeles?.nom || 'Article', type_ligne: l.type_ligne ?? null },
-                                      cmd?.notes,
-                                    )}
-                                  </td>
-                                  <td className="px-2 py-1.5 text-center text-gray-800">{l.couleur || '—'}</td>
-                                  <td className="px-2 py-1.5 text-center font-semibold text-ink">{l.taille || '—'}</td>
-                                  <td className="px-2 py-1.5 text-right font-extrabold text-brand">{l.quantite} pcs</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                        ))}
                       </div>
-                    )}
+                      {canManage && !isLivree && (
+                        <button
+                          type="button"
+                          disabled={toggleRdExpress.isPending}
+                          onClick={() => toggleRdExpress.mutate(m)}
+                          className={`min-h-[26px] rounded border px-2 text-[10px] font-bold transition-colors ${
+                            m.inclure_rd_express
+                              ? 'border-purple-400 bg-purple-600 text-white hover:bg-purple-700'
+                              : 'border-gray-300 bg-white text-gray-600 hover:border-purple-400 hover:text-purple-800'
+                          }`}
+                        >
+                          {m.inclure_rd_express ? '✔ Envoyée vers R&D / Express' : '+ Envoyer vers R&D / Express'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {imgs.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {imgs.map((img, i) => (
+                        <button
+                          key={`${img.url}-${i}`}
+                          type="button"
+                          onClick={() => setZoomImg(img)}
+                          className="group overflow-hidden rounded-lg border border-gray-200 bg-white p-0.5 hover:border-brand"
+                          title={img.titre || 'Agrandir'}
+                        >
+                          <img
+                            src={img.url}
+                            alt={img.titre}
+                            referrerPolicy="no-referrer"
+                            loading="lazy"
+                            className="h-14 w-14 rounded object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {lignes.length > 0 && (
+                    <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+                      <table className="w-full border-collapse text-left text-[11px]">
+                        <thead>
+                          <tr className="border-b border-gray-200 bg-surface text-[10px] font-bold uppercase text-gray-500">
+                            <th className="px-2 py-1.5">Article</th>
+                            <th className="px-2 py-1.5">Marquage</th>
+                            <th className="px-2 py-1.5">Couleur / Taille</th>
+                            <th className="px-2 py-1.5 text-right">Qté</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {lignes.slice(0, 6).map((l) => (
+                            <tr key={l.id}>
+                              <td className="px-2 py-1.5 font-bold text-ink">{l.modeles?.nom || 'Article'}</td>
+                              <td className="px-2 py-1.5 text-gray-600">
+                                {resolveTypeMarquageLabel(
+                                  { article: l.modeles?.nom || 'Article', type_ligne: l.type_ligne ?? null },
+                                  cmd?.notes,
+                                )}
+                              </td>
+                              <td className="px-2 py-1.5 text-gray-700">
+                                {l.couleur || '—'} · <strong>{l.taille || '—'}</strong>
+                              </td>
+                              <td className="px-2 py-1.5 text-right font-extrabold text-brand">{l.quantite}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        };
+
+        return (
+          <>
+            {primaryMissions.length === 0 ? (
+              <p className="mt-3 rounded-lg border border-dashed border-amber-300 bg-white/80 px-3 py-2 text-xs text-gray-600">
+                {archiveMonth ? (
+                  <>Aucune commande livrée enregistrée pour ce mois.</>
+                ) : validatedByMeMissions.length > 0 ? (
+                  <>✔ Toutes les priorités en cours ont été validées par votre service.</>
+                ) : canManage ? (
+                  <>
+                    Aucune mission prioritaire en cours pour le {formatDate(selectedDate)}. Cliquez sur <strong>+ Priorité</strong> pour en ajouter.
+                  </>
+                ) : (
+                  <>Aucune mission prioritaire en cours pour votre compte actuellement.</>
+                )}
+              </p>
+            ) : (
+              <div className="mt-3 flex flex-col gap-2">
+                {primaryMissions.map((m, idx) => renderMissionCard(m, idx))}
+              </div>
+            )}
+
+            {/* Missions déjà validées "OK" par mon service : repliées dans 1 barre discrète */}
+            {validatedByMeMissions.length > 0 && (
+              <div className="mt-3 rounded-xl border border-green-200 bg-green-50/50">
+                <button
+                  type="button"
+                  onClick={() => setShowValidatedByMe((v) => !v)}
+                  className="flex min-h-[38px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-bold text-green-900"
+                >
+                  <span>✔ Déjà validées OK par mon service ({validatedByMeMissions.length})</span>
+                  <span className="text-[11px] font-semibold text-green-700">
+                    {showValidatedByMe ? '▴ Masquer' : '▾ Afficher'}
+                  </span>
+                </button>
+                {showValidatedByMe && (
+                  <div className="flex flex-col gap-2 border-t border-green-200 p-2.5">
+                    {validatedByMeMissions.map((m, idx) => renderMissionCard(m, idx))}
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
+            )}
+
+            {/* Archives mensuelles en bas de page quand on est sur la vue active */}
+            {!archiveMonth && deliveredBuckets.length > 0 && (
+              <div className="mt-3">
+                <MonthlyArchiveBar
+                  title="Archives livrées par mois"
+                  buckets={deliveredBuckets}
+                  selectedMonth={null}
+                  onSelectMonth={setArchiveMonth}
+                  toggleable
+                  compact
+                />
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {activeBonMission && activeBonMeta?.cmd && (
         <MissionBonCommandeModal
