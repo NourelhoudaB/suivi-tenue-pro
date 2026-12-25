@@ -247,8 +247,24 @@ html.dark .bg-purple-50,
 html.dark .bg-purple-100 {
   background-color: #291c3d !important;
 }
-html.dark .text-purple-900 {
+html.dark .border-purple-200 {
+  border-color: #5b3b8c !important;
+}
+html.dark .text-purple-900,
+html.dark .text-purple-800 {
   color: #d8b4fe !important;
+}
+html.dark .bg-teal-50,
+html.dark .bg-teal-100 {
+  background-color: #122b2b !important;
+}
+html.dark .border-teal-200,
+html.dark .border-teal-300 {
+  border-color: #266363 !important;
+}
+html.dark .text-teal-900,
+html.dark .text-teal-800 {
+  color: #5eead4 !important;
 }
 /* Variantes avec opacité (bg-xxx/35, /85, /90…) : sinon le fond clair semi-transparent
    reste visible en mode sombre (bandeaux roses/beiges/gris illisibles). */

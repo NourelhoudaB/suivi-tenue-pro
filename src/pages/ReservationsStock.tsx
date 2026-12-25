@@ -223,9 +223,13 @@ export function ReservationsStockPanel({
   // Alerte fournisseur / achat (Responsable Stock -> Ordo & Manager)
   const [showSupplierAlert, setShowSupplierAlert] = useState(false);
   const [supArticle, setSupArticle] = useState('');
+  const [supCouleur, setSupCouleur] = useState('');
+  const [supTaille, setSupTaille] = useState('');
   const [supQte, setSupQte] = useState('');
   const [supCmdRef, setSupCmdRef] = useState('');
   const [supNote, setSupNote] = useState('');
+  const [manquesSearch, setManquesSearch] = useState('');
+  const [manquesSourceFilter, setManquesSourceFilter] = useState<'all' | 'stock' | 'commandes'>('all');
 
   const { data: activeLignes = [] } = useQuery({
     queryKey: ['commande_lignes', 'verification_stock'],
@@ -819,7 +823,14 @@ export function ReservationsStockPanel({
 
   const sendSupplierAlert = useMutation({
     mutationFn: async (override?: { article: string; qte?: number | null; cmdRef?: string | null; note?: string }) => {
-      const art = (override?.article ?? supArticle).trim();
+      const manualFull = [
+        supArticle.trim(),
+        supCouleur.trim() ? `· ${supCouleur.trim()}` : '',
+        supTaille.trim() ? `· T.${supTaille.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const art = (override?.article ?? manualFull).trim();
       if (!art) throw new Error("Indiquez l'article (ex: PML) à commander chez le fournisseur");
       const qty =
         override !== undefined
@@ -842,6 +853,8 @@ export function ReservationsStockPanel({
       toast('Alerte appel fournisseur envoyée à Ordo & Manager ✔', 'ok');
       if (!vars) {
         setSupArticle('');
+        setSupCouleur('');
+        setSupTaille('');
         setSupQte('');
         setSupCmdRef('');
         setSupNote('');
@@ -860,7 +873,7 @@ export function ReservationsStockPanel({
     setSubTab('manques');
   }
 
-  // Détection automatique des articles en manque / rupture (par article · couleur · taille)
+  // Détection automatique des articles en manque / rupture (Stock produits finis + Commandes)
   const missingArticles = useMemo(() => {
     interface MissingEntry {
       key: string;
@@ -870,6 +883,8 @@ export function ReservationsStockPanel({
       qteDemandee: number;
       stockDispo: number;
       qteManquante: number;
+      hasStockIssue: boolean;
+      hasCommandeIssue: boolean;
       sources: Set<string>;
       commandes: Set<string>;
     }
@@ -884,6 +899,7 @@ export function ReservationsStockPanel({
       dispo: number,
       manquante: number,
       source: string,
+      kind: 'stock' | 'commande',
       cmdLabel?: string,
     ) => {
       if (manquante <= 0) return;
@@ -892,7 +908,12 @@ export function ReservationsStockPanel({
       if (cur) {
         cur.qteDemandee += demandee;
         cur.stockDispo = dispo;
-        cur.qteManquante += manquante;
+        if (kind === 'commande') {
+          cur.qteManquante += manquante;
+          cur.hasCommandeIssue = true;
+        } else {
+          cur.hasStockIssue = true;
+        }
         cur.sources.add(source);
         if (cmdLabel) cur.commandes.add(cmdLabel);
       } else {
@@ -904,6 +925,8 @@ export function ReservationsStockPanel({
           qteDemandee: demandee,
           stockDispo: dispo,
           qteManquante: manquante,
+          hasStockIssue: kind === 'stock',
+          hasCommandeIssue: kind === 'commande',
           sources: new Set([source]),
           commandes: new Set(cmdLabel ? [cmdLabel] : []),
         });
@@ -922,9 +945,9 @@ export function ReservationsStockPanel({
 
       if (ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours' || ln.qte_manquante > 0) {
         const manq = ln.qte_manquante > 0 ? ln.qte_manquante : ln.quantite;
-        addMissing(artNom, ln.couleur, ln.taille, ln.quantite, dispo, manq, 'Rupture commande', cmdLabel);
+        addMissing(artNom, ln.couleur, ln.taille, ln.quantite, dispo, manq, 'Rupture commande', 'commande', cmdLabel);
       } else if (ln.type_ligne === 'standard' && dispo < ln.quantite) {
-        addMissing(artNom, ln.couleur, ln.taille, ln.quantite, dispo, ln.quantite - dispo, 'Stock insuffisant', cmdLabel);
+        addMissing(artNom, ln.couleur, ln.taille, ln.quantite, dispo, ln.quantite - dispo, 'Stock insuffisant', 'commande', cmdLabel);
       }
     }
 
@@ -935,20 +958,110 @@ export function ReservationsStockPanel({
       const cmdLabel = r.commandes?.reference
         ? `${r.commandes.reference}${r.commandes.clients?.nom ? ` (${r.commandes.clients.nom})` : ''}`
         : undefined;
-      addMissing(r.article, r.couleur, r.taille, r.quantite, pf?.quantite_dispo ?? 0, r.quantite, 'Réservation en rupture', cmdLabel);
+      addMissing(r.article, r.couleur, r.taille, r.quantite, pf?.quantite_dispo ?? 0, r.quantite, 'Réservation en rupture', 'commande', cmdLabel);
     }
 
-    // 3. Produits finis en stock sous le seuil d'alerte (si non déjà couverts)
+    // 3. Produits finis en stock à 0 (rupture stock) ou sous le seuil d'alerte (indépendant des commandes)
     for (const p of produitsFinis) {
-      if (p.quantite_dispo > p.seuil_alerte) continue;
+      const isZero = p.quantite_dispo <= 0;
+      const isLow = p.quantite_dispo <= p.seuil_alerte;
+      if (!isZero && !isLow) continue;
       const k = `${norm(p.article)}|${norm(p.couleur)}|${norm(p.taille)}`;
-      if (map.has(k)) continue;
-      const manq = Math.max(1, p.seuil_alerte - p.quantite_dispo);
-      addMissing(p.article, p.couleur, p.taille, p.seuil_alerte, p.quantite_dispo, manq, 'Stock bas (seuil)');
+      const srcLabel = isZero ? 'Rupture stock (0)' : 'Stock bas (seuil)';
+      const existing = map.get(k);
+      if (existing) {
+        existing.hasStockIssue = true;
+        existing.sources.add(srcLabel);
+      } else {
+        const manq = Math.max(1, p.seuil_alerte - p.quantite_dispo);
+        addMissing(p.article, p.couleur, p.taille, p.seuil_alerte, p.quantite_dispo, manq, srcLabel, 'stock');
+      }
     }
 
     return [...map.values()].sort((a, b) => b.qteManquante - a.qteManquante);
   }, [activeLignes, reservations, produitsFinis]);
+
+  // Regroupement par Article -> Couleur -> Tailles manquantes (vue claire par article, pas uniquement par commande)
+  const missingByArticle = useMemo(() => {
+    const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', '2XL', 'XXL', '3XL', '4XL', '5XL', 'T1', 'T2', 'T3', 'STANDARD'];
+    const sizeRank = (t: string) => {
+      const idx = SIZE_ORDER.indexOf(t.trim().toUpperCase());
+      return idx === -1 ? 999 : idx;
+    };
+    const q = manquesSearch.trim().toLowerCase();
+
+    const filtered = missingArticles.filter((m) => {
+      if (manquesSourceFilter === 'stock' && !m.hasStockIssue) return false;
+      if (manquesSourceFilter === 'commandes' && !m.hasCommandeIssue) return false;
+      if (!q) return true;
+      return `${m.article} ${m.couleur} ${m.taille} ${[...m.commandes].join(' ')}`.toLowerCase().includes(q);
+    });
+
+    interface ColorGroup {
+      couleur: string;
+      totalManque: number;
+      tailles: typeof missingArticles;
+    }
+    interface ArticleGroup {
+      key: string;
+      article: string;
+      totalManque: number;
+      totalVariants: number;
+      hasStockIssue: boolean;
+      hasCommandeIssue: boolean;
+      couleurs: ColorGroup[];
+      commandes: string[];
+    }
+
+    const artMap = new Map<string, { article: string; items: typeof missingArticles }>();
+    for (const m of filtered) {
+      const ak = m.article.trim().toLowerCase();
+      const cur = artMap.get(ak);
+      if (cur) cur.items.push(m);
+      else artMap.set(ak, { article: m.article, items: [m] });
+    }
+
+    const groups: ArticleGroup[] = [];
+    for (const [ak, { article, items }] of artMap.entries()) {
+      const colMap = new Map<string, { couleur: string; tailles: typeof missingArticles }>();
+      const cmds = new Set<string>();
+      let hasStockIssue = false;
+      let hasCommandeIssue = false;
+
+      for (const it of items) {
+        if (it.hasStockIssue) hasStockIssue = true;
+        if (it.hasCommandeIssue) hasCommandeIssue = true;
+        for (const c of it.commandes) cmds.add(c);
+        const ck = (it.couleur || 'Standard').trim().toLowerCase();
+        const ccur = colMap.get(ck);
+        if (ccur) ccur.tailles.push(it);
+        else colMap.set(ck, { couleur: it.couleur || 'Standard', tailles: [it] });
+      }
+
+      const couleurs: ColorGroup[] = [...colMap.values()]
+        .map((c) => ({
+          couleur: c.couleur,
+          totalManque: c.tailles.reduce((s, x) => s + x.qteManquante, 0),
+          tailles: [...c.tailles].sort(
+            (a, b) => sizeRank(a.taille) - sizeRank(b.taille) || a.taille.localeCompare(b.taille),
+          ),
+        }))
+        .sort((a, b) => b.totalManque - a.totalManque || a.couleur.localeCompare(b.couleur));
+
+      groups.push({
+        key: ak,
+        article,
+        totalManque: items.reduce((s, x) => s + x.qteManquante, 0),
+        totalVariants: items.length,
+        hasStockIssue,
+        hasCommandeIssue,
+        couleurs,
+        commandes: [...cmds],
+      });
+    }
+
+    return groups.sort((a, b) => b.totalManque - a.totalManque || a.article.localeCompare(b.article));
+  }, [missingArticles, manquesSourceFilter, manquesSearch]);
 
   const totalMissingPcs = useMemo(
     () => missingArticles.reduce((s, m) => s + m.qteManquante, 0),
@@ -1020,11 +1133,11 @@ export function ReservationsStockPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-200 bg-red-50/80 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-serif text-sm font-bold text-ink">
-                🚨 Articles en état de manque détectés
+                🚨 Manques par article (couleurs &amp; tailles)
               </span>
-              {missingArticles.length > 0 ? (
+              {missingByArticle.length > 0 ? (
                 <span className="rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-bold text-white">
-                  {missingArticles.length} article{missingArticles.length > 1 ? 's' : ''} · {totalMissingPcs} pcs manquantes
+                  {missingByArticle.length} article{missingByArticle.length > 1 ? 's' : ''} · {missingArticles.length} taille/couleur · {totalMissingPcs} pcs
                 </span>
               ) : (
                 <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-bold text-green-800">
@@ -1061,94 +1174,184 @@ export function ReservationsStockPanel({
                 onClick={() => setShowSupplierAlert((v) => !v)}
                 className="min-h-[34px] rounded border border-gray-300 bg-white px-2.5 text-xs font-semibold text-ink hover:border-brand hover:text-brand"
               >
-                {showSupplierAlert ? 'Fermer' : '+ Autre article (ex: PML)'}
+                {showSupplierAlert ? 'Fermer' : '+ Signaler un manque (hors commande)'}
               </button>
             </div>
           </div>
 
-          {missingArticles.length > 0 && (
-            <div className="divide-y divide-gray-100 bg-white">
-              {missingArticles.map((m) => {
-                const fullLabel = `${m.article}${m.couleur ? ` · ${m.couleur}` : ''}${m.taille ? ` · T.${m.taille}` : ''}`;
-                const cmdsList = [...m.commandes];
+          {/* Barre de recherche & filtre source (Tous / Stock 0-seuil / Commandes) */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 bg-surface/50 px-3.5 py-2">
+            <Input
+              type="search"
+              placeholder="Filtrer par article, couleur ou taille…"
+              value={manquesSearch}
+              onChange={(e) => setManquesSearch(e.target.value)}
+              className="!min-h-[34px] min-w-[180px] flex-1 bg-white text-xs"
+            />
+            <div className="flex flex-wrap gap-1">
+              {([
+                ['all', 'Tous'],
+                ['stock', 'Stock (0 / seuil)'],
+                ['commandes', 'Commandes'],
+              ] as const).map(([v, lbl]) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setManquesSourceFilter(v)}
+                  className={`min-h-[32px] rounded-full border px-2.5 text-[11px] font-bold transition-colors ${
+                    manquesSourceFilter === v
+                      ? 'border-ink bg-ink text-white'
+                      : 'border-gray-300 bg-white text-ink hover:border-brand'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {missingByArticle.length > 0 ? (
+            <div className="divide-y divide-gray-200 bg-white">
+              {missingByArticle.map((artGroup) => {
+                const summaryByColor = artGroup.couleurs
+                  .map(
+                    (c) =>
+                      `${c.couleur} (${c.tailles.map((t) => `T.${t.taille}: -${t.qteManquante}`).join(', ')})`,
+                  )
+                  .join(' | ');
                 return (
-                  <div key={m.key} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                    <div className="min-w-0 flex-1">
+                  <div key={artGroup.key} className="flex flex-col gap-2 px-3.5 py-3 text-xs">
+                    {/* En-tête de l'article */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold capitalize text-ink">{m.article}</span>
-                        {m.couleur && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-700">🎨 {m.couleur}</span>}
-                        {m.taille && <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-bold text-ink">T. {m.taille}</span>}
-                        {[...m.sources].map((src) => (
-                          <span key={src} className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
-                            {src}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-gray-600">
-                        <span>Demandé : <strong className="text-ink">{m.qteDemandee}</strong></span>
-                        <span>Stock dispo : <strong className={m.stockDispo > 0 ? 'text-blue-800' : 'text-brand'}>{m.stockDispo}</strong></span>
-                        <span className="rounded bg-red-50 px-1.5 py-0.5 font-bold text-brand">
-                          Manque : {m.qteManquante} pcs
+                        <span className="font-serif text-sm font-bold capitalize text-ink">
+                          {artGroup.article}
                         </span>
-                        {cmdsList.length > 0 && (
-                          <span className="text-gray-500">Cmd : {cmdsList.join(', ')}</span>
+                        <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-extrabold text-brand">
+                          Manque : {artGroup.totalManque} pcs
+                        </span>
+                        <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                          {artGroup.couleurs.length} couleur{artGroup.couleurs.length > 1 ? 's' : ''} · {artGroup.totalVariants} taille{artGroup.totalVariants > 1 ? 's' : ''}
+                        </span>
+                        {artGroup.hasStockIssue && (
+                          <span className="rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-brand">
+                            Rupture / Stock bas
+                          </span>
+                        )}
+                        {artGroup.hasCommandeIssue && (
+                          <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                            Demandé en commande
+                          </span>
                         )}
                       </div>
+                      <button
+                        type="button"
+                        disabled={sendSupplierAlert.isPending}
+                        onClick={() =>
+                          sendSupplierAlert.mutate({
+                            article: artGroup.article,
+                            qte: artGroup.totalManque,
+                            cmdRef: artGroup.commandes.join(', ') || null,
+                            note: `Tailles & couleurs manquantes : ${summaryByColor}`,
+                          })
+                        }
+                        className="min-h-[32px] shrink-0 rounded border border-brand bg-red-50 px-2.5 text-[11px] font-bold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
+                      >
+                        📞 Alerter ({artGroup.totalManque} pcs)
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      disabled={sendSupplierAlert.isPending}
-                      onClick={() =>
-                        sendSupplierAlert.mutate({
-                          article: fullLabel,
-                          qte: m.qteManquante,
-                          cmdRef: cmdsList.join(', ') || null,
-                          note: `Appeler fournisseur (stock dispo : ${m.stockDispo}, manque ${m.qteManquante} pcs)`,
-                        })
-                      }
-                      className="min-h-[32px] shrink-0 rounded border border-brand bg-red-50 px-2.5 text-[11px] font-bold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
-                    >
-                      📞 Alerter ({m.qteManquante} pcs)
-                    </button>
+
+                    {/* Détail par Couleur -> Tailles manquantes */}
+                    <div className="flex flex-col gap-1.5 pl-1">
+                      {artGroup.couleurs.map((col) => (
+                        <div
+                          key={col.couleur}
+                          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-gray-100 bg-surface/50 px-2.5 py-1.5"
+                        >
+                          <span className="min-w-[110px] text-[11px] font-bold text-ink">
+                            🎨 {col.couleur}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {col.tailles.map((t) => (
+                              <span
+                                key={t.key}
+                                title={`Stock dispo : ${t.stockDispo} · Demandé : ${t.qteDemandee}${t.commandes.size ? ` · Cmd : ${[...t.commandes].join(', ')}` : ''}`}
+                                className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2 py-0.5 text-[11px] font-bold text-ink"
+                              >
+                                <span>T. {t.taille}</span>
+                                <span className="text-brand">−{t.qteManquante}</span>
+                                <span className="text-[10px] font-normal text-gray-500">
+                                  (stk {t.stockDispo})
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {artGroup.commandes.length > 0 && (
+                      <div className="pl-1 text-[11px] text-gray-500">
+                        Commandes liées : {artGroup.commandes.join(', ')}
+                      </div>
+                    )}
                   </div>
                 );
               })}
+            </div>
+          ) : (
+            <div className="bg-white p-6 text-center text-xs text-gray-500">
+              Aucun manque trouvé pour ce filtre.
             </div>
           )}
 
           {showSupplierAlert && (
             <div className="flex flex-col gap-2.5 border-t border-amber-200 bg-amber-50/40 p-3.5">
               <div className="text-xs font-bold text-ink">
-                📞 Saisie manuelle — Alerte Appel Fournisseur / Achat (Ordo &amp; Manager)
+                📞 Signaler un manque d&apos;article (hors commande) — Alerte Ordo &amp; Manager
               </div>
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                 <Input
-                  placeholder="Article à acheter * (ex: PML, Polo…)"
+                  placeholder="Article * (ex: Jacket Flexi Pro, PML…)"
                   value={supArticle}
                   onChange={(e) => setSupArticle(e.target.value)}
+                  className="!min-h-[38px] text-xs lg:col-span-2"
+                />
+                <Input
+                  placeholder="Couleur (ex: Bleu Marine)"
+                  value={supCouleur}
+                  onChange={(e) => setSupCouleur(e.target.value)}
+                  className="!min-h-[38px] text-xs"
+                />
+                <Input
+                  placeholder="Taille (ex: L, XL, S-2XL)"
+                  value={supTaille}
+                  onChange={(e) => setSupTaille(e.target.value)}
                   className="!min-h-[38px] text-xs"
                 />
                 <Input
                   type="number"
                   min={1}
-                  placeholder="Quantité manquante"
+                  placeholder="Qté manquante"
                   value={supQte}
                   onChange={(e) => setSupQte(e.target.value)}
                   className="!min-h-[38px] text-xs"
                 />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-3">
                 <Input
                   placeholder="Réf. commande (optionnel)"
                   value={supCmdRef}
                   onChange={(e) => setSupCmdRef(e.target.value)}
                   className="!min-h-[38px] text-xs"
                 />
+                <Input
+                  placeholder="Note (ex: Rupture stock, réassort atelier ou fournisseur)"
+                  value={supNote}
+                  onChange={(e) => setSupNote(e.target.value)}
+                  className="!min-h-[38px] w-full text-xs sm:col-span-2"
+                />
               </div>
-              <Input
-                placeholder="Note (ex: Appeler fournisseur — si pas de réponse, envoyer en production)"
-                value={supNote}
-                onChange={(e) => setSupNote(e.target.value)}
-                className="!min-h-[38px] w-full text-xs"
-              />
               <div className="flex justify-end gap-2">
                 <Btn type="button" variant="ghost" onClick={() => setShowSupplierAlert(false)} className="!min-h-[34px] text-xs">
                   Annuler
