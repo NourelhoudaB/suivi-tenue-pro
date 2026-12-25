@@ -21,6 +21,7 @@ import {
   FERMETURE_LIST,
   POCHES_LIST,
   TISSUS_LIST,
+  useArticlesReferentiel,
 } from '../lib/articleSpecs';
 import { Btn, Card, Input, PageTitle, Select } from '../components/ui';
 import ImagePicker, { type PickedImage } from '../components/ImagePicker';
@@ -179,6 +180,20 @@ export default function NouvelleCommande() {
   });
 
   const { data: catalogue = [] } = useCatalogueProduits();
+  const { data: referentielArticles = [] } = useArticlesReferentiel();
+
+  function resolveReferentielArticle(catalogueProdId?: string | null, title?: string | null) {
+    if (catalogueProdId) {
+      const byCat = referentielArticles.find((r) => r.catalogue_produit_id === catalogueProdId);
+      if (byCat) return byCat;
+    }
+    const clean = (title ?? '').trim().toLowerCase();
+    if (!clean) return undefined;
+    return (
+      referentielArticles.find((r) => r.nom_officiel.trim().toLowerCase() === clean) ??
+      referentielArticles.find((r) => (r.alias ?? []).some((al) => al.trim().toLowerCase() === clean))
+    );
+  }
 
   const clientOptions = useMemo<SmartOption[]>(
     () =>
@@ -331,7 +346,8 @@ export default function NouvelleCommande() {
     if (articles.length === 0) return 'Ajoutez au moins un article';
     for (let i = 0; i < articles.length; i++) {
       const a = articles[i];
-      if (a.typeLigne === 'standard' && !a.articleId) {
+      const effectiveArticleId = a.articleId ?? resolveReferentielArticle(null, a.modeleNom)?.id ?? null;
+      if (a.typeLigne === 'standard' && !effectiveArticleId) {
         return `Choisissez un article officiel dans le référentiel pour l'article #${i + 1}`;
       }
       if (!a.modeleNom.trim() && !a.descriptionPerso.trim()) {
@@ -469,7 +485,9 @@ export default function NouvelleCommande() {
 
       // 4. Pour chaque article : modèle + lignes commande + specs + tâche production + détails + photos
       for (const a of articles) {
-        const nomArticle = a.modeleNom.trim() || a.descriptionPerso.trim() || 'Article personnalisé';
+        const resolvedRef = a.articleId ? null : resolveReferentielArticle(null, a.modeleNom);
+        const effectiveArticleId = a.articleId ?? resolvedRef?.id ?? null;
+        const nomArticle = a.modeleNom.trim() || resolvedRef?.nom_officiel || a.descriptionPerso.trim() || 'Article personnalisé';
         const finalLines = getArticleLines(a);
         const isStandard = a.typeLigne === 'standard';
         const lineSpecs: ArticleSpecs = {
@@ -500,7 +518,7 @@ export default function NouvelleCommande() {
         } else {
           const { data: mIns, error: mErr } = await supabase
             .from('modeles')
-            .insert({ code, nom: nomArticle, article_id: a.articleId })
+            .insert({ code, nom: nomArticle, article_id: effectiveArticleId })
             .select('id')
             .single();
           if (mErr) {
@@ -525,7 +543,7 @@ export default function NouvelleCommande() {
             finalLines.map((l) => ({
               commande_id: cmd.id,
               modele_id: modeleId,
-              article_id: a.articleId,
+              article_id: effectiveArticleId,
               specs: lineSpecs,
               taille: l.taille,
               couleur: l.couleur,
@@ -876,16 +894,22 @@ export default function NouvelleCommande() {
                         defaultTab={art.typeLigne === 'standard' ? 'catalogue' : 'upload'}
                         images={art.images}
                         onChange={(imgs) => updateArticle(idx, { images: imgs })}
-                        onSelectProductTitle={(title) =>
-                          updateArticle(idx, { modeleNom: art.modeleNom || title })
-                        }
-                        onSelectCatalogueProduct={(prod, chosenColor) =>
+                        onSelectProductTitle={(title) => {
+                          const ref = resolveReferentielArticle(null, title);
                           updateArticle(idx, {
-                            modeleNom: prod.titre,
+                            articleId: art.articleId ?? ref?.id ?? null,
+                            modeleNom: art.modeleNom || ref?.nom_officiel || title,
+                          });
+                        }}
+                        onSelectCatalogueProduct={(prod, chosenColor) => {
+                          const ref = resolveReferentielArticle(prod.id, prod.titre);
+                          updateArticle(idx, {
+                            articleId: ref?.id ?? art.articleId,
+                            modeleNom: ref?.nom_officiel || prod.titre,
                             couleur: chosenColor || prod.couleurs?.[0] || art.couleur,
                             taille: prod.tailles?.[0] || art.taille,
-                          })
-                        }
+                          });
+                        }}
                       />
                     </div>
 
