@@ -19,6 +19,12 @@ const CHAINES_DEST = [
   { v: 'rd', label: 'R&D' },
 ] as const;
 
+function formatDestLabel(dest?: string | null): string {
+  if (!dest) return '';
+  const found = CHAINES_DEST.find((c) => c.v === dest);
+  return found?.label ?? DESTINATION_LABELS[dest] ?? dest;
+}
+
 function calcRestant(row: SemiFiniStock): number | null {
   if (row.qte_coupe_initial == null) return null;
   const sorties: SortieEntry[] = Array.isArray(row.sorties) ? row.sorties : [];
@@ -43,6 +49,23 @@ export default function SortieChaine() {
   const [note, setNote] = useState('');
   // Map semi_fini_id -> quantité saisie
   const [selectedQty, setSelectedQty] = useState<Record<string, string>>({});
+
+  // Popup édition d'une sortie existante
+  const [editingMouv, setEditingMouv] = useState<SemiFiniMouvement | null>(null);
+  const [editDest, setEditDest] = useState('chaine_1');
+  const [editQty, setEditQty] = useState('1');
+  const [editDate, setEditDate] = useState('');
+  const [editOperateur, setEditOperateur] = useState('');
+  const [editNote, setEditNote] = useState('');
+
+  function openEditModal(m: SemiFiniMouvement) {
+    setEditingMouv(m);
+    setEditDest(m.destination || 'chaine_1');
+    setEditQty(String(m.quantite));
+    setEditDate(m.date_mouvement || todayDateStr());
+    setEditOperateur(m.operateur || '');
+    setEditNote(m.note || '');
+  }
 
   const { data: stock = [], isLoading: loadingStock } = useQuery({
     queryKey: ['semi_fini_stock'],
@@ -139,6 +162,54 @@ export default function SortieChaine() {
       setSelectedQty({});
       setNote('');
       setShowModal(false);
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const updateSortie = useMutation({
+    mutationFn: async () => {
+      if (!editingMouv) throw new Error('Aucune sortie sélectionnée');
+      const qte = parseInt(editQty, 10);
+      if (!qte || qte <= 0) throw new Error('La quantité doit être supérieure à 0');
+      if (!editDest) throw new Error('Choisissez la chaîne de destination');
+
+      const destLabel = formatDestLabel(editDest);
+      const cleanNote = editNote.trim() || `Sortie vers ${destLabel}`;
+      const { error } = await supabase.rpc('modifier_sortie_chaine', {
+        p_mouvement_id: editingMouv.id,
+        p_quantite: qte,
+        p_destination: editDest,
+        p_date: editDate || editingMouv.date_mouvement,
+        p_operateur: editOperateur.trim(),
+        p_note: cleanNote,
+      });
+      if (error) throw new Error(error.message);
+      return { qte, destLabel };
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      setEditingMouv(null);
+      toast(`Sortie modifiée (${res.qte} pcs → ${res.destLabel}) · Stock semi-fini mis à jour ✔`, 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const deleteSortie = useMutation({
+    mutationFn: async (m: SemiFiniMouvement) => {
+      const { error } = await supabase.rpc('supprimer_sortie_chaine', {
+        p_mouvement_id: m.id,
+      });
+      if (error) throw new Error(error.message);
+      return m;
+    },
+    onSuccess: (m) => {
+      qc.invalidateQueries({ queryKey: ['semi_fini_stock'] });
+      qc.invalidateQueries({ queryKey: ['semi_fini_mouvements'] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
+      if (editingMouv?.id === m.id) setEditingMouv(null);
+      toast(`Sortie supprimée · ${m.quantite} pcs remises en stock semi-fini ✔`, 'ok');
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -248,7 +319,7 @@ export default function SortieChaine() {
                   {m.taille && <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-semibold text-ink">📏 {m.taille}</span>}
                   {m.destination && (
                     <span className="rounded bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-900">
-                      → {DESTINATION_LABELS[m.destination] ?? m.destination}
+                      → {formatDestLabel(m.destination)}
                     </span>
                   )}
                 </div>
@@ -258,9 +329,36 @@ export default function SortieChaine() {
                   {m.note ? ` · ${m.note}` : ''}
                 </div>
               </div>
-              <span className="rounded-full bg-green-600 px-3 py-1 text-xs font-bold text-white">
-                {m.quantite} pcs
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-full bg-green-600 px-3 py-1 text-xs font-bold text-white">
+                  {m.quantite} pcs
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openEditModal(m)}
+                  className="min-h-[32px] rounded-md border border-gray-200 bg-white px-2.5 text-[11px] font-semibold text-ink transition-colors hover:border-amber-400 hover:bg-amber-50"
+                  title="Modifier cette sortie"
+                >
+                  ✎ Modifier
+                </button>
+                <button
+                  type="button"
+                  disabled={deleteSortie.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Supprimer la sortie de ${m.quantite} pcs (${m.article}${m.taille ? ` · ${m.taille}` : ''}) ?\n\nLes ${m.quantite} pièce(s) seront remises dans le stock semi-fini.`,
+                      )
+                    ) {
+                      deleteSortie.mutate(m);
+                    }
+                  }}
+                  className="min-h-[32px] rounded-md border border-red-200 bg-white px-2.5 text-[11px] font-semibold text-brand transition-colors hover:border-brand hover:bg-red-50 disabled:opacity-50"
+                  title="Supprimer cette sortie"
+                >
+                  🗑 Supprimer
+                </button>
+              </div>
             </Card>
           ))}
         </div>
@@ -442,6 +540,127 @@ export default function SortieChaine() {
           </div>
         </div>
       )}
+
+      {/* Popup modification d'une sortie existante */}
+      {editingMouv && (() => {
+        const linkedStock = editingMouv.semi_fini_id
+          ? stock.find((s) => s.id === editingMouv.semi_fini_id)
+          : undefined;
+        const restantActuel = linkedStock ? calcRestant(linkedStock) : null;
+        const maxAutorise = restantActuel != null ? restantActuel + editingMouv.quantite : undefined;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-2 sm:items-center"
+            onClick={() => setEditingMouv(null)}
+          >
+            <div
+              className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-gray-200 bg-ink px-4 py-3 text-white">
+                <div className="min-w-0">
+                  <h2 className="font-serif text-base font-bold">✎ Modifier la sortie vers chaîne</h2>
+                  <p className="truncate text-[11px] text-gray-300">
+                    {editingMouv.article}
+                    {editingMouv.couleur ? ` · ${editingMouv.couleur}` : ''}
+                    {editingMouv.taille ? ` · ${editingMouv.taille}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingMouv(null)}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white/15 font-bold text-white"
+                  aria-label="Fermer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-3 overflow-y-auto p-4 text-xs">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-ink">Chaîne de destination *</label>
+                  <Select
+                    value={editDest}
+                    onChange={(e) => setEditDest(e.target.value)}
+                    className="!min-h-[40px] w-full text-xs font-bold"
+                  >
+                    {CHAINES_DEST.map((c) => (
+                      <option key={c.v} value={c.v}>{c.label}</option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-ink">Quantité (pcs) *</label>
+                    {maxAutorise != null && (
+                      <span className="text-[11px] font-semibold text-gray-500">
+                        Max disponible : {maxAutorise} pcs
+                      </span>
+                    )}
+                  </div>
+                  <QtyStepper
+                    value={editQty}
+                    onChange={setEditQty}
+                    min={1}
+                    max={maxAutorise}
+                    placeholder="1"
+                    ariaLabel="Quantité de la sortie"
+                    className="w-full"
+                  />
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-gray-700">Date de sortie</label>
+                    <Input
+                      type="date"
+                      value={editDate}
+                      onChange={(e) => setEditDate(e.target.value)}
+                      className="!min-h-[38px] w-full text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-gray-700">Opérateur</label>
+                    <Input
+                      value={editOperateur}
+                      onChange={(e) => setEditOperateur(e.target.value)}
+                      placeholder="Nom opérateur…"
+                      className="!min-h-[38px] w-full text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-gray-700">Remarque</label>
+                  <Input
+                    value={editNote}
+                    onChange={(e) => setEditNote(e.target.value)}
+                    placeholder="Ex: Lot complet, urgence…"
+                    className="!min-h-[38px] w-full text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-gray-200 bg-surface px-4 py-3">
+                <Btn type="button" variant="ghost" onClick={() => setEditingMouv(null)} className="!min-h-[38px] text-xs">
+                  Annuler
+                </Btn>
+                <Btn
+                  type="button"
+                  variant="green"
+                  disabled={updateSortie.isPending}
+                  onClick={() => updateSortie.mutate()}
+                  className="!min-h-[38px] px-4 text-xs font-bold"
+                >
+                  {updateSortie.isPending ? 'Enregistrement…' : '✔ Enregistrer'}
+                </Btn>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
