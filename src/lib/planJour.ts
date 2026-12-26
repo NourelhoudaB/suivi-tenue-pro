@@ -3,7 +3,7 @@ import { supabase } from './supabase';
 import { DESTINATION_LABELS, hasBroderie, hasDTF, ROLE_LABELS, STATUT_JOUR_LABELS, STATUT_LIGNE_LABELS } from './constants';
 import { calcDurationMinutes, escapeCsvCell, formatTaskDuration } from './format';
 import type {
-  AppRole, CatalogueProduit, Priorite, RegleWorkflow,
+  AppRole, CatalogueProduit, NatureProduction, Priorite, RegleWorkflow,
   StatutLigne, StatutTacheJour, TacheDetails, TacheJour, TacheModele, TailleQte, TaskImage, TypeLigne,
 } from './types';
 
@@ -528,8 +528,51 @@ export interface CommandeProgress {
   dtfStatut: BranchStatus;
   hasBothBranches: boolean;
   bothBranchesDone: boolean;
+  personnalisationTerminee: boolean;
   coupeTerminee: boolean;
   livree: boolean;
+}
+
+const DTF_PERSO_ROLES = new Set<string>([
+  'responsable_impression',
+  'agent_impression',
+  'presse_1',
+  'presse_2',
+  'presse_3',
+]);
+
+/** Déduit la nature de production (réassort stock / personnalisée / mixte) depuis les lignes d'une commande. */
+export function inferNatureProductionFromCommande(
+  lignes?: Array<{ type_ligne?: TypeLigne | string | null }> | null,
+  extras?: Record<string, string> | null,
+): NatureProduction | null {
+  if (extras?.reassort_stock === '1') return 'reassort_stock';
+  if (!lignes || lignes.length === 0) return null;
+  let stdCount = 0;
+  let persoCount = 0;
+  for (const l of lignes) {
+    if (l.type_ligne === 'standard') stdCount += 1;
+    else persoCount += 1;
+  }
+  if (stdCount > 0 && persoCount > 0) return 'mixte';
+  if (stdCount > 0) return 'reassort_stock';
+  if (persoCount > 0) return 'personnalisee';
+  return null;
+}
+
+/** Résout la nature de production effective d'une tâche (valeur enregistrée > déduction depuis commande/extras). */
+export function resolveTaskNatureProduction(
+  task: Pick<TacheJour, 'nature_production' | 'tache_details'>,
+  cmdLignes?: Array<{ type_ligne?: TypeLigne | string | null }> | null,
+): NatureProduction | null {
+  if (
+    task.nature_production === 'reassort_stock' ||
+    task.nature_production === 'personnalisee' ||
+    task.nature_production === 'mixte'
+  ) {
+    return task.nature_production;
+  }
+  return inferNatureProductionFromCommande(cmdLignes, task.tache_details?.extras);
 }
 
 function summarizeTasksStatus(list: Pick<TacheJour, 'statut'>[]): BranchStatus {
@@ -549,6 +592,11 @@ const STEP_ORDER: AppRole[] = [
   'responsable_picage',
   'responsable_broderie',
   'responsable_impression',
+  'presse_1',
+  'presse_2',
+  'presse_3',
+  'agent_impression',
+  'finition',
   'responsable_stock',
 ];
 
@@ -587,14 +635,14 @@ function formatActiveStageRoles(roles: AppRole[]): string {
 }
 
 export function computeCommandeProgress(
-  tasks: Pick<TacheJour, 'role_cible' | 'statut' | 'tache_details'>[],
+  tasks: Pick<TacheJour, 'role_cible' | 'statut' | 'tache_details' | 'etat_perso'>[],
   lignes?: { expedie?: boolean }[],
 ): CommandeProgress {
   const livree = Boolean(lignes && lignes.length > 0 && lignes.every((l) => l.expedie));
 
   const picageTasks = tasks.filter((t) => t.role_cible === 'responsable_picage');
   const broderieTasks = tasks.filter((t) => t.role_cible === 'responsable_broderie');
-  const dtfTasks = tasks.filter((t) => t.role_cible === 'responsable_impression');
+  const dtfTasks = tasks.filter((t) => DTF_PERSO_ROLES.has(t.role_cible));
   const coupeTasks = tasks.filter((t) => t.role_cible === 'coupe');
 
   const marquages = tasks.map((t) => t.tache_details?.extras?.type_marquage ?? '');
@@ -620,6 +668,14 @@ export function computeCommandeProgress(
 
   const hasBothBranches = needsBroderie && needsDTF;
   const bothBranchesDone = hasBothBranches && broderieStatut === 'termine' && dtfStatut === 'termine';
+  const hasAnyPersoTask = broderieTasks.length > 0 || dtfTasks.length > 0;
+  const allBranchesDone =
+    (needsBroderie || needsDTF) &&
+    (!needsBroderie || broderieStatut === 'termine') &&
+    (!needsDTF || dtfStatut === 'termine');
+  const personnalisationTerminee =
+    (hasAnyPersoTask && allBranchesDone) ||
+    tasks.some((t) => (t.role_cible === 'responsable_broderie' || DTF_PERSO_ROLES.has(t.role_cible)) && t.etat_perso === 'termine' && allBranchesDone);
   const coupeTerminee = coupeTasks.length > 0 && coupeTasks.every((t) => t.statut === 'termine');
 
   let etapeCourante = 'En attente';
@@ -645,6 +701,7 @@ export function computeCommandeProgress(
     dtfStatut,
     hasBothBranches,
     bothBranchesDone,
+    personnalisationTerminee,
     coupeTerminee,
     livree,
   };
@@ -686,6 +743,10 @@ export interface LigneProgress {
 /** Rôles de personnalisation / préparation qui ne signifient PAS à eux seuls que la commande est en production. */
 const NON_PRODUCTION_DISPATCH_ROLES = new Set<string>([
   'responsable_impression',
+  'agent_impression',
+  'presse_1',
+  'presse_2',
+  'presse_3',
   'responsable_picage',
   'responsable_broderie',
   'graphiste',

@@ -37,7 +37,7 @@ export const PRESSE_ROLES: PresseRole[] = ['presse_1', 'presse_2', 'presse_3'];
 export const PRODUCTION_ROLES: ProductionRole[] = [
   'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage',
   'responsable_picage', 'responsable_broderie', 'responsable_impression',
-  'presse_1', 'presse_2', 'presse_3', 'agent_impression', 'responsable_stock', 'finition',
+  'presse_1', 'presse_2', 'presse_3', 'responsable_stock', 'finition',
 ];
 
 export const NATURE_PRODUCTION_LABELS: Record<NatureProduction, string> = {
@@ -45,6 +45,24 @@ export const NATURE_PRODUCTION_LABELS: Record<NatureProduction, string> = {
   personnalisee: 'Personnalisée',
   mixte: 'Mixte',
 };
+
+export const NATURE_PRODUCTION_ICONS: Record<NatureProduction, string> = {
+  reassort_stock: '🔄',
+  personnalisee: '✨',
+  mixte: '🔀',
+};
+
+export const NATURE_PRODUCTION_CLASSES: Record<NatureProduction, string> = {
+  reassort_stock: 'border-blue-300 bg-blue-100 text-blue-900',
+  personnalisee: 'border-amber-300 bg-amber-100 text-amber-900',
+  mixte: 'border-purple-300 bg-purple-100 text-purple-900',
+};
+
+export const NATURE_PRODUCTION_OPTIONS: { value: NatureProduction; label: string; icon: string }[] = [
+  { value: 'reassort_stock', label: 'Réassort stock', icon: '🔄' },
+  { value: 'personnalisee', label: 'Personnalisée', icon: '✨' },
+  { value: 'mixte', label: 'Mixte', icon: '🔀' },
+];
 
 export const ETAT_PERSO_LABELS: Record<EtatPerso, string> = {
   a_venir: 'À venir',
@@ -58,6 +76,7 @@ export const STATUT_ACHAT_LABELS: Record<StatutAchat, string> = {
   demandee: 'Demandée',
   acceptee: 'Acceptée',
   refusee: 'Refusée',
+  reportee: 'Reportée',
   commandee: 'Commandée',
   recue: 'Reçue',
 };

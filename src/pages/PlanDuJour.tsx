@@ -5,23 +5,27 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { useProfiles } from '../lib/queries';
 import {
-  formatTailles, mergeTaskAndCommandeImages, parsePltFiles, parseTaillesInput, shiftDate, todayDateStr,
+  formatTailles, inferNatureProductionFromCommande, mergeTaskAndCommandeImages, parsePltFiles, parseTaillesInput, resolveTaskNatureProduction, shiftDate, todayDateStr,
   useCommandeImages, useTacheModeles, useTachesJourOuPeriode,
 } from '../lib/planJour';
 import { PlanCalendar } from '../components/PlanCalendar';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import {
-  DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE, EMPLACEMENTS_PERSO, isRdOrExpress, OPERATEURS_ETIQUETAGE, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
+  DESTINATION_LABELS, DESTINATIONS_ETIQUETAGE, EMPLACEMENTS_PERSO, isRdOrExpress,
+  NATURE_PRODUCTION_CLASSES, NATURE_PRODUCTION_OPTIONS,
+  OPERATEURS_ETIQUETAGE, PRIORITE_LABELS, PRODUCTION_ROLES, ROLE_LABELS,
   STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS, TYPE_TRAVAIL_FORM_OPTIONS, TYPE_TRAVAIL_LABELS, TYPES_MARQUAGE,
 } from '../lib/constants';
 import { ReservationsStockPanel } from './ReservationsStock';
 import { formatDate, formatTaskDuration, matchesOrderSearch } from '../lib/format';
-import type { AppRole, Priorite, ProductionRole, SemiFiniStock, TacheJour, TacheModele, TypeTravail, UserRoleRow } from '../lib/types';
+import type { AppRole, EtiquetagePersoCible, NatureProduction, PresseRole, Priorite, ProductionRole, SemiFiniStock, TacheJour, TacheModele, TypeTravail, UserRoleRow } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import ImagePicker, { ImageThumbs, type PickedImage } from '../components/ImagePicker';
 import { ArticlePicker } from '../components/ArticlePicker';
 import { HighlightedNotesBlock, LastUpdateBadge } from '../components/CommandeNotesAndUpdate';
 import { OrdoManquesPanel } from '../components/OrdoManquesPanel';
+import { PresseLoadPicker } from '../components/PresseLoadPicker';
+import { ReportOrdoPanel } from '../components/ReportOrdoPanel';
 import { useActiveMissionsJour } from '../components/MissionDuJourBanner';
 import { useToast } from '../components/Toast';
 
@@ -123,6 +127,9 @@ interface FormState {
   instructions: string;
   priorite: Priorite;
   type_travail: TypeTravail;
+  nature_production: NatureProduction | '';
+  presse_assignee: PresseRole | '';
+  etiquetage_perso_cible: EtiquetagePersoCible;
   echeance: string;
   tissu_ref: string;
   tissu_couleur: string;
@@ -159,7 +166,7 @@ interface FormState {
 const emptyForm = (role: ProductionRole = 'modeliste', taskDate?: string): FormState => ({
   task_date: taskDate || todayDateStr(),
   role_cible: role === 'responsable_stock' ? 'modeliste' : role, assigne_a: '', commande_id: '', commande_ref: '', ordre_id: '', of_numero: '', modele: '',
-  titre: '', instructions: '', priorite: 'normale', type_travail: 'fabrication', echeance: '',
+  titre: '', instructions: '', priorite: 'normale', type_travail: 'fabrication', nature_production: '', presse_assignee: '', etiquetage_perso_cible: 'aucune', echeance: '',
   tissu_ref: '', tissu_couleur: '', tissu_dispo_m: '', laize_cm: '', nb_plis: '',
   fournisseur: '', longueur_matelas: '', lot: '', tailles_txt: '', quantite_prevue: '',
   ref_trace_tache_id: '', priorite_coupe: '', nb_bundles: '', consignes_etiquette: '',
@@ -184,7 +191,11 @@ function taskToForm(t: TacheJour): FormState {
   return {
     id: t.id,
     task_date: t.date || todayDateStr(),
-    role_cible: (PRODUCTION_ROLES.includes(t.role_cible as ProductionRole) ? t.role_cible : 'modeliste') as ProductionRole,
+    role_cible: (
+      t.role_cible === 'presse_1' || t.role_cible === 'presse_2' || t.role_cible === 'presse_3' || t.role_cible === 'agent_impression'
+        ? 'responsable_impression'
+        : (PRODUCTION_ROLES.includes(t.role_cible as ProductionRole) ? t.role_cible : 'modeliste')
+    ) as ProductionRole,
     assigne_a: t.assigne_a ?? '',
     commande_id: t.commande_id ?? '',
     commande_ref: ex.commande_ref || t.commandes?.reference || '',
@@ -195,6 +206,9 @@ function taskToForm(t: TacheJour): FormState {
     instructions: t.instructions,
     priorite: t.priorite,
     type_travail: t.type_travail ?? 'fabrication',
+    nature_production: resolveTaskNatureProduction(t) ?? '',
+    presse_assignee: (t.presse_assignee as PresseRole) || (['presse_1', 'presse_2', 'presse_3'].includes(t.role_cible) ? (t.role_cible as PresseRole) : ''),
+    etiquetage_perso_cible: t.etiquetage_perso_cible ?? 'aucune',
     echeance: t.echeance ? t.echeance.slice(0, 16) : '',
     tissu_ref: d?.tissu_ref ?? '',
     tissu_couleur: d?.tissu_couleur ?? '',
@@ -307,7 +321,7 @@ export default function PlanDuJour() {
     queryFn: async () => {
       const { data } = await supabase
         .from('commandes')
-        .select('id, reference, date_livraison, notes, commercial_nom, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, quantite_a_produire, modeles(nom))')
+        .select('id, reference, date_livraison, notes, commercial_nom, clients(nom, telephone), commande_lignes(id, taille, couleur, quantite, quantite_a_produire, type_ligne, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(100);
       return (data ?? []) as unknown as {
@@ -317,7 +331,7 @@ export default function PlanDuJour() {
         notes: string | null;
         commercial_nom: string | null;
         clients?: { nom: string; telephone?: string | null } | null;
-        commande_lignes?: { id: string; taille: string; couleur: string; quantite: number; quantite_a_produire?: number | null; modeles?: { nom: string } | null }[];
+        commande_lignes?: { id: string; taille: string; couleur: string; quantite: number; quantite_a_produire?: number | null; type_ligne?: string | null; modeles?: { nom: string } | null }[];
       }[];
     },
   });
@@ -337,6 +351,7 @@ export default function PlanDuJour() {
     const clientNom = c.clients?.nom ?? '';
     const titreAuto = modeleNom && clientNom ? `${modeleNom} – ${clientNom}` : modeleNom || clientNom || c.reference;
     const dateMax = c.date_livraison ? `Livraison ${c.date_livraison.split('-').reverse().join('/')}` : '';
+    const inferredNature = inferNatureProductionFromCommande(allLines) ?? '';
 
     // Charger les images propres à l'article ciblé (ne pas mélanger les images de plusieurs articles)
     const distinctArts = new Set(allLines.map((l) => l.modeles?.nom ?? 'Article'));
@@ -389,6 +404,7 @@ export default function PlanDuJour() {
       tissu_couleur: couleurs || f.tissu_couleur,
       tailles_txt: taillesStr || f.tailles_txt,
       instructions: c.notes?.trim() || f.instructions,
+      nature_production: inferredNature || f.nature_production,
       images: fetchedImgs ? fetchedImgs : f.images,
       existing_extras: {
         ...f.existing_extras,
@@ -617,7 +633,11 @@ export default function PlanDuJour() {
       const targetDate = f.task_date || date;
       const payload = {
         date: targetDate,
-        role_cible: f.role_cible as AppRole,
+        role_cible: (
+          (f.role_cible === 'responsable_impression' || f.role_cible === 'presse_1' || f.role_cible === 'presse_2' || f.role_cible === 'presse_3') && f.presse_assignee
+            ? f.presse_assignee
+            : f.role_cible
+        ) as AppRole,
         assigne_a: f.assigne_a || null,
         commande_id: f.commande_id || null,
         ordre_id: f.ordre_id || null,
@@ -626,6 +646,18 @@ export default function PlanDuJour() {
         instructions: f.instructions.trim(),
         priorite: f.priorite,
         type_travail: f.type_travail,
+        nature_production:
+          f.role_cible === 'traceur' || f.role_cible === 'coupe' || f.role_cible === 'matelassage'
+            ? (f.nature_production || null)
+            : null,
+        presse_assignee:
+          (f.role_cible === 'responsable_impression' || f.role_cible === 'presse_1' || f.role_cible === 'presse_2' || f.role_cible === 'presse_3')
+            ? (f.presse_assignee || null)
+            : null,
+        etiquetage_perso_cible:
+          f.role_cible === 'etiquetage'
+            ? (f.etiquetage_perso_cible || 'aucune')
+            : null,
         echeance: f.echeance ? new Date(f.echeance).toISOString() : null,
       };
 
@@ -1043,6 +1075,20 @@ export default function PlanDuJour() {
       {/* Manques stock signalés par Responsable Stock -> Arbitrage Ordo */}
       <OrdoManquesPanel />
 
+      {/* Report Ordo des tâches du plan non terminées (unitaire ou groupé, sans doublon, historique) */}
+      <ReportOrdoPanel
+        entite="tache_jour"
+        title="Reporter les tâches du plan non terminées"
+        items={tasks.map((t) => ({
+          id: t.id,
+          label: `${ROLE_LABELS[t.role_cible] ?? t.role_cible} · ${t.titre}`,
+          sub: t.commandes?.reference || t.tache_details?.extras?.commande_ref || undefined,
+          date: t.date,
+          statut: t.statut,
+        }))}
+        invalidateKeys={[['taches_jour']]}
+      />
+
       {/* Barre date (Jour ou Période Du → Au) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-white p-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -1158,26 +1204,62 @@ export default function PlanDuJour() {
                   <span className="text-xs font-bold uppercase tracking-wider text-ink">Poste cible</span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
-                  {PRODUCTION_ROLES.filter((r) => r !== 'responsable_stock').map((r) => (
-                    <button
-                      key={r} type="button"
-                      onClick={() => {
-                        setForm((f) => ({ ...f, role_cible: r, assigne_a: '' }));
-                        if (r === 'etiquetage') {
-                          setShowTech(true);
-                          setShowEtiqPopup(true);
-                        }
-                      }}
-                      className={`min-h-[38px] rounded border px-2 text-xs font-semibold transition-colors ${
-                        form.role_cible === r
-                          ? 'border-brand bg-brand text-white shadow-sm'
-                          : 'border-gray-200 bg-surface text-ink hover:border-gray-400'
-                      }`}
-                    >
-                      {ROLE_LABELS[r]}
-                    </button>
-                  ))}
+                  {PRODUCTION_ROLES.filter(
+                    (r) =>
+                      r !== 'responsable_stock' &&
+                      r !== 'presse_1' &&
+                      r !== 'presse_2' &&
+                      r !== 'presse_3' &&
+                      r !== 'agent_impression',
+                  ).map((r) => {
+                    const isImpressionSelected =
+                      r === 'responsable_impression' &&
+                      (form.role_cible === 'responsable_impression' ||
+                        form.role_cible === 'presse_1' ||
+                        form.role_cible === 'presse_2' ||
+                        form.role_cible === 'presse_3');
+                    const isSelected = form.role_cible === r || isImpressionSelected;
+                    return (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => {
+                          setForm((f) => ({
+                            ...f,
+                            role_cible: r,
+                            assigne_a: '',
+                            presse_assignee: r === 'responsable_impression' ? f.presse_assignee : '',
+                          }));
+                          if (r === 'etiquetage') {
+                            setShowTech(true);
+                            setShowEtiqPopup(true);
+                          }
+                        }}
+                        className={`min-h-[38px] rounded border px-2 text-xs font-semibold transition-colors ${
+                          isSelected
+                            ? 'border-brand bg-brand text-white shadow-sm'
+                            : 'border-gray-200 bg-surface text-ink hover:border-gray-400'
+                        }`}
+                      >
+                        {r === 'responsable_impression' ? 'Impression / Presse' : ROLE_LABELS[r]}
+                      </button>
+                    );
+                  })}
                 </div>
+
+                {/* Choix direct de la Presse (1, 2 ou 3) avec indicateur de la plus libre dès qu'on choisit Impression / Presse */}
+                {(form.role_cible === 'responsable_impression' ||
+                  form.role_cible === 'presse_1' ||
+                  form.role_cible === 'presse_2' ||
+                  form.role_cible === 'presse_3') && (
+                  <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5">
+                    <PresseLoadPicker
+                      value={form.presse_assignee}
+                      onChange={(p) => setForm((f) => ({ ...f, presse_assignee: p }))}
+                      label="🖨 Choisir la Presse (1, 2 ou 3 — indicateur de la plus libre)"
+                    />
+                  </div>
+                )}
 
                 {/* Date planifiée (Aujourd'hui, Demain ou date spécifique) */}
                 <div className="flex flex-col gap-1.5 rounded-lg border border-blue-200 bg-blue-50/40 p-2.5">
@@ -1476,6 +1558,28 @@ export default function PlanDuJour() {
 
                 {form.role_cible === 'traceur' && (
                   <>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-semibold text-gray-600">Nature de la tâche (préremplie depuis la commande)</label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {NATURE_PRODUCTION_OPTIONS.map((opt) => {
+                          const active = form.nature_production === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setForm({ ...form, nature_production: active ? '' : opt.value })}
+                              className={`min-h-[32px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                                active
+                                  ? NATURE_PRODUCTION_CLASSES[opt.value]
+                                  : 'border-gray-300 bg-white text-gray-600 hover:border-brand hover:text-brand'
+                              }`}
+                            >
+                              {opt.icon} {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                     <div>
                       <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tissu (référence)</label>
                       <Input placeholder="Ex: ABS, Crêpe…" value={form.tissu_ref} onChange={(e) => setForm({ ...form, tissu_ref: e.target.value })} className="w-full" />
@@ -1552,6 +1656,28 @@ export default function PlanDuJour() {
 
                 {form.role_cible === 'coupe' && (
                   <>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-semibold text-gray-600">Nature de la tâche (préremplie depuis la commande)</label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {NATURE_PRODUCTION_OPTIONS.map((opt) => {
+                          const active = form.nature_production === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setForm({ ...form, nature_production: active ? '' : opt.value })}
+                              className={`min-h-[32px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                                active
+                                  ? NATURE_PRODUCTION_CLASSES[opt.value]
+                                  : 'border-gray-300 bg-white text-gray-600 hover:border-brand hover:text-brand'
+                              }`}
+                            >
+                              {opt.icon} {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                     <div>
                       <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Tissu (référence)</label>
                       <Input placeholder="Ex: ABS, Crêpe…" value={form.tissu_ref} onChange={(e) => setForm({ ...form, tissu_ref: e.target.value })} className="w-full" />
@@ -1580,6 +1706,31 @@ export default function PlanDuJour() {
 
                 {form.role_cible === 'etiquetage' && (
                   <>
+                    <div className="rounded-lg border border-purple-200 bg-purple-50/60 p-2.5 sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-bold text-purple-950">
+                        🎨 Circuit Semi-fini : personnalisation après étiquetage (avant chaîne)
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([
+                          { v: 'aucune', label: 'Aucune (direct Chaîne)' },
+                          { v: 'broderie', label: '🧵 Broderie' },
+                          { v: 'dtf', label: '🖨 DTF' },
+                        ] as const).map((opt) => (
+                          <button
+                            key={opt.v}
+                            type="button"
+                            onClick={() => setForm({ ...form, etiquetage_perso_cible: opt.v })}
+                            className={`min-h-[32px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                              form.etiquetage_perso_cible === opt.v
+                                ? 'border-purple-700 bg-purple-700 text-white'
+                                : 'border-purple-200 bg-white text-purple-950 hover:border-purple-500'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-blue-200 bg-blue-50/60 p-2.5 sm:col-span-2">
                       <div>
                         <div className="font-bold text-blue-900">📦 Semi-fini disponible & état</div>
@@ -1731,7 +1882,7 @@ export default function PlanDuJour() {
                   </>
                 )}
 
-                {form.role_cible === 'responsable_impression' && (
+                {(form.role_cible === 'responsable_impression' || form.role_cible === 'presse_1' || form.role_cible === 'presse_2' || form.role_cible === 'presse_3') && (
                   <>
                     <div className={`flex items-center justify-between gap-2 rounded border px-3 py-2 text-xs font-semibold sm:col-span-2 ${resolvedProduitFini ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
                       <span>

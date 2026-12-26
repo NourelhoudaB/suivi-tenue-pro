@@ -5,7 +5,8 @@ import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { formatDate } from '../lib/format';
 import { PageTitle } from '../components/ui';
-import { MissionDuJourPanel } from '../components/MissionDuJourBanner';
+import { MissionDuJourPanel, useActiveMissionsJour } from '../components/MissionDuJourBanner';
+import { ReportOrdoPanel } from '../components/ReportOrdoPanel';
 import { useToast } from '../components/Toast';
 
 interface RdExpressMissionRow {
@@ -49,6 +50,7 @@ export default function MissionDuJour() {
   const showExpressSection = isRdExpressAccount || canOrganizeExpress;
 
   const { data: expressRows = [] } = useRdExpressCommandes(showExpressSection);
+  const { data: activeMissions = [] } = useActiveMissionsJour();
   const [showOtherExpress, setShowOtherExpress] = useState(false);
 
   const activePriorityList = useMemo(
@@ -134,6 +136,19 @@ export default function MissionDuJour() {
       </PageTitle>
 
       <MissionDuJourPanel standalone />
+
+      <ReportOrdoPanel
+        entite="mission_jour"
+        title="Reporter les missions du jour non terminées"
+        items={activeMissions.map((m) => ({
+          id: m.id,
+          label: `${m.commande_ref || 'Mission'} · ${m.client_nom || ''}`.trim(),
+          sub: m.objectif || undefined,
+          date: m.date,
+          statut: m.statut,
+        }))}
+        invalidateKeys={[['missions_jour']]}
+      />
 
       {shouldRenderExpress && (
         <section className="rounded-xl border-2 border-purple-200 bg-purple-50/60 p-3.5">

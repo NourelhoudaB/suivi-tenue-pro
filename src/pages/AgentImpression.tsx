@@ -2,27 +2,38 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { updateRow } from '../lib/offline';
 import { formatTailles, useCommandeImages } from '../lib/planJour';
-import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import { PRESSE_ROLES, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatTaskDuration, matchesOrderSearch } from '../lib/format';
-import type { ConceptionLogo, TacheJour, TaskImage } from '../lib/types';
-import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
+import type { ConceptionLogo, PresseRole, TacheJour, TaskImage } from '../lib/types';
+import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ClearArticleImages } from '../components/ImagePicker';
 import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { extractSpecsFromTask } from '../lib/articleSpecs';
 import { HighlightedNotesBlock, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
+import { PersoExecutionPanel } from '../components/PersoExecutionPanel';
+import { PresseLoadPicker } from '../components/PresseLoadPicker';
 import { useToast } from '../components/Toast';
 
-function AgentImpressionCard({
+function resolveTaskPresse(task: TacheJour): PresseRole | '' {
+  if (PRESSE_ROLES.includes(task.presse_assignee as PresseRole)) return task.presse_assignee as PresseRole;
+  if (PRESSE_ROLES.includes(task.role_cible as PresseRole)) return task.role_cible as PresseRole;
+  return '';
+}
+
+function PresseTaskCard({
   task,
   userId,
+  userName,
+  canAssignPresse,
   conceptions,
   cmdImages,
 }: {
   task: TacheJour;
   userId: string;
+  userName: string;
+  canAssignPresse: boolean;
   conceptions: ConceptionLogo[];
   cmdImages?: TaskImage[];
 }) {
@@ -35,12 +46,14 @@ function AgentImpressionCard({
   const commandeRef = ex.commande_ref || task.commandes?.reference || '';
   const sizes = formatTailles(d?.tailles);
   const qte = d?.quantite_prevue ?? (d?.tailles ?? []).reduce((s, t) => s + (Number(t.quantite) || 0), 0);
+  const assignedPresse = resolveTaskPresse(task);
 
-  const [busy, setBusy] = useState(false);
+  const [reassigning, setReassigning] = useState(false);
   const [, setTick] = useState(0);
 
   const isRunning = task.statut === 'en_cours';
   const isDone = task.statut === 'termine';
+  const canReassign = canAssignPresse && task.statut === 'a_faire';
 
   useEffect(() => {
     if (!isRunning) return;
@@ -59,47 +72,24 @@ function AgentImpressionCard({
     return out;
   }, [task.task_images, cmdImages, task.titre]);
 
-  async function handleStart() {
-    setBusy(true);
+  async function handleAssignPresse(nextPresse: PresseRole) {
+    setReassigning(true);
     try {
-      const patch: Record<string, unknown> = {
-        statut: 'en_cours',
-        started_at: task.started_at || new Date().toISOString(),
-      };
-      if (!task.assigne_a && userId) patch.assigne_a = userId;
-      await updateRow('taches_jour', task.id, patch);
+      const { error } = await supabase
+        .from('taches_jour')
+        .update({
+          role_cible: nextPresse,
+          presse_assignee: nextPresse,
+        })
+        .eq('id', task.id);
+      if (error) throw error;
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
-      await recordLastUpdate(task.commande_id, task.id, 'Agent Impression : impression commencée ▶');
-      toast('Impression commencée ▶', 'ok');
+      await recordLastUpdate(task.commande_id, task.id, `Ordo : tâche DTF affectée à ${ROLE_LABELS[nextPresse]}`);
+      toast(`Tâche affectée à ${ROLE_LABELS[nextPresse]} ✔`, 'ok');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erreur', 'err');
+      toast(e instanceof Error ? e.message : 'Erreur affectation presse', 'err');
     } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleFinish() {
-    if (!window.confirm(`Confirmer la FIN d'impression pour ${commandeRef || task.titre} et alerter le Responsable Stock ?`)) {
-      return;
-    }
-    setBusy(true);
-    try {
-      const nowIso = new Date().toISOString();
-      const patch: Record<string, unknown> = {
-        statut: 'termine',
-        started_at: task.started_at || nowIso,
-        finished_at: nowIso,
-      };
-      if (!task.assigne_a && userId) patch.assigne_a = userId;
-      await updateRow('taches_jour', task.id, patch);
-      qc.invalidateQueries({ queryKey: ['taches_jour'] });
-      qc.invalidateQueries({ queryKey: ['notifications'] });
-      qc.invalidateQueries({ queryKey: ['commandes'] });
-      toast('✔ Impression terminée → Responsable Stock alerté pour préparation !', 'ok');
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erreur', 'err');
-    } finally {
-      setBusy(false);
+      setReassigning(false);
     }
   }
 
@@ -122,6 +112,15 @@ function AgentImpressionCard({
                 {commandeRef}
               </span>
             )}
+            {assignedPresse ? (
+              <span className="rounded border border-indigo-300 bg-indigo-100 px-2 py-0.5 text-[11px] font-extrabold text-indigo-950">
+                🖨 {ROLE_LABELS[assignedPresse]}
+              </span>
+            ) : (
+              <span className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                ⚠ Presse non affectée
+              </span>
+            )}
             {task.priorite === 'haute' && !isDone && (
               <span className="rounded bg-brand px-2 py-0.5 text-[11px] font-extrabold uppercase text-white">
                 Urgent
@@ -141,6 +140,19 @@ function AgentImpressionCard({
         </div>
         <span className="shrink-0 text-xs font-semibold text-gray-500">{formatDate(task.date)}</span>
       </div>
+
+      {/* Affectation / réaffectation de presse par Ordo avant démarrage */}
+      {canReassign && (
+        <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5">
+          <PresseLoadPicker
+            value={assignedPresse}
+            onChange={handleAssignPresse}
+            disabled={reassigning}
+            compact
+            label="Affecter / réaffecter à une presse (avant démarrage) :"
+          />
+        </div>
+      )}
 
       {/* Résumé infos commande */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-surface px-3 py-2 text-xs text-gray-800">
@@ -167,90 +179,96 @@ function AgentImpressionCard({
       )}
       <HighlightedNotesBlock commandeId={task.commande_id} tacheId={task.id} allowAdd={false} collapseLegacy />
 
-      {/* Boutons d'action simples : COMMENCER puis FIN */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3">
-        {isDone ? (
-          <div className="flex items-center gap-2 text-xs font-bold text-green-800">
-            <span>✔ Impression terminée · Responsable Stock alerté pour préparation</span>
-          </div>
-        ) : !isRunning ? (
-          <Btn
-            type="button"
-            disabled={busy}
-            onClick={handleStart}
-            className="!min-h-[44px] w-full text-sm font-extrabold sm:w-auto sm:px-6"
-          >
-            {busy ? 'Démarrage…' : '▶ Commencer l’impression'}
-          </Btn>
-        ) : (
-          <Btn
-            type="button"
-            variant="green"
-            disabled={busy}
-            onClick={handleFinish}
-            className="!min-h-[44px] w-full text-sm font-extrabold sm:w-auto sm:px-6"
-          >
-            {busy ? 'Enregistrement…' : '✔ Fin — Alerter Responsable Stock'}
-          </Btn>
-        )}
-      </div>
+      {/* Exécution DTF / Presse : réceptions partielles, écarts, Démarrer, Pause (motif), Reprendre, Terminer */}
+      <PersoExecutionPanel
+        task={task}
+        userId={userId}
+        userName={userName}
+        serviceLabel={assignedPresse ? ROLE_LABELS[assignedPresse] : 'DTF / Presse'}
+      />
     </Card>
   );
 }
 
 export default function AgentImpression() {
-  const { session } = useAuth();
+  const { session, profile, hasAnyRole } = useAuth();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'a_faire' | 'en_cours' | 'termine' | 'all'>('a_faire');
+  const [presseFilter, setPresseFilter] = useState<'all' | PresseRole | 'unassigned' | 'historique'>('all');
 
-  // Charge toutes les commandes envoyées à l'impression (agent_impression + responsable_impression)
+  const userPresse: PresseRole | null = PRESSE_ROLES.includes(profile?.role as PresseRole)
+    ? (profile?.role as PresseRole)
+    : null;
+  const isLegacyAgent = profile?.role === 'agent_impression';
+  const canAssignPresse = hasAnyRole(['ordo', 'responsable', 'admin', 'responsable_impression']);
+
   const { data: rawTasks = [], isLoading } = useQuery({
-    queryKey: ['taches_jour', 'agent_impression_queue'],
+    queryKey: ['taches_jour', 'presses_queue', userPresse ?? profile?.role ?? 'all'],
     queryFn: async () => {
-      const { data, error } = await supabase
+      let q = supabase
         .from('taches_jour')
         .select('*, tache_details(*), task_images(*), commandes(reference, clients(nom))')
-        .in('role_cible', ['agent_impression', 'responsable_impression'])
         .order('date', { ascending: false })
         .order('created_at', { ascending: false })
-        .limit(150);
+        .limit(180);
+
+      if (userPresse) {
+        // Isolation stricte : la tâche apparaît uniquement chez la presse choisie
+        q = q.or(`role_cible.eq.${userPresse},presse_assignee.eq.${userPresse}`);
+      } else if (isLegacyAgent) {
+        q = q.in('role_cible', ['agent_impression', 'responsable_impression']);
+      } else {
+        q = q.in('role_cible', ['presse_1', 'presse_2', 'presse_3', 'responsable_impression', 'agent_impression']);
+      }
+
+      const { data, error } = await q;
       if (error) throw error;
       return (data ?? []) as unknown as TacheJour[];
     },
   });
 
-  // Si une tâche responsable_impression a déjà été dupliquée vers agent_impression (tache_parent_id), on évite le doublon
   const tasks = useMemo(() => {
     const parentIds = new Set(
       rawTasks
-        .filter((t) => t.role_cible === 'agent_impression' && t.tache_parent_id)
+        .filter((t) => (t.role_cible === 'agent_impression' || PRESSE_ROLES.includes(t.role_cible as PresseRole)) && t.tache_parent_id)
         .map((t) => t.tache_parent_id as string),
     );
     return rawTasks.filter((t) => !(t.role_cible === 'responsable_impression' && parentIds.has(t.id)));
   }, [rawTasks]);
-  const { data: conceptions = [] } = useConceptionsLogoByDestination('impression');
 
+  const { data: conceptions = [] } = useConceptionsLogoByDestination('impression');
   const cmdIds = useMemo(
     () => [...new Set(tasks.map((t) => t.commande_id).filter(Boolean) as string[])],
     [tasks],
   );
   const { data: imagesByCmd } = useCommandeImages(cmdIds);
 
+  const presseFiltered = useMemo(() => {
+    if (userPresse || isLegacyAgent || presseFilter === 'all') return tasks;
+    if (presseFilter === 'unassigned') {
+      return tasks.filter((t) => !resolveTaskPresse(t) && t.role_cible !== 'agent_impression');
+    }
+    if (presseFilter === 'historique') {
+      return tasks.filter((t) => t.role_cible === 'agent_impression');
+    }
+    return tasks.filter((t) => resolveTaskPresse(t) === presseFilter);
+  }, [tasks, userPresse, isLegacyAgent, presseFilter]);
+
   const counts = useMemo(() => {
     let aFaire = 0;
     let enCours = 0;
     let termine = 0;
-    for (const t of tasks) {
+    for (const t of presseFiltered) {
       if (t.statut === 'en_cours') enCours++;
       else if (t.statut === 'termine') termine++;
       else aFaire++;
     }
-    return { aFaire, enCours, termine, all: tasks.length };
-  }, [tasks]);
+    return { aFaire, enCours, termine, all: presseFiltered.length };
+  }, [presseFiltered]);
 
   const filtered = useMemo(() => {
     const q = search.trim();
-    return tasks.filter((t) => {
+    return presseFiltered.filter((t) => {
       if (filter === 'a_faire' && (t.statut === 'en_cours' || t.statut === 'termine')) return false;
       if (filter === 'en_cours' && t.statut !== 'en_cours') return false;
       if (filter === 'termine' && t.statut !== 'termine') return false;
@@ -265,11 +283,44 @@ export default function AgentImpression() {
         ex.client_nom,
       ]);
     });
-  }, [tasks, filter, search]);
+  }, [presseFiltered, filter, search]);
+
+  const pageTitle = userPresse
+    ? `Poste ${ROLE_LABELS[userPresse]} (DTF)`
+    : isLegacyAgent
+      ? 'Agent Impression (Historique)'
+      : 'Presses DTF (Presse 1 · 2 · 3)';
 
   return (
     <div className="flex flex-col gap-3">
-      <PageTitle>Poste Agent Impression</PageTitle>
+      <PageTitle>{pageTitle}</PageTitle>
+
+      {/* Filtre par presse pour Ordo / Responsable / Admin */}
+      {canAssignPresse && !userPresse && (
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/50 p-2.5">
+          {([
+            ['all', 'Toutes les presses'],
+            ['presse_1', '🖨 Presse 1'],
+            ['presse_2', '🖨 Presse 2'],
+            ['presse_3', '🖨 Presse 3'],
+            ['unassigned', '⚠ Non affectées'],
+            ['historique', '📁 Historique Agent'],
+          ] as const).map(([v, lbl]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setPresseFilter(v)}
+              className={`min-h-[30px] rounded-full border px-3 text-xs font-semibold ${
+                presseFilter === v
+                  ? 'border-indigo-700 bg-indigo-700 text-white'
+                  : 'border-indigo-200 bg-white text-indigo-950 hover:border-indigo-500'
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-2.5">
         <Input
@@ -282,7 +333,7 @@ export default function AgentImpression() {
 
         <div className="flex flex-wrap gap-1.5">
           {([
-            ['a_faire', `À commencer (${counts.aFaire})`],
+            ['a_faire', `À commencer / À venir (${counts.aFaire})`],
             ['en_cours', `En cours (${counts.enCours})`],
             ['termine', `✔ Terminées (${counts.termine})`],
             ['all', `Toutes (${counts.all})`],
@@ -306,14 +357,16 @@ export default function AgentImpression() {
       {isLoading ? (
         <Spinner />
       ) : filtered.length === 0 ? (
-        <Empty text="Aucune commande envoyée à l'Agent Impression sur cette période." />
+        <Empty text={userPresse ? `Aucune tâche affectée à ${ROLE_LABELS[userPresse]}.` : 'Aucune tâche Presse / DTF trouvée.'} />
       ) : (
         <div className="flex flex-col gap-3">
           {filtered.map((t) => (
-            <AgentImpressionCard
+            <PresseTaskCard
               key={t.id}
               task={t}
               userId={session?.user.id ?? ''}
+              userName={profile?.full_name ?? ''}
+              canAssignPresse={canAssignPresse}
               conceptions={conceptions}
               cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
             />

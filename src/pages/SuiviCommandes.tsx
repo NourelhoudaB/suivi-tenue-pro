@@ -118,10 +118,14 @@ const STAGE_ORDER: Record<string, number> = {
   responsable_picage: 6,
   responsable_broderie: 7,
   responsable_impression: 8,
+  presse_1: 8.1,
+  presse_2: 8.2,
+  presse_3: 8.3,
   agent_impression: 8.5,
   chef_chaine_1: 9,
   chef_chaine_2: 10,
   responsable_rd_express: 11,
+  finition: 11.5,
   responsable_stock: 12,
 };
 
@@ -134,10 +138,14 @@ const STAGE_SHORT_LABELS: Record<string, string> = {
   responsable_picage: 'Picage',
   responsable_broderie: 'Broderie',
   responsable_impression: 'Impression DTF',
+  presse_1: 'Presse 1',
+  presse_2: 'Presse 2',
+  presse_3: 'Presse 3',
   agent_impression: 'Agent Impression',
   chef_chaine_1: 'Chaîne 1',
   chef_chaine_2: 'Chaîne 2',
   responsable_rd_express: 'R&D / Express',
+  finition: 'Finition',
   responsable_stock: 'Stock',
 };
 
@@ -854,6 +862,30 @@ export function CommandesStatusTable({
     return { actives, retard, bloquee, attenteOrdo, enCours, livree };
   }, [enriched]);
 
+  // Compteurs KPI cliquables par type de commande (Standards uniquement / Mixtes / Personnalisées uniquement)
+  const typeCounts = useMemo(() => {
+    let all = 0;
+    let standard = 0;
+    let mixte = 0;
+    let personnalise = 0;
+    for (const r of enriched) {
+      if (statusFilter === 'actives' && r.progress.livree) continue;
+      if (statusFilter === 'retard' && (!r.isOverdue || r.progress.livree)) continue;
+      if (statusFilter === 'bloquee' && (!r.isBlocked || r.progress.livree)) continue;
+      if (statusFilter === 'attente_ordo' && (!r.isTrulyPendingOrdo || r.progress.livree)) continue;
+      if (statusFilter === 'en_cours' && (r.progress.livree || r.isTrulyPendingOrdo)) continue;
+      if (statusFilter === 'livree') {
+        if (!r.progress.livree) continue;
+        if (archiveMonth && archiveMonth !== 'all' && r.deliveryMonthKey !== archiveMonth) continue;
+      }
+      all++;
+      if (r.detailed.typeCommande === 'standard') standard++;
+      else if (r.detailed.typeCommande === 'mixte') mixte++;
+      else personnalise++;
+    }
+    return { all, standard, mixte, personnalise };
+  }, [enriched, statusFilter, archiveMonth]);
+
   const deliveredBuckets = useMemo(
     () => groupByMonth(enriched.filter((r) => r.progress.livree), (r) => r.deliveryDate),
     [enriched],
@@ -1047,6 +1079,63 @@ export function CommandesStatusTable({
               <span className="text-lg font-bold leading-none">{item.count}</span>
               <span className={`mt-1 truncate text-[11px] font-semibold ${active ? 'text-white/90' : ''}`}>
                 {item.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 1 bis. Bandeau KPI cliquables par type : Standards uniquement / Mixtes / Personnalisées uniquement */}
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" aria-label="KPI par type de commande">
+        {([
+          {
+            k: 'all',
+            label: 'Tous types',
+            icon: '📋',
+            count: typeCounts.all,
+            activeCls: 'border-ink bg-ink text-white',
+            idleCls: 'border-gray-200 bg-white text-ink hover:border-gray-400',
+          },
+          {
+            k: 'standard',
+            label: 'Standards uniquement',
+            icon: '📦',
+            count: typeCounts.standard,
+            activeCls: 'border-blue-600 bg-blue-600 text-white',
+            idleCls: 'border-blue-200 bg-blue-50/70 text-blue-950 hover:border-blue-400',
+          },
+          {
+            k: 'mixte',
+            label: 'Mixtes',
+            icon: '🔀',
+            count: typeCounts.mixte,
+            activeCls: 'border-purple-600 bg-purple-600 text-white',
+            idleCls: 'border-purple-200 bg-purple-50/70 text-purple-950 hover:border-purple-400',
+          },
+          {
+            k: 'personnalise',
+            label: 'Personnalisées uniquement',
+            icon: '✨',
+            count: typeCounts.personnalise,
+            activeCls: 'border-amber-600 bg-amber-600 text-white',
+            idleCls: 'border-amber-200 bg-amber-50/70 text-amber-950 hover:border-amber-400',
+          },
+        ] as const).map((item) => {
+          const active = typeFilter === item.k;
+          return (
+            <button
+              key={item.k}
+              type="button"
+              onClick={() => setTypeFilter(active && item.k !== 'all' ? 'all' : item.k)}
+              className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
+                active ? item.activeCls : item.idleCls
+              }`}
+            >
+              <span className="truncate text-[11px] font-semibold">
+                {item.icon} {item.label}
+              </span>
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-extrabold leading-none ${active ? 'bg-white/20 text-white' : 'bg-white/80 text-ink'}`}>
+                {item.count}
               </span>
             </button>
           );
@@ -1439,6 +1528,11 @@ export function CommandesStatusTable({
                       <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold ${statusTone.badge}`}>
                         {statusTone.headline}
                       </span>
+                      {progress.personnalisationTerminee && (
+                        <span className="inline-block rounded-md border border-emerald-400 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
+                          ✔ Personnalisation terminée
+                        </span>
+                      )}
                       {hasRuptureAlert && (
                         <span className="inline-block rounded-md border border-orange-300 bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-950">
                           🚨 Rupture ({totalRupturePcs} pcs)
@@ -1610,6 +1704,11 @@ export function CommandesStatusTable({
                         <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${typeBadge.cls}`}>
                           {typeBadge.label}
                         </span>
+                        {progress.personnalisationTerminee && (
+                          <span className="rounded border border-emerald-400 bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
+                            ✔ Personnalisation terminée
+                          </span>
+                        )}
                         {cmd.chaine_production && (
                           <span className="rounded border border-gray-200 bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">
                             {DESTINATION_LABELS[cmd.chaine_production] ?? cmd.chaine_production}

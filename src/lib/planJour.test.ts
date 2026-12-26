@@ -6,9 +6,11 @@ import {
   computeBilanStats,
   computeCommandeProgress,
   computeNextChainedTask,
+  inferNatureProductionFromCommande,
   parsePltFiles,
   parseTaillesInput,
   requiresCompteRendu,
+  resolveTaskNatureProduction,
   serializePltFiles,
   sortTachesJour,
 } from './planJour';
@@ -225,5 +227,31 @@ describe('Bilan, WhatsApp, CSV & Tailles', () => {
     expect(depts).toHaveLength(2);
     expect(depts[0]).toMatchObject({ role: 'traceur', total: 1, terminees: 1, tauxRealisation: 100, totalMinutes: 120, avgMinutes: 120, timedCount: 1 });
     expect(depts[1]).toMatchObject({ role: 'coupe', total: 1, terminees: 0, tauxRealisation: 0, totalMinutes: 0, avgMinutes: null, timedCount: 0 });
+  });
+
+  it('déduit nature_production depuis les lignes de commande (Réassort stock / Personnalisée / Mixte)', () => {
+    expect(inferNatureProductionFromCommande([{ type_ligne: 'standard' }])).toBe('reassort_stock');
+    expect(inferNatureProductionFromCommande([{ type_ligne: 'personnalise' }])).toBe('personnalisee');
+    expect(inferNatureProductionFromCommande([{ type_ligne: 'standard' }, { type_ligne: 'personnalise' }])).toBe('mixte');
+    expect(inferNatureProductionFromCommande([{ type_ligne: 'personnalise' }], { reassort_stock: '1' })).toBe('reassort_stock');
+    expect(inferNatureProductionFromCommande([])).toBeNull();
+  });
+
+  it('résout la nature de production avec priorité à la valeur enregistrée sur la tâche', () => {
+    const explicit = makeTask({ nature_production: 'mixte' });
+    expect(resolveTaskNatureProduction(explicit, [{ type_ligne: 'standard' }])).toBe('mixte');
+    const inferred = makeTask({ nature_production: null });
+    expect(resolveTaskNatureProduction(inferred, [{ type_ligne: 'personnalise' }])).toBe('personnalisee');
+  });
+
+  it('calcule personnalisationTerminee sur Presse 1/2/3 et Broderie', () => {
+    const p1Done = makeTask({ role_cible: 'presse_1', statut: 'termine' });
+    const brodEnCours = makeTask({ id: 't-b', role_cible: 'responsable_broderie', statut: 'en_cours' });
+    const brodDone = makeTask({ id: 't-b2', role_cible: 'responsable_broderie', statut: 'termine' });
+
+    expect(computeCommandeProgress([p1Done]).personnalisationTerminee).toBe(true);
+    expect(computeCommandeProgress([p1Done, brodEnCours]).personnalisationTerminee).toBe(false);
+    expect(computeCommandeProgress([p1Done, brodDone]).personnalisationTerminee).toBe(true);
+    expect(computeCommandeProgress([makeTask({ role_cible: 'coupe', statut: 'termine' })]).personnalisationTerminee).toBe(false);
   });
 });

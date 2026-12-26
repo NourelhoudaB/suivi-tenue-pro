@@ -206,6 +206,76 @@ export function ReservationsStockPanel({
   const [statutFilter, setStatutFilter] = useState<'all' | StatutReservation>('all');
   const [partialLineId, setPartialLineId] = useState<string | null>(null);
   const [partialDispo, setPartialDispo] = useState('');
+  const [sendPersoBusyId, setSendPersoBusyId] = useState<string | null>(null);
+
+  async function sendReservedToPerso(
+    ln: {
+      id: string;
+      commande_id: string;
+      taille: string;
+      couleur: string;
+      quantite: number;
+      qte_reservee: number;
+      modeles?: { nom: string } | null;
+      commandes?: { reference?: string; clients?: { nom?: string } | null } | null;
+    },
+    target: 'broderie' | 'dtf',
+  ) {
+    const qte = ln.qte_reservee > 0 ? ln.qte_reservee : ln.quantite;
+    const art = ln.modeles?.nom ?? 'Article';
+    const cmdRef = ln.commandes?.reference ?? '';
+    const clientNom = ln.commandes?.clients?.nom ?? '';
+    if (!window.confirm(`Envoyer ${qte} pcs de « ${art} » (${ln.couleur || '—'} · T.${ln.taille || '—'}) depuis le Stock vers ${target === 'broderie' ? 'Broderie' : 'DTF'} ?`)) {
+      return;
+    }
+    setSendPersoBusyId(`${ln.id}-${target}`);
+    try {
+      const targetRole = target === 'broderie' ? 'responsable_broderie' : 'responsable_impression';
+      const { data: newT, error: tErr } = await supabase
+        .from('taches_jour')
+        .insert({
+          date: todayDateStr(),
+          role_cible: targetRole,
+          commande_id: ln.commande_id,
+          modele: art,
+          titre: clientNom ? `${art} – ${clientNom}` : art,
+          instructions: `Circuit Stock (pièces réservées) : ${qte} pcs ${art} ${ln.couleur} T.${ln.taille}`,
+          priorite: 'normale',
+          statut: 'a_faire',
+          origine: 'automatique',
+          origine_note: `Circuit Stock → ${target === 'broderie' ? 'Broderie' : 'DTF'}`,
+          type_travail: 'fabrication',
+          circuit_perso: 'stock',
+          etat_perso: 'pret_a_demarrer',
+        })
+        .select('id')
+        .single();
+      if (tErr) throw tErr;
+      if (newT?.id) {
+        await supabase.from('tache_details').insert({
+          tache_id: newT.id,
+          tissu_couleur: ln.couleur || '',
+          tailles: [{ taille: `${ln.taille || 'U'}${ln.couleur ? ` (${ln.couleur})` : ''}`, quantite: qte }],
+          quantite_prevue: qte,
+          extras: {
+            commande_ref: cmdRef,
+            commande_ligne_id: ln.id,
+            client_nom: clientNom,
+            produit_fini: '1',
+            broderie_provenance: 'stock',
+            type_marquage: target === 'broderie' ? 'Broderie' : 'DTF',
+          },
+        });
+      }
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      toast(`Stock réservé envoyé en ${target === 'broderie' ? 'Broderie' : 'DTF'} (${qte} pcs) ✔`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur envoi personnalisation', 'err');
+    } finally {
+      setSendPersoBusyId(null);
+    }
+  }
+
   const [editRuptureLineId, setEditRuptureLineId] = useState<string | null>(null);
   const [ruptureAction, setRuptureAction] = useState<'resolu_production' | 'resolu_fournisseur' | 'resolu_stock' | 'partiel' | 'remettre_a_verifier'>('resolu_production');
   const [ruptureQteDispo, setRuptureQteDispo] = useState('');
@@ -1504,6 +1574,26 @@ export function ReservationsStockPanel({
                                       </div>
                                     ) : canConfirmStock && (
                                       <div className="flex flex-wrap gap-1.5">
+                                        {(ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.qte_reservee > 0) && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              disabled={sendPersoBusyId === `${ln.id}-broderie`}
+                                              onClick={() => sendReservedToPerso(ln, 'broderie')}
+                                              className="min-h-[28px] rounded border border-purple-300 bg-purple-50 px-2 text-[11px] font-semibold text-purple-900 hover:bg-purple-600 hover:text-white disabled:opacity-40"
+                                            >
+                                              🧵 → Broderie
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={sendPersoBusyId === `${ln.id}-dtf`}
+                                              onClick={() => sendReservedToPerso(ln, 'dtf')}
+                                              className="min-h-[28px] rounded border border-indigo-300 bg-indigo-50 px-2 text-[11px] font-semibold text-indigo-900 hover:bg-indigo-600 hover:text-white disabled:opacity-40"
+                                            >
+                                              🖨 → DTF
+                                            </button>
+                                          </>
+                                        )}
                                         {ln.reservation_id && (ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.qte_reservee > 0) && (
                                           <button
                                             type="button"

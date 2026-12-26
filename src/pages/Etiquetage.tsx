@@ -72,7 +72,68 @@ function FicheEtiquetageCard({
   const [remarque, setRemarque] = useState(ex.etiquetage_remarque ?? '');
   const [addedImages, setAddedImages] = useState<PickedImage[]>([]);
   const [saving, setSaving] = useState(false);
+  const [sendingPerso, setSendingPerso] = useState(false);
   const [showExtras, setShowExtras] = useState(false);
+
+  const persoCible = task.etiquetage_perso_cible && task.etiquetage_perso_cible !== 'aucune'
+    ? task.etiquetage_perso_cible
+    : null;
+  const retourPersoEtat = task.etiquetage_retour_etat || '';
+
+  async function sendToPersoCircuitA(target: 'broderie' | 'dtf') {
+    setSendingPerso(true);
+    try {
+      const targetRole = target === 'broderie' ? 'responsable_broderie' : 'responsable_impression';
+      const today = todayDateStr();
+      const qte = d?.quantite_prevue ?? (d?.tailles ?? []).reduce((s, t) => s + (Number(t.quantite) || 0), 0);
+      const { data: newT, error: tErr } = await supabase
+        .from('taches_jour')
+        .insert({
+          date: today,
+          role_cible: targetRole,
+          commande_id: task.commande_id ?? null,
+          tache_parent_id: task.id,
+          modele,
+          titre: task.titre,
+          instructions: task.instructions || `Envoyé par Étiquetage (semi-fini) → ${target === 'broderie' ? 'Broderie' : 'DTF'}`,
+          priorite: task.priorite,
+          statut: 'a_faire',
+          origine: 'automatique',
+          origine_note: `Circuit Semi-fini : Étiquetage → ${target === 'broderie' ? 'Broderie' : 'DTF'}`,
+          type_travail: task.type_travail ?? 'fabrication',
+          circuit_perso: 'semi_fini',
+          etat_perso: 'pret_a_demarrer',
+        })
+        .select('id')
+        .single();
+      if (tErr) throw tErr;
+      if (newT?.id) {
+        await supabase.from('tache_details').insert({
+          tache_id: newT.id,
+          tissu_ref: d?.tissu_ref ?? '',
+          tissu_couleur: d?.tissu_couleur ?? '',
+          tailles: d?.tailles ?? [],
+          quantite_prevue: qte,
+          extras: {
+            ...ex,
+            broderie_provenance: 'etiquetage',
+            type_marquage: target === 'broderie' ? 'Broderie' : 'DTF',
+          },
+        });
+      }
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(
+        task.commande_id,
+        task.id,
+        `Étiquetage : semi-fini envoyé en ${target === 'broderie' ? 'Broderie' : 'DTF'}`,
+      );
+      toast(`Pièces semi-finies envoyées en ${target === 'broderie' ? 'Broderie' : 'DTF'} ✔`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur envoi personnalisation', 'err');
+    } finally {
+      setSendingPerso(false);
+    }
+  }
 
   const existingImgs: PickedImage[] = mergedImgs.map((im) => ({
     source: im.source,
@@ -343,12 +404,38 @@ function FicheEtiquetageCard({
             <span className={`rounded-md border px-2 py-0.5 text-xs font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
               {STATUT_JOUR_LABELS[task.statut]}
             </span>
+            {persoCible && (
+              <span className="rounded-md border border-purple-300 bg-purple-100 px-2 py-0.5 text-xs font-bold text-purple-950">
+                🎨 Vers {persoCible === 'broderie' ? 'Broderie' : 'DTF'}
+              </span>
+            )}
             {task.started_at && (
               <span className="rounded-md bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-900">
                 ⏱ {formatTaskDuration(task.started_at, task.finished_at)}
               </span>
             )}
           </div>
+          {retourPersoEtat && (
+            <div className="mt-2 rounded-lg border border-emerald-400 bg-emerald-100 px-3 py-1.5 text-xs font-extrabold text-emerald-950">
+              ✔ {retourPersoEtat} — Prêt pour la Chaîne
+            </div>
+          )}
+          {persoCible && !retourPersoEtat && !isDone && (
+            <div className="no-print mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-purple-200 bg-purple-50/70 px-3 py-2 text-xs">
+              <span className="font-semibold text-purple-950">
+                Circuit Semi-fini (Ordo) : envoyer les pièces étiquetées en <strong>{persoCible === 'broderie' ? 'Broderie' : 'DTF'}</strong> avant la chaîne.
+              </span>
+              <Btn
+                type="button"
+                variant="orange"
+                disabled={sendingPerso}
+                onClick={() => sendToPersoCircuitA(persoCible)}
+                className="!min-h-[34px] text-xs font-bold"
+              >
+                {sendingPerso ? 'Envoi…' : `📤 Envoyer en ${persoCible === 'broderie' ? 'Broderie' : 'DTF'}`}
+              </Btn>
+            </div>
+          )}
           <h3 className="mt-2 font-serif text-lg font-bold leading-snug text-ink">{task.titre}</h3>
         </div>
         <div className="no-print shrink-0">

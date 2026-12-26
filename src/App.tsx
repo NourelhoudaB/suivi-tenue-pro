@@ -50,6 +50,9 @@ const ReferentielArticles = lazy(() => import('./pages/ReferentielArticles'));
 const ClientsGestion = lazy(() => import('./pages/ClientsGestion'));
 const RapportErreurs = lazy(() => import('./pages/RapportErreurs'));
 const MissionDuJour = lazy(() => import('./pages/MissionDuJour'));
+const DemandesAchat = lazy(() => import('./pages/DemandesAchat'));
+const Finance = lazy(() => import('./pages/Finance'));
+const Finition = lazy(() => import('./pages/Finition'));
 
 function ForcePasswordChange({ onDone, onSignOut }: { onDone: () => void; onSignOut: () => void }) {
   const [pwd, setPwd] = useState('');
@@ -178,7 +181,7 @@ export default function App() {
           <Route path="rd-collections" element={<Guard roles={R.rdCollections}><RdCollections /></Guard>} />
           <Route path="etape/graphiste" element={<Guard roles={R.graphiste}><Graphiste /></Guard>} />
           <Route path="chef-chaine" element={<Guard roles={R.chefChaine}><ChefChaine /></Guard>} />
-          <Route path="suivi-commandes" element={<Guard roles={R.suiviCommandes}><SuiviCommandes /></Guard>} />
+          <Route path="suivi-commandes" element={<Guard roles={R.suiviCommandes} denyPrimary={['finance']}><SuiviCommandes /></Guard>} />
           <Route path="echanges-commandes" element={<Guard roles={R.echangesCommandes}><EchangesCommandes /></Guard>} />
           <Route path="reservations" element={<Guard roles={R.reservations}><ReservationsStock /></Guard>} />
           <Route path="inventaire-journalier" element={<Guard roles={R.inventaireJournalier}><InventaireJournalier /></Guard>} />
@@ -191,6 +194,9 @@ export default function App() {
           <Route path="tableau" element={<Guard roles={R.tableau}><Tableau /></Guard>} />
           <Route path="alertes" element={<Alertes />} />
           <Route path="mission-du-jour" element={<MissionDuJour />} />
+          <Route path="demandes-achat" element={<DemandesAchat />} />
+          <Route path="finance" element={<Guard roles={R.finance}><Finance /></Guard>} />
+          <Route path="finition" element={<Guard roles={R.finition}><Finition /></Guard>} />
           <Route path="equipe" element={<Guard roles={R.equipe}><Equipe /></Guard>} />
           <Route path="plan-du-jour" element={<Guard roles={R.planDuJour}><PlanDuJour /></Guard>} />
           <Route path="ma-journee" element={<Guard roles={R.maJournee}><MaJournee /></Guard>} />

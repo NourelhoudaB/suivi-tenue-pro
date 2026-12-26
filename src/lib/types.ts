@@ -16,7 +16,7 @@ export type CircuitPerso = 'semi_fini' | 'production' | 'stock';
 export type EtatPerso = 'a_venir' | 'pret_a_demarrer' | 'en_cours' | 'en_pause' | 'termine';
 export type EtiquetagePersoCible = 'aucune' | 'broderie' | 'dtf';
 export type ServiceAchat = 'traceur' | 'matelassage' | 'coupe' | 'broderie' | 'dtf_presses' | 'etiquetage' | 'chaine' | 'finition' | 'autre';
-export type StatutAchat = 'demandee' | 'acceptee' | 'refusee' | 'commandee' | 'recue';
+export type StatutAchat = 'demandee' | 'acceptee' | 'refusee' | 'reportee' | 'commandee' | 'recue';
 export type UrgenceAchat = 'basse' | 'normale' | 'urgente';
 export type Statut = 'a_faire' | 'en_cours' | 'termine' | 'bloque';
 export type StatutTacheJour = 'a_faire' | 'en_cours' | 'termine' | 'bloque' | 'non_fait';
@@ -903,10 +903,12 @@ export interface FinitionSuivi {
   commande_id: string;
   commande_ligne_id: string | null;
   source_type: 'chaine' | 'sous_traitant' | 'produit_fini_perso';
+  chaine_source?: string;
   article: string;
   couleur: string;
   taille: string;
   qte_commandee: number;
+  qte_recue?: number;
   qte_controlee: number;
   qte_emballee: number;
   qte_a_retoucher: number;
@@ -923,7 +925,7 @@ export interface FinitionMouvement {
   id: string;
   finition_suivi_id: string;
   commande_id: string;
-  type_action: 'controle' | 'emballage' | 'retouche' | 'pret_non_stocke' | 'reception_stock' | 'livraison';
+  type_action: 'reception_chaine' | 'controle' | 'emballage' | 'retouche' | 'pret_non_stocke' | 'reception_stock' | 'livraison';
   quantite: number;
   note: string;
   auteur_id: string | null;
@@ -939,17 +941,32 @@ export interface AchatCatalogueItem {
   actif: boolean;
 }
 
+export type StatutPaiementAchat = 'non_paye' | 'partiel' | 'paye';
+
+export interface BudgetService {
+  id: string;
+  mois: string;
+  service: ServiceAchat;
+  budget_tnd: number;
+  note: string;
+  updated_by: string | null;
+  updated_at: string;
+}
+
 export interface DemandeAchat {
   id: string;
   service: ServiceAchat;
   article: string;
   est_autre: boolean;
   quantite: number;
+  quantite_initiale?: number | null;
   unite: string;
   urgence: UrgenceAchat;
   commentaire: string;
   statut: StatutAchat;
   motif_refus: string;
+  date_report?: string | null;
+  motif_report?: string;
   demandeur_id: string | null;
   demandeur_nom: string;
   demandeur_role: string;
@@ -964,6 +981,14 @@ export interface DemandeAchat {
   bon_commande_ref: string | null;
   bon_commande_at: string | null;
   montant_estime: number | null;
+  prix_unitaire?: number | null;
+  fournisseur?: string;
+  montant_reel?: number | null;
+  statut_paiement?: StatutPaiementAchat;
+  facture_ref?: string;
+  date_paiement?: string | null;
+  mode_paiement?: string;
+  notes_finance?: string;
   created_at: string;
   updated_at: string;
 }

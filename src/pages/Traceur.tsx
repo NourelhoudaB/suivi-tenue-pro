@@ -5,15 +5,22 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { updateRow } from '../lib/offline';
 import {
-  formatTailles, parsePltFiles, parseTaillesInput, todayDateStr,
+  formatTailles, inferNatureProductionFromCommande, parsePltFiles, parseTaillesInput, resolveTaskNatureProduction, todayDateStr,
   useCommandeImages, useTachesHistorique, useTachesRoleJourOuPeriode,
 } from '../lib/planJour';
 import { getTaskPlannedDate, groupMatelassageTasks } from '../lib/matelassageJournee';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { formatDate, formatDateTime, formatTaskDuration, num } from '../lib/format';
 import { calculerBesoin } from '../lib/besoin';
-import { STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
-import type { ConsoModele, DemandeTissu, Matiere, Override, TacheJour, TaskImage } from '../lib/types';
+import {
+  NATURE_PRODUCTION_CLASSES,
+  NATURE_PRODUCTION_ICONS,
+  NATURE_PRODUCTION_LABELS,
+  NATURE_PRODUCTION_OPTIONS,
+  STATUT_JOUR_CLASSES,
+  STATUT_JOUR_LABELS,
+} from '../lib/constants';
+import type { ConsoModele, DemandeTissu, Matiere, NatureProduction, Override, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn, type FicheHeaderData } from '../components/FicheTenuePro';
 import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
@@ -86,6 +93,7 @@ function FicheTraceurCard({
   }, [serverPlis]);
   const [besoinM, setBesoinM] = useState(ex.besoin_tissu_m ?? '');
   const [besoinNote, setBesoinNote] = useState(ex.besoin_tissu_note ?? '');
+  const [natureProd, setNatureProd] = useState<NatureProduction | ''>(() => resolveTaskNatureProduction(task) ?? '');
   const [sendingDemande, setSendingDemande] = useState(false);
 
   // Calcul de besoin matière de la commande (visible directement sur la fiche Traceur)
@@ -247,8 +255,12 @@ function FicheTraceurCard({
       if (navigator.onLine) {
         const cleanModele = header.modele.trim() || task.modele || task.titre;
         const nextTitre = header.client ? `${cleanModele} – ${header.client}` : cleanModele;
-        if (cleanModele !== task.modele || nextTitre !== task.titre) {
-          await supabase.from('taches_jour').update({ modele: cleanModele, titre: nextTitre }).eq('id', task.id);
+        const nextNature: NatureProduction | null = natureProd || null;
+        if (cleanModele !== task.modele || nextTitre !== task.titre || nextNature !== (task.nature_production ?? null)) {
+          await supabase
+            .from('taches_jour')
+            .update({ modele: cleanModele, titre: nextTitre, nature_production: nextNature })
+            .eq('id', task.id);
         }
         const { error } = await supabase.from('tache_details').upsert({
           tache_id: task.id,
@@ -346,9 +358,15 @@ function FicheTraceurCard({
                 Matelassage : {matelassagePlis} plis
               </span>
             )}
-            {ex.reassort_stock === '1' && (
-              <span className="rounded bg-red-100 px-2 py-0.5 font-bold text-brand">🔄 Réassort stock</span>
-            )}
+            {natureProd ? (
+              <span className={`rounded border px-2 py-0.5 font-bold ${NATURE_PRODUCTION_CLASSES[natureProd]}`}>
+                {NATURE_PRODUCTION_ICONS[natureProd]} {NATURE_PRODUCTION_LABELS[natureProd]}
+              </span>
+            ) : ex.reassort_stock === '1' ? (
+              <span className="rounded border border-blue-300 bg-blue-100 px-2 py-0.5 font-bold text-blue-900">
+                🔄 Réassort stock
+              </span>
+            ) : null}
             {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
             {ofNumero && <span className="rounded bg-surface px-2 py-0.5 text-brand">OF : {ofNumero}</span>}
             {estReference && <span className="rounded bg-amber-100 px-2 py-0.5 text-amber-800">★ Référence</span>}
@@ -383,6 +401,36 @@ function FicheTraceurCard({
         tacheId={task.id}
         legacyNote={task.instructions}
       />
+
+      {/* Nature de la tâche (préremplie depuis la commande : Réassort stock / Personnalisée / Mixte) */}
+      <div className="no-print flex flex-wrap items-center gap-1.5 rounded-lg border border-gray-200 bg-surface/60 px-2.5 py-2 text-xs">
+        <span className="text-[11px] font-bold text-gray-600">Nature :</span>
+        {NATURE_PRODUCTION_OPTIONS.map((opt) => {
+          const active = natureProd === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              disabled={traceurReadOnly}
+              onClick={async () => {
+                const nextVal: NatureProduction | '' = active ? '' : opt.value;
+                setNatureProd(nextVal);
+                if (navigator.onLine) {
+                  await supabase.from('taches_jour').update({ nature_production: nextVal || null }).eq('id', task.id);
+                  qc.invalidateQueries({ queryKey: ['taches_jour'] });
+                }
+              }}
+              className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors disabled:cursor-default disabled:opacity-70 ${
+                active
+                  ? NATURE_PRODUCTION_CLASSES[opt.value]
+                  : 'border-gray-300 bg-white text-gray-600 hover:border-brand hover:text-brand'
+              }`}
+            >
+              {opt.icon} {opt.label}
+            </button>
+          );
+        })}
+      </div>
 
       {/* Fichiers .plt / .hpgl, logiciel & travail transmis directement par le Modéliste */}
       {(parsePltFiles(ex).length > 0 || ex.travail_modeliste || ex.modeliste_nom || ex.logiciel_trace) && (
@@ -1035,6 +1083,7 @@ export default function Traceur() {
   const [newCouleur, setNewCouleur] = useState('');
   const [newTailles, setNewTailles] = useState('');
   const [newNbPlis, setNewNbPlis] = useState('');
+  const [newNatureProd, setNewNatureProd] = useState<NatureProduction | ''>('');
   const [newImages, setNewImages] = useState<PickedImage[]>([]);
   const [creatingTrace, setCreatingTrace] = useState(false);
 
@@ -1044,14 +1093,14 @@ export default function Traceur() {
     queryFn: async () => {
       const { data } = await supabase
         .from('commandes')
-        .select('id, reference, clients(nom, telephone), commande_lignes(taille, couleur, quantite, modeles(nom))')
+        .select('id, reference, clients(nom, telephone), commande_lignes(taille, couleur, quantite, type_ligne, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(80);
       return (data ?? []) as unknown as {
         id: string;
         reference: string;
         clients?: { nom: string; telephone?: string | null } | null;
-        commande_lignes?: { taille: string; couleur: string; quantite: number; modeles?: { nom: string } | null }[];
+        commande_lignes?: { taille: string; couleur: string; quantite: number; type_ligne?: string | null; modeles?: { nom: string } | null }[];
       }[];
     },
   });
@@ -1087,6 +1136,7 @@ export default function Traceur() {
           statut: 'a_faire',
           origine: 'manuelle',
           type_travail: 'fabrication',
+          nature_production: newNatureProd || null,
         })
         .select('id')
         .single();
@@ -1132,6 +1182,7 @@ export default function Traceur() {
       setNewCouleur('');
       setNewTailles('');
       setNewNbPlis('');
+      setNewNatureProd('');
       setNewImages([]);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur création tracé', 'err');
@@ -1327,6 +1378,7 @@ export default function Traceur() {
                     setNewCmdRef(c.reference);
                     setNewClient(c.clients?.nom ?? '');
                     setNewClientTel(c.clients?.telephone ?? '');
+                    setNewNatureProd(inferNatureProductionFromCommande(c.commande_lignes) ?? '');
                   }
                 }}
                 className="!min-h-[38px] w-full text-xs"
@@ -1427,6 +1479,27 @@ export default function Traceur() {
               <label className="mb-0.5 block text-[11px] font-semibold text-gray-600">Nombre de plis</label>
               <Input type="number" min={0} value={newNbPlis} onChange={(e) => setNewNbPlis(e.target.value)} placeholder="Ex: 20" className="!min-h-[38px] w-full text-xs" />
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 rounded border border-gray-200 bg-surface/50 px-2.5 py-2">
+            <span className="text-[11px] font-bold text-gray-600">Nature de la tâche :</span>
+            {NATURE_PRODUCTION_OPTIONS.map((opt) => {
+              const active = newNatureProd === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setNewNatureProd(active ? '' : opt.value)}
+                  className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? NATURE_PRODUCTION_CLASSES[opt.value]
+                      : 'border-gray-300 bg-white text-gray-600 hover:border-brand hover:text-brand'
+                  }`}
+                >
+                  {opt.icon} {opt.label}
+                </button>
+              );
+            })}
           </div>
 
           <div className="rounded border border-gray-200 bg-surface/40 p-2.5">

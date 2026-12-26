@@ -6,15 +6,24 @@ import { updateRow, usePatched } from '../lib/offline';
 import {
   formatTailles,
   mergeTaskAndCommandeImages,
+  resolveTaskNatureProduction,
   todayDateStr,
   useCommandeImages,
   useTachesRoleJourOuPeriode,
 } from '../lib/planJour';
 import { getTaskPlannedDate, groupMatelassageTasks } from '../lib/matelassageJournee';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
-import { PRIORITE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import {
+  NATURE_PRODUCTION_CLASSES,
+  NATURE_PRODUCTION_ICONS,
+  NATURE_PRODUCTION_LABELS,
+  NATURE_PRODUCTION_OPTIONS,
+  PRIORITE_LABELS,
+  STATUT_JOUR_CLASSES,
+  STATUT_JOUR_LABELS,
+} from '../lib/constants';
 import { formatDate, formatTaskDuration, isLate, matchesOrderSearch } from '../lib/format';
-import type { Priorite, Statut, TacheJour, TaskImage } from '../lib/types';
+import type { NatureProduction, Priorite, Statut, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, PrioTag, Seg, Spinner, StatusBadge } from '../components/ui';
 import { StatusActions } from '../components/Ordre';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
@@ -71,6 +80,7 @@ function FicheCoupeCard({
     parseCoupeLignes(ex.coupe_lignes, modele, d?.tailles),
   );
   const [remarqueCoupe, setRemarqueCoupe] = useState(ex.remarque_coupe ?? '');
+  const [natureProd, setNatureProd] = useState<NatureProduction | ''>(() => resolveTaskNatureProduction(task) ?? '');
   const [addedImages, setAddedImages] = useState<PickedImage[]>([]);
   const [saving, setSaving] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
@@ -205,9 +215,11 @@ function FicheCoupeCard({
       }
 
       if (nextStatut) {
-        const patch: Record<string, unknown> = { statut: nextStatut };
+        const patch: Record<string, unknown> = { statut: nextStatut, nature_production: natureProd || null };
         if (!task.assigne_a && userId) patch.assigne_a = userId;
         await updateRow('taches_jour', task.id, patch);
+      } else if (navigator.onLine && (natureProd || null) !== (task.nature_production ?? null)) {
+        await supabase.from('taches_jour').update({ nature_production: natureProd || null }).eq('id', task.id);
       }
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
@@ -252,6 +264,11 @@ function FicheCoupeCard({
             <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
           </div>
           <div className="mt-1 flex flex-wrap gap-1.5 text-xs font-semibold">
+            {natureProd && (
+              <span className={`rounded border px-2 py-0.5 text-[11px] font-bold ${NATURE_PRODUCTION_CLASSES[natureProd]}`}>
+                {NATURE_PRODUCTION_ICONS[natureProd]} {NATURE_PRODUCTION_LABELS[natureProd]}
+              </span>
+            )}
             {commandeRef && <span className="rounded bg-surface px-2 py-0.5 text-ink">Cmd : {commandeRef}</span>}
             {client && <span className="rounded bg-surface px-2 py-0.5 text-ink">👤 {client}</span>}
             {ofNumero && <span className="rounded bg-surface px-2 py-0.5 text-brand">OF : {ofNumero}</span>}
@@ -275,6 +292,36 @@ function FicheCoupeCard({
             {STATUT_JOUR_LABELS[task.statut]}
           </span>
         </div>
+      </div>
+
+      {/* Nature de la tâche (préremplie depuis la commande / le Traceur) */}
+      <div className="no-print flex flex-wrap items-center gap-1.5 rounded-lg border border-gray-200 bg-surface/60 px-2.5 py-2 text-xs">
+        <span className="text-[11px] font-bold text-gray-600">Nature :</span>
+        {NATURE_PRODUCTION_OPTIONS.map((opt) => {
+          const active = natureProd === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              disabled={isDone}
+              onClick={async () => {
+                const nextVal: NatureProduction | '' = active ? '' : opt.value;
+                setNatureProd(nextVal);
+                if (navigator.onLine) {
+                  await supabase.from('taches_jour').update({ nature_production: nextVal || null }).eq('id', task.id);
+                  qc.invalidateQueries({ queryKey: ['taches_jour'] });
+                }
+              }}
+              className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors disabled:cursor-default disabled:opacity-70 ${
+                active
+                  ? NATURE_PRODUCTION_CLASSES[opt.value]
+                  : 'border-gray-300 bg-white text-gray-600 hover:border-brand hover:text-brand'
+              }`}
+            >
+              {opt.icon} {opt.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Photo(s) de l'article envoyée(s) vers Étiquetage */}

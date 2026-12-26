@@ -14,6 +14,7 @@ import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { extractSpecsFromTask } from '../lib/articleSpecs';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
+import { PersoExecutionPanel } from '../components/PersoExecutionPanel';
 import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
 import { uploadToTaskImages } from '../components/ImagePicker';
 import { useToast } from '../components/Toast';
@@ -356,6 +357,15 @@ function FicheBroderieCard({
           </span>
         </div>
       </div>
+
+      {/* Réceptions partielles, écarts, Démarrer (limité au reçu), Pause (motif obligatoire), Reprendre, Terminer */}
+      <PersoExecutionPanel
+        task={task}
+        userId={userId}
+        userName={userName}
+        serviceLabel="Broderie"
+        defaultSourceType={isFromStock ? 'stock' : 'etiquetage'}
+      />
 
       {/* 1. Suivi des 5 étapes de Broderie (action prioritaire) */}
       <div className="flex flex-col gap-2 rounded-lg border border-gray-300 bg-surface/60 p-3 text-xs">

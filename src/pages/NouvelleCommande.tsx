@@ -565,10 +565,15 @@ export default function NouvelleCommande() {
         const totalQte = finalLines.reduce((s, l) => s + l.quantite, 0);
         const couleurs = [...new Set(finalLines.map((l) => l.couleur))].join(' / ');
 
-        // Déterminer les rôles initiaux (les tâches Modéliste ne sont plus créées automatiquement : elles sont accordées par Ordo à un modéliste spécifique)
+        // Circuit B (Production) : les tâches Picage / DTF ne sont PLUS créées à la saisie de la commande.
+        // Elles apparaîtront automatiquement en statut "À venir" dès que le Traceur marque "Tracé terminé".
+        // Seul le Circuit C (Produit fini en Stock marqué explicitement) crée immédiatement sa tâche perso.
+        const isStockPersoCircuit = Boolean(canMarkStock && a.produitFini);
         const targetRoles: ('responsable_picage' | 'responsable_impression')[] = [];
-        if (hasBroderie(a.marquage)) targetRoles.push('responsable_picage');
-        if (hasDTF(a.marquage)) targetRoles.push('responsable_impression');
+        if (isStockPersoCircuit) {
+          if (hasBroderie(a.marquage)) targetRoles.push('responsable_picage');
+          if (hasDTF(a.marquage)) targetRoles.push('responsable_impression');
+        }
 
         // Attacher uniquement les images propres à cet article (ne pas mélanger les images d'autres articles)
         const imagesToAttach = a.images;
