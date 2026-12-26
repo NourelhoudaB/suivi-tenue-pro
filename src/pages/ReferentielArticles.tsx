@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { useArticlesReferentiel } from '../lib/articleSpecs';
+import { FAMILLES_ACCESSOIRES, UNITES_ACCESSOIRES, useAccessoiresReferentiel, useArticlesReferentiel } from '../lib/articleSpecs';
 import { formatDateTime } from '../lib/format';
-import type { ArticleReferentiel, CategorieArticle, DemandeNouvelArticle } from '../lib/types';
+import type { AccessoireReferentiel, ArticleReferentiel, CategorieArticle, DemandeNouvelArticle } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Seg, Select, Spinner } from '../components/ui';
 import { ArticlePicker } from '../components/ArticlePicker';
 import { useToast } from '../components/Toast';
@@ -26,17 +26,35 @@ export default function ReferentielArticles() {
   const { profile } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
-  const [tab, setTab] = useState<'arbitrer' | 'demandes' | 'referentiel' | 'historique'>('arbitrer');
+  const [tab, setTab] = useState<'arbitrer' | 'demandes' | 'referentiel' | 'accessoires' | 'historique'>('arbitrer');
   const [searchRef, setSearchRef] = useState('');
+  const [searchAcc, setSearchAcc] = useState('');
+  const [familleFilter, setFamilleFilter] = useState<string>('all');
   const [zoomImg, setZoomImg] = useState<string | null>(null);
   const [pickedByModele, setPickedByModele] = useState<Record<string, ArticleReferentiel>>({});
 
   // Création directe d'un article officiel
   const [newNom, setNewNom] = useState('');
+  const [newRef, setNewRef] = useState('');
   const [newCat, setNewCat] = useState<CategorieArticle>('valide');
   const [newAlias, setNewAlias] = useState('');
 
+  // Édition rapide d'un article officiel (nom, référence, catégorie, alias)
+  const [editingArtId, setEditingArtId] = useState<string | null>(null);
+  const [editArtNom, setEditArtNom] = useState('');
+  const [editArtRef, setEditArtRef] = useState('');
+  const [editArtCat, setEditArtCat] = useState<CategorieArticle>('valide');
+  const [editArtAlias, setEditArtAlias] = useState('');
+
+  // Création / édition d'un accessoire ou consommable
+  const [accCode, setAccCode] = useState('');
+  const [accNom, setAccNom] = useState('');
+  const [accFamille, setAccFamille] = useState<string>(FAMILLES_ACCESSOIRES[0]);
+  const [accUnite, setAccUnite] = useState<string>('pièce');
+  const [editingAccId, setEditingAccId] = useState<string | null>(null);
+
   const { data: referentiel = [], isLoading: loadingRef } = useArticlesReferentiel();
+  const { data: accessoires = [], isLoading: loadingAcc } = useAccessoiresReferentiel();
 
   // 1. Modèles non reliés à un article_id + commandes + images
   const { data: unlinkedModeles = [], isLoading: loadingUnlinked } = useQuery({
@@ -184,6 +202,7 @@ export default function ReferentielArticles() {
           .slice(0, 24) + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
       const { error } = await supabase.from('articles_referentiel').insert({
         code,
+        reference: newRef.trim(),
         nom_officiel: clean,
         categorie: newCat,
         alias: newAlias.split(',').map((s) => s.trim()).filter(Boolean),
@@ -194,8 +213,96 @@ export default function ReferentielArticles() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['articles_referentiel'] });
       setNewNom('');
+      setNewRef('');
       setNewAlias('');
       toast('Article officiel ajouté au référentiel ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const updateOfficial = useMutation({
+    mutationFn: async () => {
+      if (!editingArtId) return;
+      const clean = editArtNom.trim();
+      if (!clean) throw new Error('Le nom officiel est requis');
+      const { error } = await supabase
+        .from('articles_referentiel')
+        .update({
+          nom_officiel: clean,
+          reference: editArtRef.trim(),
+          categorie: editArtCat,
+          alias: editArtAlias.split(',').map((s) => s.trim()).filter(Boolean),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', editingArtId);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['articles_referentiel'] });
+      setEditingArtId(null);
+      toast('Article officiel mis à jour ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const saveAccessoire = useMutation({
+    mutationFn: async () => {
+      const nom = accNom.trim();
+      const code = accCode.trim().toUpperCase();
+      if (!nom) throw new Error('Indiquez le nom de l’accessoire / fourniture');
+      const finalCode =
+        code ||
+        nom
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 20);
+      if (editingAccId) {
+        const { error } = await supabase
+          .from('accessoires_referentiel')
+          .update({
+            code: finalCode,
+            nom,
+            famille: accFamille,
+            unite: accUnite,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', editingAccId);
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await supabase.from('accessoires_referentiel').insert({
+          code: finalCode,
+          nom,
+          famille: accFamille,
+          unite: accUnite,
+          created_by: profile?.id ?? null,
+        });
+        if (error) throw new Error(error.message);
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['accessoires_referentiel'] });
+      setAccCode('');
+      setAccNom('');
+      setEditingAccId(null);
+      toast(editingAccId ? 'Accessoire mis à jour ✔' : 'Accessoire ajouté au référentiel ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  const archiveAccessoire = useMutation({
+    mutationFn: async (acc: AccessoireReferentiel) => {
+      const { error } = await supabase
+        .from('accessoires_referentiel')
+        .update({ actif: false, updated_at: new Date().toISOString() })
+        .eq('id', acc.id);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['accessoires_referentiel'] });
+      toast('Accessoire archivé ✔', 'ok');
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -248,9 +355,18 @@ export default function ReferentielArticles() {
     const q = searchRef.trim().toLowerCase();
     if (!q) return referentiel;
     return referentiel.filter((a) =>
-      `${a.nom_officiel} ${a.code} ${a.categorie} ${(a.alias ?? []).join(' ')}`.toLowerCase().includes(q),
+      `${a.reference ?? ''} ${a.nom_officiel} ${a.code} ${a.categorie} ${(a.alias ?? []).join(' ')}`.toLowerCase().includes(q),
     );
   }, [referentiel, searchRef]);
+
+  const filteredAcc = useMemo(() => {
+    const q = searchAcc.trim().toLowerCase();
+    return accessoires.filter((a) => {
+      if (familleFilter !== 'all' && a.famille !== familleFilter) return false;
+      if (!q) return true;
+      return `${a.code} ${a.nom} ${a.famille} ${a.unite}`.toLowerCase().includes(q);
+    });
+  }, [accessoires, searchAcc, familleFilter]);
 
   const pendingDemandes = useMemo(
     () => demandes.filter((d) => d.statut === 'en_attente'),
@@ -281,7 +397,8 @@ export default function ReferentielArticles() {
         options={[
           { v: 'arbitrer', label: `🔍 À arbitrer (${unlinkedModeles.length})` },
           { v: 'demandes', label: `📩 Demandes (${pendingDemandes.length})` },
-          { v: 'referentiel', label: `📚 Référentiel (${referentiel.length})` },
+          { v: 'referentiel', label: `📚 Articles (${referentiel.length})` },
+          { v: 'accessoires', label: `🧵 Accessoires (${accessoires.length})` },
           { v: 'historique', label: `↩ Historique` },
         ]}
       />
@@ -419,12 +536,18 @@ export default function ReferentielArticles() {
         <div className="flex flex-col gap-3">
           <Card className="flex flex-col gap-2.5 border-2 border-brand/30 p-3.5 text-xs">
             <div className="font-serif text-sm font-bold text-ink">+ Ajouter un article officiel au référentiel</div>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-4">
               <Input
                 value={newNom}
                 onChange={(e) => setNewNom(e.target.value)}
                 placeholder="Nom officiel (sans couleur ni taille)"
                 className="!min-h-[40px] text-xs font-semibold"
+              />
+              <Input
+                value={newRef}
+                onChange={(e) => setNewRef(e.target.value)}
+                placeholder="Référence (ex: BLF03, TAura…)"
+                className="!min-h-[40px] font-mono text-xs"
               />
               <Select
                 value={newCat}
@@ -457,7 +580,7 @@ export default function ReferentielArticles() {
 
           <Input
             type="search"
-            placeholder="Rechercher dans le référentiel (nom, alias, catégorie)…"
+            placeholder="Rechercher par référence (BLF03, VC, P.VIP…), nom, alias ou catégorie…"
             value={searchRef}
             onChange={(e) => setSearchRef(e.target.value)}
             className="!min-h-[42px] text-xs"
@@ -467,19 +590,238 @@ export default function ReferentielArticles() {
             <Spinner />
           ) : (
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredRef.map((a) => (
-                <div key={a.id} className="flex items-center gap-2.5 rounded-xl border border-gray-200 bg-white p-2.5 text-xs">
-                  {a.image_url ? (
-                    <img src={a.image_url} alt="" className="h-10 w-10 shrink-0 rounded border object-cover" />
-                  ) : (
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-surface text-base">📦</span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-bold text-ink">{a.nom_officiel}</div>
-                    <div className="text-[10px] uppercase text-gray-500">{a.categorie}</div>
-                    {a.alias?.length > 0 && (
-                      <div className="truncate text-[10px] text-gray-400">Alias : {a.alias.join(', ')}</div>
+              {filteredRef.map((a) => {
+                const isEditing = editingArtId === a.id;
+                if (isEditing) {
+                  return (
+                    <div key={a.id} className="flex flex-col gap-2 rounded-xl border-2 border-brand bg-white p-3 text-xs">
+                      <Input
+                        value={editArtNom}
+                        onChange={(e) => setEditArtNom(e.target.value)}
+                        placeholder="Nom officiel"
+                        className="!min-h-[36px] text-xs font-semibold"
+                      />
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <Input
+                          value={editArtRef}
+                          onChange={(e) => setEditArtRef(e.target.value)}
+                          placeholder="Référence"
+                          className="!min-h-[36px] font-mono text-xs"
+                        />
+                        <Select
+                          value={editArtCat}
+                          onChange={(e) => setEditArtCat(e.target.value as CategorieArticle)}
+                          className="!min-h-[36px] text-xs"
+                        >
+                          <option value="valide">Validé</option>
+                          <option value="catalogue">Catalogue</option>
+                          <option value="tep">TEP</option>
+                          <option value="composant">Composant</option>
+                        </Select>
+                      </div>
+                      <Input
+                        value={editArtAlias}
+                        onChange={(e) => setEditArtAlias(e.target.value)}
+                        placeholder="Alias séparés par virgule"
+                        className="!min-h-[36px] text-xs"
+                      />
+                      <div className="flex justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingArtId(null)}
+                          className="min-h-[32px] rounded border border-gray-300 px-2.5 text-xs font-semibold text-gray-600"
+                        >
+                          Annuler
+                        </button>
+                        <button
+                          type="button"
+                          disabled={updateOfficial.isPending || !editArtNom.trim()}
+                          onClick={() => updateOfficial.mutate()}
+                          className="min-h-[32px] rounded bg-brand px-3 text-xs font-bold text-white disabled:opacity-50"
+                        >
+                          ✔ Enregistrer
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={a.id} className="flex items-center gap-2.5 rounded-xl border border-gray-200 bg-white p-2.5 text-xs">
+                    {a.image_url ? (
+                      <img src={a.image_url} alt="" className="h-10 w-10 shrink-0 rounded border object-cover" />
+                    ) : (
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-surface text-base">📦</span>
                     )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate font-bold text-ink">{a.nom_officiel}</span>
+                        {a.reference && (
+                          <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                            {a.reference}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] uppercase text-gray-500">{a.categorie}</div>
+                      {a.alias?.length > 0 && (
+                        <div className="truncate text-[10px] text-gray-400">Alias : {a.alias.join(', ')}</div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingArtId(a.id);
+                        setEditArtNom(a.nom_officiel);
+                        setEditArtRef(a.reference ?? '');
+                        setEditArtCat(a.categorie);
+                        setEditArtAlias((a.alias ?? []).join(', '));
+                      }}
+                      className="min-h-[32px] shrink-0 rounded border border-gray-200 px-2 text-[11px] font-semibold text-gray-600 hover:border-brand hover:text-brand"
+                      title="Modifier l'article et sa référence"
+                    >
+                      ✎
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ONGLET 4 : Accessoires, fournitures & consommables */}
+      {tab === 'accessoires' && (
+        <div className="flex flex-col gap-3">
+          <Card className="flex flex-col gap-2.5 border-2 border-brand/30 p-3.5 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="font-serif text-sm font-bold text-ink">
+                {editingAccId ? '✎ Modifier un accessoire / consommable' : '+ Ajouter un accessoire / consommable'}
+              </div>
+              {editingAccId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingAccId(null);
+                    setAccCode('');
+                    setAccNom('');
+                  }}
+                  className="text-xs font-semibold text-gray-500 hover:text-ink"
+                >
+                  Annuler édition
+                </button>
+              )}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-4">
+              <Input
+                value={accNom}
+                onChange={(e) => setAccNom(e.target.value)}
+                placeholder="Nom (ex: Fermeture Spirale 55)"
+                className="!min-h-[40px] text-xs font-semibold"
+              />
+              <Input
+                value={accCode}
+                onChange={(e) => setAccCode(e.target.value)}
+                placeholder="Code (ex: ZIP, BTN, ELA-50…)"
+                className="!min-h-[40px] font-mono text-xs uppercase"
+              />
+              <Select
+                value={accFamille}
+                onChange={(e) => setAccFamille(e.target.value)}
+                className="!min-h-[40px] text-xs"
+              >
+                {FAMILLES_ACCESSOIRES.map((f) => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </Select>
+              <Select
+                value={accUnite}
+                onChange={(e) => setAccUnite(e.target.value)}
+                className="!min-h-[40px] text-xs"
+              >
+                {UNITES_ACCESSOIRES.map((u) => (
+                  <option key={u} value={u}>{u}</option>
+                ))}
+              </Select>
+            </div>
+            <div className="flex justify-end">
+              <Btn
+                type="button"
+                disabled={saveAccessoire.isPending || !accNom.trim()}
+                onClick={() => saveAccessoire.mutate()}
+                className="!min-h-[40px] px-4 text-xs font-bold"
+              >
+                {editingAccId ? '✔ Enregistrer la modification' : '✔ Ajouter au référentiel'}
+              </Btn>
+            </div>
+          </Card>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              type="search"
+              placeholder="Rechercher un accessoire, code (BTN, ZIP, DTF…), unité…"
+              value={searchAcc}
+              onChange={(e) => setSearchAcc(e.target.value)}
+              className="!min-h-[42px] flex-1 text-xs"
+            />
+            <Select
+              value={familleFilter}
+              onChange={(e) => setFamilleFilter(e.target.value)}
+              className="!min-h-[42px] text-xs sm:w-64"
+            >
+              <option value="all">Toutes les familles ({accessoires.length})</option>
+              {FAMILLES_ACCESSOIRES.map((f) => (
+                <option key={f} value={f}>
+                  {f} ({accessoires.filter((a) => a.famille === f).length})
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          {loadingAcc ? (
+            <Spinner />
+          ) : filteredAcc.length === 0 ? (
+            <Empty text="Aucun accessoire trouvé." />
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredAcc.map((a) => (
+                <div key={a.id} className="flex items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white p-2.5 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                        {a.code}
+                      </span>
+                      <span className="truncate font-bold text-ink">{a.nom}</span>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500">
+                      <span className="rounded bg-surface px-1.5 py-0.5 font-semibold text-gray-700">{a.famille}</span>
+                      <span>Unité : <strong>{a.unite}</strong></span>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingAccId(a.id);
+                        setAccCode(a.code);
+                        setAccNom(a.nom);
+                        setAccFamille(a.famille);
+                        setAccUnite(a.unite);
+                      }}
+                      className="min-h-[30px] rounded border border-gray-200 px-2 text-[11px] font-semibold text-gray-600 hover:border-brand hover:text-brand"
+                      title="Modifier"
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      disabled={archiveAccessoire.isPending}
+                      onClick={() => {
+                        if (confirm(`Archiver « ${a.nom} » ?`)) archiveAccessoire.mutate(a);
+                      }}
+                      className="min-h-[30px] rounded border border-red-200 px-2 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white"
+                      title="Archiver"
+                    >
+                      ✕
+                    </button>
                   </div>
                 </div>
               ))}

@@ -123,6 +123,7 @@ export type CategorieArticle = 'catalogue' | 'tep' | 'valide' | 'composant';
 export interface ArticleReferentiel {
   id: string;
   code: string;
+  reference?: string;
   nom_officiel: string;
   categorie: CategorieArticle;
   image_url: string;
@@ -130,6 +131,16 @@ export interface ArticleReferentiel {
   couleurs: string[];
   tailles: string[];
   alias: string[];
+  actif: boolean;
+}
+
+export interface AccessoireReferentiel {
+  id: string;
+  code: string;
+  nom: string;
+  famille: string;
+  unite: string;
+  variante_de_code?: string | null;
   actif: boolean;
 }
 

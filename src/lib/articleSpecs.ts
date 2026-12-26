@@ -1,6 +1,27 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from './supabase';
-import type { ArticleReferentiel, ArticleSpecs, TacheJour } from './types';
+import type { AccessoireReferentiel, ArticleReferentiel, ArticleSpecs, TacheJour } from './types';
+
+export const FAMILLES_ACCESSOIRES = [
+  'Fermetures & attaches',
+  'Fils',
+  'Rubans & élastiques',
+  'Renforts & doublures',
+  'Étiquetage & marquage',
+  'Personnalisation (consommables)',
+  'Conditionnement',
+] as const;
+
+export const UNITES_ACCESSOIRES = [
+  'pièce',
+  'mètre',
+  'bobine',
+  'cône',
+  'litre',
+  'kg',
+  'feuille',
+  'rouleau',
+] as const;
 
 export const TISSUS_LIST = [
   'Serge',
@@ -102,6 +123,24 @@ export function useArticlesReferentiel(enabled = true) {
         .order('nom_officiel');
       if (error) return [] as ArticleReferentiel[];
       return (data ?? []) as ArticleReferentiel[];
+    },
+  });
+}
+
+export function useAccessoiresReferentiel(enabled = true) {
+  return useQuery({
+    queryKey: ['accessoires_referentiel'],
+    enabled,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('accessoires_referentiel')
+        .select('*')
+        .eq('actif', true)
+        .order('famille')
+        .order('nom');
+      if (error) return [] as AccessoireReferentiel[];
+      return (data ?? []) as AccessoireReferentiel[];
     },
   });
 }

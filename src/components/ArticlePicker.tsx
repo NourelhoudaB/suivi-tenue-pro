@@ -55,6 +55,7 @@ export function ArticlePicker({
   const [open, setOpen] = useState(false);
   const [showRequestForm, setShowRequestForm] = useState(false);
   const [reqNom, setReqNom] = useState('');
+  const [reqRef, setReqRef] = useState('');
   const [reqCat, setReqCat] = useState<CategorieArticle>('valide');
   const [reqDesc, setReqDesc] = useState('');
 
@@ -79,7 +80,12 @@ export function ArticlePicker({
 
     const scored: { art: ArticleReferentiel; score: number }[] = [];
     for (const art of scopedArticles) {
-      const hay = normalizeText(`${art.nom_officiel} ${art.code} ${(art.alias ?? []).join(' ')}`);
+      const refNorm = normalizeText(art.reference ?? '');
+      if (refNorm && refNorm === q) {
+        scored.push({ art, score: 1.5 });
+        continue;
+      }
+      const hay = normalizeText(`${art.reference ?? ''} ${art.nom_officiel} ${art.code} ${(art.alias ?? []).join(' ')}`);
       if (hay.includes(q)) {
         scored.push({ art, score: 1 });
         continue;
@@ -114,6 +120,7 @@ export function ArticlePicker({
         .from('articles_referentiel')
         .insert({
           code,
+          reference: reqRef.trim(),
           nom_officiel: clean,
           categorie: reqCat,
           alias: reqDesc
@@ -132,6 +139,7 @@ export function ArticlePicker({
       onSelect(art);
       setShowRequestForm(false);
       setReqNom('');
+      setReqRef('');
       setReqDesc('');
       setQuery('');
       setOpen(false);
@@ -177,8 +185,13 @@ export function ArticlePicker({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <div className="break-words text-sm font-bold leading-snug text-ink">
-                {selectedArticle ? selectedArticle.nom_officiel : selectedName?.trim()}
+              <div className="flex flex-wrap items-center gap-1.5 break-words text-sm font-bold leading-snug text-ink">
+                <span>{selectedArticle ? selectedArticle.nom_officiel : selectedName?.trim()}</span>
+                {selectedArticle?.reference && (
+                  <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                    {selectedArticle.reference}
+                  </span>
+                )}
               </div>
               {selectedArticle ? (
                 <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${CAT_BADGES[selectedArticle.categorie].cls}`}>
@@ -287,7 +300,14 @@ export function ArticlePicker({
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-surface text-base">📦</span>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="break-words text-sm font-bold leading-snug text-ink">{art.nom_officiel}</div>
+                  <div className="flex flex-wrap items-center gap-1.5 break-words text-sm font-bold leading-snug text-ink">
+                    <span>{art.nom_officiel}</span>
+                    {art.reference && (
+                      <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                        {art.reference}
+                      </span>
+                    )}
+                  </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                     <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${CAT_BADGES[art.categorie].cls}`}>
                       {CAT_BADGES[art.categorie].label}
@@ -333,12 +353,22 @@ export function ArticlePicker({
               ✕
             </button>
           </div>
-          <Input
-            value={reqNom}
-            onChange={(e) => setReqNom(e.target.value)}
-            placeholder="Nom officiel (sans couleur, taille, client ni quantité)"
-            className="!min-h-[38px] bg-white text-xs font-semibold"
-          />
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Input
+              value={reqNom}
+              onChange={(e) => setReqNom(e.target.value)}
+              placeholder="Nom officiel (sans couleur ni taille)"
+              className="!min-h-[38px] bg-white text-xs font-semibold sm:col-span-2"
+            />
+            {canCreateOfficial && (
+              <Input
+                value={reqRef}
+                onChange={(e) => setReqRef(e.target.value)}
+                placeholder="Réf. (ex: BLF03)"
+                className="!min-h-[38px] bg-white font-mono text-xs"
+              />
+            )}
+          </div>
           <div className="grid gap-2 sm:grid-cols-2">
             <Select
               value={reqCat}
