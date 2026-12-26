@@ -52,6 +52,8 @@ export function PersoExecutionPanel({
   const [recNote, setRecNote] = useState('');
   const [signalerEcart, setSignalerEcart] = useState(false);
 
+  const [showReceptionForm, setShowReceptionForm] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [showPauseBox, setShowPauseBox] = useState(false);
   const [pauseMotif, setPauseMotif] = useState('');
   const [showPartialFinish, setShowPartialFinish] = useState(false);
@@ -354,12 +356,12 @@ export function PersoExecutionPanel({
   }
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-lg border border-gray-200 bg-surface/50 p-3 text-xs">
-      {/* Bandeau état & compteurs Prévu / Reçu / Reste */}
+    <div className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-surface/40 p-2.5 text-xs">
+      {/* Ligne 1 compacte : État + Prévu / Reçu / Reste + raccourcis */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+            className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
               effectiveEtat === 'termine'
                 ? 'bg-emerald-600 text-white'
                 : effectiveEtat === 'en_pause'
@@ -373,54 +375,47 @@ export function PersoExecutionPanel({
           >
             {ETAT_PERSO_LABELS[effectiveEtat]}
           </span>
-          {task.circuit_perso && (
-            <span className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-900">
-              {task.circuit_perso === 'semi_fini'
-                ? 'Circuit Semi-fini'
-                : task.circuit_perso === 'stock'
-                  ? 'Circuit Stock'
-                  : 'Circuit Production'}
-            </span>
-          )}
+          <span className="text-[11px] font-semibold text-gray-700">
+            Prévu <strong>{qtePrevueTotale}</strong> · Reçu <strong className="text-blue-900">{totalRecu}</strong> · Reste{' '}
+            <strong className={resteARecevoir > 0 ? 'text-amber-800' : 'text-emerald-800'}>{resteARecevoir}</strong>
+          </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2 font-semibold">
-          <span className="rounded bg-white px-2 py-0.5 text-gray-700 ring-1 ring-gray-200">
-            Prévu : <strong className="text-ink">{qtePrevueTotale}</strong>
-          </span>
-          <span className="rounded bg-blue-50 px-2 py-0.5 text-blue-900 ring-1 ring-blue-200">
-            Reçu : <strong>{totalRecu}</strong>
-          </span>
-          <span
-            className={`rounded px-2 py-0.5 ring-1 ${
-              resteARecevoir > 0
-                ? 'bg-amber-50 text-amber-900 ring-amber-200'
-                : 'bg-emerald-50 text-emerald-900 ring-emerald-200'
-            }`}
-          >
-            Reste : <strong>{resteARecevoir}</strong>
-          </span>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!readOnly && !isDone && qtePrevueTotale > 0 && resteARecevoir > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleAddReception(true)}
+              className="rounded border border-emerald-400 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-900 hover:bg-emerald-600 hover:text-white disabled:opacity-50"
+            >
+              ✔ Tout reçu ({resteARecevoir})
+            </button>
+          )}
+          {!readOnly && !isDone && (
+            <button
+              type="button"
+              onClick={() => setShowReceptionForm((v) => !v)}
+              className="rounded border border-gray-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-brand hover:text-brand"
+            >
+              {showReceptionForm ? '▴ Fermer réception' : '📥 Réception partielle / Écart'}
+            </button>
+          )}
+          {(receptions.length > 0 || pauses.length > 0) && (
+            <button
+              type="button"
+              onClick={() => setShowHistory((v) => !v)}
+              className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-gray-600 hover:text-ink"
+            >
+              📜 {receptions.length + pauses.length}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Déclaration des pièces reçues (partielles acceptées + signalement écart) */}
-      {!readOnly && !isDone && (
+      {/* Formulaire réception partielle / écart (replié par défaut) */}
+      {showReceptionForm && !readOnly && !isDone && (
         <div className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-white p-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="text-[11px] font-bold text-ink">
-              📥 Déclarer pièces reçues (partielles acceptées)
-            </span>
-            {qtePrevueTotale > 0 && resteARecevoir > 0 && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleAddReception(true)}
-                className="rounded border border-emerald-400 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-900 hover:bg-emerald-600 hover:text-white disabled:opacity-50"
-              >
-                ✔ Tout reçu ({resteARecevoir} pcs)
-              </button>
-            )}
-          </div>
-
           <div className="flex flex-wrap gap-1.5">
             {([
               { v: 'etiquetage', label: '🏷 Semi-fini (Étiquetage)' },
@@ -484,7 +479,7 @@ export function PersoExecutionPanel({
                   checked={signalerEcart}
                   onChange={(e) => setSignalerEcart(e.target.checked)}
                 />
-                ⚠ Signaler un écart (Ordo + expéditeur)
+                ⚠ Signaler écart
               </label>
             </div>
             <Btn
@@ -494,52 +489,30 @@ export function PersoExecutionPanel({
               onClick={() => handleAddReception(false)}
               className="!min-h-[34px] px-3 text-xs font-bold"
             >
-              + Enregistrer réception
+              + Enregistrer
             </Btn>
           </div>
         </div>
       )}
 
-      {/* Historique des réceptions */}
-      {receptions.length > 0 && (
-        <div className="flex flex-col gap-1 rounded border border-blue-100 bg-white/80 px-2.5 py-1.5 text-[11px]">
-          <span className="font-bold text-blue-950">Historique réceptions ({receptions.length}) :</span>
-          {receptions.slice(0, 5).map((r) => (
-            <div key={r.id} className="flex flex-wrap items-center justify-between gap-1 text-gray-700">
-              <span>
-                <strong>+{r.qte_recue} pcs</strong> · {r.article}
-                {r.couleur ? ` (${r.couleur})` : ''}
-                {r.taille ? ` · T.${r.taille}` : ''} ·{' '}
-                {r.source_type === 'stock' ? 'Stock fini' : 'Étiquetage'}
-                {r.ecart_signale && <span className="ml-1 font-bold text-brand">⚠ Écart signalé</span>}
-                {r.note && <span className="ml-1 italic text-gray-500">— {r.note}</span>}
-              </span>
-              <span className="text-[10px] text-gray-400">{formatDateTime(r.created_at)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* Alerte Pause active */}
       {activePause && (
-        <div className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-          <strong>⏸ En pause</strong> — Motif : <strong>{activePause.motif}</strong>{' '}
-          <span className="text-[11px] text-amber-800">
-            ({activePause.paused_by_nom || 'Opérateur'} · {formatDateTime(activePause.paused_at)})
-          </span>
+        <div className="rounded-lg border border-amber-400 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-950">
+          <strong>⏸ En pause</strong> — {activePause.motif}{' '}
+          <span className="text-[11px] text-amber-800">({formatDateTime(activePause.paused_at)})</span>
         </div>
       )}
 
       {/* Zone saisie motif Pause (obligatoire) */}
       {showPauseBox && !isDone && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50/70 p-2.5">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50/70 p-2">
           <Input
             value={pauseMotif}
             onChange={(e) => setPauseMotif(e.target.value)}
-            placeholder="Motif de pause obligatoire (ex: manque fil, panne machine, attente pièces…)"
-            className="!min-h-[36px] flex-1 bg-white text-xs"
+            placeholder="Motif de pause obligatoire…"
+            className="!min-h-[34px] flex-1 bg-white text-xs"
           />
-          <Btn type="button" variant="orange" disabled={busy || !pauseMotif.trim()} onClick={handlePause} className="!min-h-[36px] text-xs">
+          <Btn type="button" variant="orange" disabled={busy || !pauseMotif.trim()} onClick={handlePause} className="!min-h-[34px] text-xs">
             Confirmer pause
           </Btn>
           <button
@@ -557,17 +530,17 @@ export function PersoExecutionPanel({
 
       {/* Zone fin partielle */}
       {showPartialFinish && !isDone && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50/70 p-2.5">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50/70 p-2">
           <Input
             type="number"
             min={1}
             max={totalRecu > 0 ? totalRecu : undefined}
             value={partialQte}
             onChange={(e) => setPartialQte(e.target.value)}
-            placeholder="Qté terminée à signaler…"
-            className="!min-h-[36px] w-44 bg-white text-xs font-bold"
+            placeholder="Qté terminée…"
+            className="!min-h-[34px] w-36 bg-white text-xs font-bold"
           />
-          <Btn type="button" variant="green" disabled={busy} onClick={() => handleFinish(true)} className="!min-h-[36px] text-xs">
+          <Btn type="button" variant="green" disabled={busy} onClick={() => handleFinish(true)} className="!min-h-[34px] text-xs">
             Alerter fin partielle
           </Btn>
           <button
@@ -585,14 +558,14 @@ export function PersoExecutionPanel({
 
       {/* Boutons Démarrer / Pause / Reprendre / Terminer */}
       {!readOnly && !isDone && (
-        <div className="flex flex-wrap items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {!isRunning && !isPaused && (
             <Btn
               type="button"
               variant="orange"
               disabled={busy}
               onClick={handleStart}
-              className="!min-h-[42px] flex-1 text-xs font-extrabold sm:flex-none sm:px-5"
+              className="!min-h-[36px] px-4 text-xs font-extrabold"
             >
               ▶ Démarrer{totalRecu > 0 ? ` (${totalRecu} pcs)` : ''}
             </Btn>
@@ -603,7 +576,7 @@ export function PersoExecutionPanel({
               variant="ghost"
               disabled={busy}
               onClick={() => setShowPauseBox((v) => !v)}
-              className="!min-h-[42px] border-amber-400 text-xs font-bold text-amber-900"
+              className="!min-h-[36px] border-amber-400 text-xs font-bold text-amber-900"
             >
               ⏸ Pause
             </Btn>
@@ -614,7 +587,7 @@ export function PersoExecutionPanel({
               variant="orange"
               disabled={busy}
               onClick={handleResume}
-              className="!min-h-[42px] flex-1 text-xs font-extrabold sm:flex-none sm:px-5"
+              className="!min-h-[36px] px-4 text-xs font-extrabold"
             >
               ▶ Reprendre
             </Btn>
@@ -626,7 +599,7 @@ export function PersoExecutionPanel({
                 variant="ghost"
                 disabled={busy}
                 onClick={() => setShowPartialFinish((v) => !v)}
-                className="!min-h-[42px] text-xs font-semibold text-emerald-800"
+                className="!min-h-[36px] text-xs font-semibold text-emerald-800"
               >
                 📤 Fin partielle
               </Btn>
@@ -635,9 +608,9 @@ export function PersoExecutionPanel({
                 variant="green"
                 disabled={busy}
                 onClick={() => handleFinish(false)}
-                className="!min-h-[42px] flex-1 text-xs font-extrabold sm:flex-none sm:px-5"
+                className="!min-h-[36px] px-4 text-xs font-extrabold"
               >
-                ✔ Terminer → Alerter Ordo & {sourceType === 'stock' ? 'Stock' : 'Étiquetage'}
+                ✔ Terminer
               </Btn>
             </>
           )}
@@ -646,18 +619,30 @@ export function PersoExecutionPanel({
 
       {isDone && (
         <div className="font-bold text-emerald-800">
-          ✔ {serviceLabel} terminé — Ordo & {sourceType === 'stock' ? 'Responsable Stock' : 'Étiquetage'} alertés
+          ✔ {serviceLabel} terminé — Ordo &amp; {sourceType === 'stock' ? 'Stock' : 'Étiquetage'} alertés
         </div>
       )}
 
-      {/* Historique pauses */}
-      {pauses.length > 0 && (
-        <div className="flex flex-col gap-0.5 border-t border-gray-200 pt-1.5 text-[11px] text-gray-600">
-          <span className="font-bold text-gray-700">Historique des pauses ({pauses.length}) :</span>
-          {pauses.slice(0, 4).map((p) => (
-            <div key={p.id}>
-              ⏸ <strong>{p.motif}</strong> · {formatDateTime(p.paused_at)}
-              {p.resumed_at ? ` → repris ${formatDateTime(p.resumed_at)}` : ' (en cours)'}
+      {/* Historique réceptions & pauses (replié par défaut) */}
+      {showHistory && (receptions.length > 0 || pauses.length > 0) && (
+        <div className="flex flex-col gap-1.5 border-t border-gray-200 pt-1.5 text-[11px] text-gray-700">
+          {receptions.map((r) => (
+            <div key={r.id} className="flex flex-wrap items-center justify-between gap-1">
+              <span>
+                📥 <strong>+{r.qte_recue} pcs</strong> · {r.article}
+                {r.couleur ? ` (${r.couleur})` : ''}
+                {r.taille ? ` T.${r.taille}` : ''}
+                {r.ecart_signale && <span className="ml-1 font-bold text-brand">⚠ Écart</span>}
+              </span>
+              <span className="text-[10px] text-gray-400">{formatDateTime(r.created_at)}</span>
+            </div>
+          ))}
+          {pauses.map((p) => (
+            <div key={p.id} className="flex flex-wrap items-center justify-between gap-1">
+              <span>
+                ⏸ <strong>{p.motif}</strong> {p.resumed_at ? `(repris ${formatDateTime(p.resumed_at)})` : '(en cours)'}
+              </span>
+              <span className="text-[10px] text-gray-400">{formatDateTime(p.paused_at)}</span>
             </div>
           ))}
         </div>

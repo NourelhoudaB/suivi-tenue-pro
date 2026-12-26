@@ -49,6 +49,8 @@ function PresseTaskCard({
   const assignedPresse = resolveTaskPresse(task);
 
   const [reassigning, setReassigning] = useState(false);
+  const [showPressePicker, setShowPressePicker] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [, setTick] = useState(0);
 
   const isRunning = task.statut === 'en_cours';
@@ -102,84 +104,113 @@ function PresseTaskCard({
         : 'border-l-ink';
 
   return (
-    <Card className={`flex flex-col gap-3 border-l-4 p-4 ${borderCls}`}>
-      {/* En-tête */}
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    <Card className={`flex flex-col gap-2.5 border-l-4 p-3 ${borderCls}`}>
+      {/* En-tête compact avec vignette photo */}
+      <div className="flex items-start gap-3">
+        {imgs[0]?.url ? (
+          <img
+            src={imgs[0].url}
+            alt={task.titre}
+            className="h-14 w-14 shrink-0 rounded-lg border border-gray-200 bg-surface object-cover"
+          />
+        ) : (
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-200 bg-surface text-base text-gray-400">
+            🖨
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             {commandeRef && (
-              <span className="rounded bg-ink px-2 py-0.5 font-mono text-xs font-bold text-white">
+              <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
                 {commandeRef}
               </span>
             )}
             {assignedPresse ? (
-              <span className="rounded border border-indigo-300 bg-indigo-100 px-2 py-0.5 text-[11px] font-extrabold text-indigo-950">
+              <span className="rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-950">
                 🖨 {ROLE_LABELS[assignedPresse]}
               </span>
             ) : (
-              <span className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900">
-                ⚠ Presse non affectée
+              <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+                Presse à choisir
               </span>
             )}
             {task.priorite === 'haute' && !isDone && (
-              <span className="rounded bg-brand px-2 py-0.5 text-[11px] font-extrabold uppercase text-white">
+              <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
                 Urgent
               </span>
             )}
-            <span className={`rounded border px-2 py-0.5 text-[11px] font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+            <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
               {STATUT_JOUR_LABELS[task.statut]}
             </span>
             {task.started_at && (
-              <span className="rounded bg-orange-50 px-2 py-0.5 text-[11px] font-bold text-orange-900">
+              <span className="text-[11px] font-bold text-orange-800">
                 ⏱ {formatTaskDuration(task.started_at, task.finished_at)}
               </span>
             )}
           </div>
-          <h3 className="mt-1.5 font-serif text-base font-bold text-ink">{task.titre}</h3>
-          <ArticleSpecsBadges {...extractSpecsFromTask(task)} compact />
+          <h3 className="mt-1 truncate font-serif text-sm font-bold text-ink">{task.titre}</h3>
+          <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-600">
+            {client && <span><strong className="text-ink">{client}</strong></span>}
+            {qte > 0 && <span><strong className="text-brand">{qte} pcs</strong></span>}
+            {sizes && <span>{sizes}</span>}
+            {ex.emplacements && <span className="font-semibold text-brand">📍 {ex.emplacements}</span>}
+          </div>
         </div>
-        <span className="shrink-0 text-xs font-semibold text-gray-500">{formatDate(task.date)}</span>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <span className="text-[11px] font-semibold text-gray-400">{formatDate(task.date)}</span>
+          {canReassign && (
+            <button
+              type="button"
+              onClick={() => setShowPressePicker((v) => !v)}
+              className="rounded border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-900 hover:bg-indigo-700 hover:text-white"
+            >
+              {showPressePicker ? '▴ Fermer' : '🖨 Affecter'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowMore((v) => !v)}
+            className="text-[11px] font-semibold text-gray-500 hover:text-ink"
+          >
+            {showMore ? '▴ Masquer' : '▸ Logos & photos'}
+          </button>
+        </div>
       </div>
 
-      {/* Affectation / réaffectation de presse par Ordo avant démarrage */}
-      {canReassign && (
+      {/* Affectation / réaffectation de presse (repliée par défaut) */}
+      {canReassign && showPressePicker && (
         <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5">
           <PresseLoadPicker
             value={assignedPresse}
-            onChange={handleAssignPresse}
+            onChange={(p) => {
+              handleAssignPresse(p);
+              setShowPressePicker(false);
+            }}
             disabled={reassigning}
             compact
-            label="Affecter / réaffecter à une presse (avant démarrage) :"
+            label="Choisir la Presse (avant démarrage) :"
           />
         </div>
       )}
 
-      {/* Résumé infos commande */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-surface px-3 py-2 text-xs text-gray-800">
-        {client && <span>Client : <strong>{client}</strong></span>}
-        {qte > 0 && <span>Qté : <strong className="text-brand">{qte} pcs</strong></span>}
-        {sizes && <span>Tailles : <strong>{sizes}</strong></span>}
-        {ex.emplacements && <span className="font-semibold text-brand">📍 {ex.emplacements}</span>}
-        {ex.date_max && <span className="rounded bg-amber-100 px-1.5 py-0.5 font-bold text-amber-950">📅 {ex.date_max}</span>}
-      </div>
-
-      {/* Conception(s) logo du Graphiste */}
-      <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
-
-      {/* Photos article */}
-      {imgs.length > 0 && (
-        <ClearArticleImages images={imgs} title={task.titre} label="Photos article" compact />
-      )}
-
-      {/* Instructions & notes */}
-      {task.instructions?.trim() && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2 text-xs text-amber-950">
-          <strong>Consigne :</strong> {task.instructions}
+      {/* Logos, photos & consignes (repliés par défaut pour ne pas encombrer) */}
+      {showMore && (
+        <div className="flex flex-col gap-2 border-t border-gray-100 pt-2">
+          <ArticleSpecsBadges {...extractSpecsFromTask(task)} compact />
+          <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
+          {imgs.length > 0 && (
+            <ClearArticleImages images={imgs} title={task.titre} label="Photos article" compact />
+          )}
+          {task.instructions?.trim() && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2 text-xs text-amber-950">
+              <strong>Consigne :</strong> {task.instructions}
+            </div>
+          )}
+          <HighlightedNotesBlock commandeId={task.commande_id} tacheId={task.id} allowAdd={false} collapseLegacy />
         </div>
       )}
-      <HighlightedNotesBlock commandeId={task.commande_id} tacheId={task.id} allowAdd={false} collapseLegacy />
 
-      {/* Exécution DTF / Presse : réceptions partielles, écarts, Démarrer, Pause (motif), Reprendre, Terminer */}
+      {/* Exécution DTF / Presse compacte */}
       <PersoExecutionPanel
         task={task}
         userId={userId}
