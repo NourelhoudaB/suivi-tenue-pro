@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { DESTINATION_LABELS } from '../lib/constants';
+import { DESTINATION_LABELS, isRdOrExpress } from '../lib/constants';
+import { useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
 import type { FinitionMouvement, FinitionSuivi, SemiFiniMouvement } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
@@ -14,6 +15,7 @@ interface FinitionCommandeCandidate {
   reference: string;
   date_livraison: string | null;
   chaine_production: string | null;
+  rd_express_finition?: boolean | null;
   clients?: { nom: string } | null;
   commande_lignes?: {
     id: string;
@@ -21,7 +23,9 @@ interface FinitionCommandeCandidate {
     couleur: string;
     quantite: number;
     rd_express_qte_faite?: number | null;
+    rd_express_qte_finition?: number | null;
     modeles?: { nom: string } | null;
+    articles_referentiel?: { nom_officiel: string; image_url?: string | null } | null;
   }[];
 }
 
@@ -29,16 +33,10 @@ const CHAINES_ORIGINE = [
   { v: 'chaine_1', label: 'Chaîne 1' },
   { v: 'chaine_2', label: 'Chaîne 2' },
   { v: 'chaine_express', label: 'Chaîne Express' },
-  { v: 'sous_traitant', label: 'Sous-traitant' },
   { v: 'rd', label: 'R&D' },
+  { v: 'sous_traitant', label: 'Sous-traitant' },
   { v: 'produit_fini_perso', label: 'Stock / Perso fini' },
 ] as const;
-
-const SOURCE_LABELS: Record<FinitionSuivi['source_type'], string> = {
-  chaine: '🏭 Sortie Chaîne',
-  sous_traitant: '🤝 Sous-traitant',
-  produit_fini_perso: '🎨 Produit fini personnalisé',
-};
 
 const ACTION_LABELS: Record<FinitionMouvement['type_action'], string> = {
   reception_chaine: 'Reçues de chaîne',
@@ -51,7 +49,7 @@ const ACTION_LABELS: Record<FinitionMouvement['type_action'], string> = {
 };
 
 function labelChaine(code?: string | null): string {
-  if (!code) return '';
+  if (!code) return 'Chaîne';
   return CHAINES_ORIGINE.find((c) => c.v === code)?.label ?? DESTINATION_LABELS[code] ?? code;
 }
 
@@ -97,10 +95,13 @@ export default function Finition() {
   const [viewTab, setViewTab] = useState<'commandes' | 'sorties_chaine'>('commandes');
   const [filter, setFilter] = useState<'all' | 'a_controler' | 'pret_non_stocke' | 'fini_stocke' | 'retouche' | 'livree'>('all');
   const [search, setSearch] = useState('');
+  const [showManualAdd, setShowManualAdd] = useState(false);
   const [selectedAddCmdId, setSelectedAddCmdId] = useState('');
   const [selectedAddChaine, setSelectedAddChaine] = useState<string>('chaine_1');
-  const [drafts, setDrafts] = useState<Record<string, FinitionDraft>>({});
+  const [openCardId, setOpenCardId] = useState<string | null>(null);
   const [openHistoId, setOpenHistoId] = useState<string | null>(null);
+  const [zoomImg, setZoomImg] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, FinitionDraft>>({});
 
   const { data: suiviRows = [], isLoading: loadingSuivi } = useQuery({
     queryKey: ['finition_suivi'],
@@ -120,7 +121,9 @@ export default function Finition() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_livraison, chaine_production, clients(nom), commande_lignes(id, taille, couleur, quantite, rd_express_qte_faite, modeles(nom))')
+        .select(
+          'id, reference, date_livraison, chaine_production, rd_express_finition, clients(nom), commande_lignes(id, taille, couleur, quantite, rd_express_qte_faite, rd_express_qte_finition, modeles(nom), articles_referentiel(nom_officiel, image_url))',
+        )
         .order('created_at', { ascending: false })
         .limit(120);
       if (error) return [] as FinitionCommandeCandidate[];
@@ -202,35 +205,76 @@ export default function Finition() {
     return commandes
       .filter((c) => {
         if (trackedCmdIds.has(c.id)) return false;
-        const hasChaine =
-          Boolean(c.chaine_production) ||
-          sfCmdSet.has(c.id) ||
-          recSet.has(c.id) ||
-          (c.commande_lignes ?? []).some((l) => Number(l.rd_express_qte_faite ?? 0) > 0);
+        const hasRdExpress =
+          isRdOrExpress(c.chaine_production) ||
+          Boolean(c.rd_express_finition) ||
+          (c.commande_lignes ?? []).some((l) => Number(l.rd_express_qte_faite ?? 0) > 0 || Number(l.rd_express_qte_finition ?? 0) > 0);
+        const hasChaine = Boolean(c.chaine_production) || sfCmdSet.has(c.id) || recSet.has(c.id) || hasRdExpress;
         const hasPersoFini = persoSet.has(c.id);
         if (!hasChaine && !hasPersoFini) return false;
         if (!q) return true;
         return matchesOrderSearch(q, [
           c.reference,
           c.clients?.nom,
-          ...(c.commande_lignes ?? []).map((l) => l.modeles?.nom ?? ''),
+          c.chaine_production,
+          ...(c.commande_lignes ?? []).map((l) => l.articles_referentiel?.nom_officiel || l.modeles?.nom || ''),
         ]);
       })
       .map((c) => {
-        const source: FinitionSuivi['source_type'] = persoSet.has(c.id)
-          ? 'produit_fini_perso'
-          : c.chaine_production === 'sous_traitant' || recSet.has(c.id)
-            ? 'sous_traitant'
-            : 'chaine';
-        const chaine = c.chaine_production || (source === 'sous_traitant' ? 'sous_traitant' : source === 'produit_fini_perso' ? 'produit_fini_perso' : 'chaine_1');
-        return { cmd: c, source, chaine };
+        const isRdExp = isRdOrExpress(c.chaine_production) || Boolean(c.rd_express_finition);
+        const source: FinitionSuivi['source_type'] = isRdExp
+          ? 'chaine'
+          : persoSet.has(c.id)
+            ? 'produit_fini_perso'
+            : c.chaine_production === 'sous_traitant' || recSet.has(c.id)
+              ? 'sous_traitant'
+              : 'chaine';
+        const chaine =
+          c.chaine_production ||
+          (source === 'sous_traitant' ? 'sous_traitant' : source === 'produit_fini_perso' ? 'produit_fini_perso' : 'chaine_1');
+        return { cmd: c, source, chaine, isRdExp };
       });
   }, [commandes, trackedCmdIds, persoDoneCmdIds, stockRecCmdIds, sortiesChaine, search]);
+
+  // Charger les images de toutes les commandes affichées (task_images + articles_referentiel)
+  const allDisplayedCmdIds = useMemo(
+    () => [
+      ...new Set([
+        ...suiviRows.map((r) => r.commande_id),
+        ...autoReadyCommandes.map((x) => x.cmd.id),
+      ]),
+    ],
+    [suiviRows, autoReadyCommandes],
+  );
+  const { data: imagesByCmd } = useCommandeImages(allDisplayedCmdIds);
+
+  function getArticleImage(cmdId: string, articleName?: string, ligneId?: string | null): string | null {
+    const cmdImgs = imagesByCmd?.[cmdId] ?? [];
+    if (articleName && cmdImgs.length > 1) {
+      const needle = articleName.trim().toLowerCase();
+      const matched = cmdImgs.find((im) => (im.titre || '').toLowerCase().includes(needle));
+      if (matched?.url) return matched.url;
+    }
+    if (cmdImgs[0]?.url) return cmdImgs[0].url;
+    const cmd = cmdMap.get(cmdId);
+    if (ligneId) {
+      const ln = (cmd?.commande_lignes ?? []).find((l) => l.id === ligneId);
+      if (ln?.articles_referentiel?.image_url) return ln.articles_referentiel.image_url;
+    }
+    const firstRefImg = (cmd?.commande_lignes ?? []).find((l) => l.articles_referentiel?.image_url)?.articles_referentiel?.image_url;
+    return firstRefImg || null;
+  }
 
   function getDraft(row: FinitionSuivi): FinitionDraft {
     return (
       drafts[row.id] ?? {
-        chaine: row.chaine_source || (row.source_type === 'sous_traitant' ? 'sous_traitant' : row.source_type === 'produit_fini_perso' ? 'produit_fini_perso' : 'chaine_1'),
+        chaine:
+          row.chaine_source ||
+          (row.source_type === 'sous_traitant'
+            ? 'sous_traitant'
+            : row.source_type === 'produit_fini_perso'
+              ? 'produit_fini_perso'
+              : 'chaine_1'),
         recue: '',
         controlee: '',
         emballee: '',
@@ -260,29 +304,32 @@ export default function Finition() {
         commande_ligne_id: l.id,
         source_type: source,
         chaine_source: chaine,
-        article: l.modeles?.nom ?? 'Article',
+        article: l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article',
         couleur: l.couleur || '',
         taille: l.taille || '',
         qte_commandee: l.quantite || 0,
+        qte_recue: Number(l.rd_express_qte_faite ?? 0) > 0 ? Number(l.rd_express_qte_faite) : 0,
         updated_by: session?.user.id ?? null,
       }));
-      const { error } = await supabase
+      const { data: inserted, error } = await supabase
         .from('finition_suivi')
-        .upsert(payload, { onConflict: 'commande_id,commande_ligne_id' });
+        .upsert(payload, { onConflict: 'commande_id,commande_ligne_id' })
+        .select('id');
       if (error) throw error;
-      return cmd.reference;
+      return { ref: cmd.reference, firstId: inserted?.[0]?.id ?? null };
     },
-    onSuccess: (ref) => {
+    onSuccess: ({ ref, firstId }) => {
       qc.invalidateQueries({ queryKey: ['finition_suivi'] });
       setSelectedAddCmdId('');
+      setShowManualAdd(false);
+      if (firstId) setOpenCardId(firstId);
       toast(`Commande ${ref} ouverte en Finition ✔`, 'ok');
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
-  // Saisie Finition groupée (reçues de quelle chaîne + contrôlées + emballées + retouches + alerte Agent Stock)
   const saveFinitionEntry = useMutation({
-    mutationFn: async ({ row, alertStockNow }: { row: FinitionSuivi; alertStockNow: boolean }) => {
+    mutationFn: async ({ row }: { row: FinitionSuivi }) => {
       const dr = getDraft(row);
       const qRec = Math.max(0, parseInt(dr.recue, 10) || 0);
       const qCtrl = Math.max(0, parseInt(dr.controlee, 10) || 0);
@@ -290,11 +337,13 @@ export default function Finition() {
       const qRet = Math.max(0, parseInt(dr.retouche, 10) || 0);
       const note = dr.note.trim();
 
-      if (qRec === 0 && qCtrl === 0 && qEmb === 0 && qRet === 0 && !alertStockNow) {
+      if (qRec === 0 && qCtrl === 0 && qEmb === 0 && qRet === 0) {
         throw new Error('Saisissez au moins une quantité (reçues, contrôlées, emballées ou à retoucher)');
       }
 
       const nowIso = new Date().toISOString();
+      const nextEmballee = (row.qte_emballee || 0) + qEmb;
+      const nextPret = (row.qte_pret_non_stocke || 0) + qEmb;
       const patch: Record<string, unknown> = {
         chaine_source: dr.chaine,
         source_type:
@@ -305,10 +354,9 @@ export default function Finition() {
               : 'chaine',
         qte_recue: (row.qte_recue || 0) + qRec,
         qte_controlee: (row.qte_controlee || 0) + qCtrl,
-        qte_emballee: (row.qte_emballee || 0) + qEmb,
+        qte_emballee: nextEmballee,
         qte_a_retoucher: (row.qte_a_retoucher || 0) + qRet,
-        // Les pièces emballées passent directement en "Prêt non stocké" pour que l'Agent Stock vienne les prendre
-        qte_pret_non_stocke: (row.qte_pret_non_stocke || 0) + qEmb,
+        qte_pret_non_stocke: nextPret,
         updated_by: session?.user.id ?? null,
         updated_at: nowIso,
       };
@@ -316,6 +364,14 @@ export default function Finition() {
 
       const { error: uErr } = await supabase.from('finition_suivi').update(patch).eq('id', row.id);
       if (uErr) throw uErr;
+
+      // Si article de Chaîne R&D / Express : synchroniser aussi rd_express_qte_finition sur commande_lignes
+      if ((dr.chaine === 'rd' || dr.chaine === 'chaine_express') && row.commande_ligne_id && qEmb > 0) {
+        await supabase
+          .from('commande_lignes')
+          .update({ rd_express_qte_finition: Math.min(row.qte_commandee || nextEmballee, nextEmballee) })
+          .eq('id', row.commande_ligne_id);
+      }
 
       const mouvs: Array<{
         finition_suivi_id: string;
@@ -357,7 +413,7 @@ export default function Finition() {
           commande_id: row.commande_id,
           type_action: 'emballage',
           quantite: qEmb,
-          note: `Emballé → Prêt pour Agent Stock${note ? ` · ${note}` : ''}`,
+          note: `Emballé (${chaineLbl}) → Remonte vers Agent Stock${note ? ` · ${note}` : ''}`,
           auteur_id: session?.user.id ?? null,
           auteur_nom: auteurNom,
         });
@@ -380,14 +436,13 @@ export default function Finition() {
       }
 
       const cmdRef = cmdMap.get(row.commande_id)?.reference || 'Commande';
-      const totalPret = (row.qte_pret_non_stocke || 0) + qEmb;
-      if ((alertStockNow || qEmb > 0) && totalPret > 0) {
+      if (qEmb > 0) {
         try {
           await supabase.rpc('notifier_roles_app', {
             p_roles: ['responsable_stock', 'ordo'],
             p_type: 'finition_prete',
-            p_titre: `📦 Pièces emballées prêtes à prendre — ${cmdRef}`,
-            p_corps: `${row.article}${row.couleur ? ` · ${row.couleur}` : ''}${row.taille ? ` · T.${row.taille}` : ''} (${chaineLbl}) : ${totalPret} pcs emballées prêtes pour prise Stock & expédition.`,
+            p_titre: `📦 Pièces emballées prêtes pour Stock — ${cmdRef}`,
+            p_corps: `${row.article}${row.couleur ? ` · ${row.couleur}` : ''}${row.taille ? ` · T.${row.taille}` : ''} (${chaineLbl}) : +${qEmb} pcs emballées (total prêt : ${nextPret} pcs) à prendre pour expédition.`,
             p_lien: '/finition',
           });
         } catch {
@@ -395,11 +450,12 @@ export default function Finition() {
         }
       }
 
-      return { qRec, qCtrl, qEmb, qRet, totalPret, notified: (alertStockNow || qEmb > 0) && totalPret > 0 };
+      return { qEmb, nextPret };
     },
     onSuccess: (res, vars) => {
       qc.invalidateQueries({ queryKey: ['finition_suivi'] });
       qc.invalidateQueries({ queryKey: ['finition_mouvements', vars.row.id] });
+      qc.invalidateQueries({ queryKey: ['commandes'] });
       qc.invalidateQueries({ queryKey: ['notifications'] });
       setDrafts((p) => {
         const next = { ...p };
@@ -407,8 +463,8 @@ export default function Finition() {
         return next;
       });
       toast(
-        res.notified
-          ? `✔ Finition enregistrée — Agent Stock alerté (${res.totalPret} pcs emballées prêtes à prendre) !`
+        res.qEmb > 0
+          ? `✔ Enregistré — Agent Stock alerté (${res.nextPret} pcs emballées prêtes à prendre) !`
           : '✔ Saisie Finition enregistrée',
         'ok',
       );
@@ -416,7 +472,6 @@ export default function Finition() {
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
-  // Actions Agent Stock : prendre les pièces emballées (Fini stocké) et sortir en expédition (Livré)
   const stockAction = useMutation({
     mutationFn: async ({ row, mode }: { row: FinitionSuivi; mode: 'prendre' | 'expedier' }) => {
       const dr = getDraft(row);
@@ -512,51 +567,120 @@ export default function Finition() {
   const showAutoReadyCards = filter === 'all' || filter === 'a_controler';
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
+      {/* En-tête épuré */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <PageTitle>Poste Finition · Réception Chaîne, Contrôle, Emballage &amp; Stock</PageTitle>
-        {canReceiveStock && (
-          <Link
-            to="/a-expedier"
-            className="inline-flex min-h-[36px] items-center rounded-lg border border-emerald-400 bg-emerald-50 px-3 text-xs font-bold text-emerald-900 hover:bg-emerald-600 hover:text-white"
+        <PageTitle>Poste Finition</PageTitle>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {canDoFinition && (
+            <button
+              type="button"
+              onClick={() => setShowManualAdd((v) => !v)}
+              className="min-h-[34px] rounded-lg border border-gray-300 bg-white px-3 text-xs font-bold text-ink hover:border-brand hover:text-brand"
+            >
+              {showManualAdd ? '✕ Fermer' : '+ Ouvrir commande'}
+            </button>
+          )}
+          {canReceiveStock && (
+            <Link
+              to="/a-expedier"
+              className="inline-flex min-h-[34px] items-center rounded-lg border border-emerald-400 bg-emerald-50 px-3 text-xs font-bold text-emerald-900 hover:bg-emerald-600 hover:text-white"
+            >
+              🚚 Expédition →
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* Ajout manuel (replié par défaut pour ne pas encombrer) */}
+      {showManualAdd && canDoFinition && (
+        <Card className="flex flex-wrap items-center gap-2 border-brand/30 bg-surface/50 p-3 text-xs">
+          <Select
+            value={selectedAddCmdId}
+            onChange={(e) => setSelectedAddCmdId(e.target.value)}
+            className="!min-h-[36px] min-w-[200px] flex-1 bg-white text-xs"
           >
-            🚚 Aller vers Expédition →
-          </Link>
-        )}
+            <option value="">Choisir une commande…</option>
+            {commandes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.reference} · {c.clients?.nom || 'Client'}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={selectedAddChaine}
+            onChange={(e) => setSelectedAddChaine(e.target.value)}
+            className="!min-h-[36px] bg-white text-xs"
+          >
+            {CHAINES_ORIGINE.map((ch) => (
+              <option key={ch.v} value={ch.v}>
+                {ch.label}
+              </option>
+            ))}
+          </Select>
+          <Btn
+            type="button"
+            disabled={!selectedAddCmdId || initCommandeFinition.isPending}
+            onClick={() =>
+              initCommandeFinition.mutate({
+                cmdId: selectedAddCmdId,
+                source:
+                  selectedAddChaine === 'sous_traitant'
+                    ? 'sous_traitant'
+                    : selectedAddChaine === 'produit_fini_perso'
+                      ? 'produit_fini_perso'
+                      : 'chaine',
+                chaine: selectedAddChaine,
+              })
+            }
+            className="!min-h-[36px] text-xs font-bold"
+          >
+            Ouvrir
+          </Btn>
+        </Card>
+      )}
+
+      {/* Onglets + recherche sur 1 barre compacte */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg border border-gray-200 bg-gray-100 p-0.5 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setViewTab('commandes')}
+            className={`min-h-[34px] rounded-md px-3 transition-colors ${
+              viewTab === 'commandes' ? 'bg-white text-brand shadow-sm' : 'text-gray-600 hover:text-ink'
+            }`}
+          >
+            ✅ Finition ({suiviRows.length + autoReadyCommandes.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewTab('sorties_chaine')}
+            className={`min-h-[34px] rounded-md px-3 transition-colors ${
+              viewTab === 'sorties_chaine' ? 'bg-white text-ink shadow-sm' : 'text-gray-600 hover:text-ink'
+            }`}
+          >
+            🏭 Sorties Chaînes ({sortiesChaine.length})
+          </button>
+        </div>
+        <Input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Rechercher réf, client, article, chaîne…"
+          className="!min-h-[36px] min-w-[180px] flex-1 text-xs"
+        />
       </div>
 
-      {/* Onglets */}
-      <div className="flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          onClick={() => setViewTab('commandes')}
-          className={`min-h-[38px] rounded-lg border px-3.5 text-xs font-bold ${
-            viewTab === 'commandes' ? 'border-brand bg-brand text-white' : 'border-gray-200 bg-white text-ink'
-          }`}
-        >
-          ✅ Articles &amp; Commandes Finition ({suiviRows.length + autoReadyCommandes.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewTab('sorties_chaine')}
-          className={`min-h-[38px] rounded-lg border px-3.5 text-xs font-bold ${
-            viewTab === 'sorties_chaine' ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white text-ink'
-          }`}
-        >
-          🏭 Sorties Chaîne &amp; Sous-traitants ({sortiesChaine.length})
-        </button>
-      </div>
-
-      {/* KPI cliquables */}
+      {/* Filtres KPI compacts (1 ligne) */}
       {viewTab === 'commandes' && (
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-6">
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
           {([
-            { k: 'all', label: 'Toutes', count: suiviRows.length + autoReadyCommandes.length, sub: `${kpis.totalCmd} pcs suivies` },
-            { k: 'a_controler', label: 'À contrôler', count: kpis.aControler, sub: `${kpis.controle} contrôlées` },
-            { k: 'pret_non_stocke', label: 'Emballé (Attente Stock)', count: kpis.pretNonStockeLines, sub: `${kpis.pretNonStocke} pcs` },
-            { k: 'fini_stocke', label: 'Fini stocké', count: kpis.finiStockeLines, sub: `${kpis.finiStocke} pcs` },
-            { k: 'retouche', label: 'À retoucher', count: kpis.retoucheLines, sub: `${kpis.retouche} pcs` },
-            { k: 'livree', label: 'Expédiées / Livrées', count: kpis.livreeLines, sub: `${kpis.livre} pcs` },
+            { k: 'all', label: 'Toutes', count: suiviRows.length + autoReadyCommandes.length },
+            { k: 'a_controler', label: 'À contrôler', count: kpis.aControler },
+            { k: 'pret_non_stocke', label: 'Emballé (Attente Stock)', count: kpis.pretNonStockeLines },
+            { k: 'fini_stocke', label: 'Fini stocké', count: kpis.finiStockeLines },
+            { k: 'retouche', label: 'À retoucher', count: kpis.retoucheLines },
+            { k: 'livree', label: 'Expédiées', count: kpis.livreeLines },
           ] as const).map((item) => {
             const active = filter === item.k;
             return (
@@ -564,102 +688,45 @@ export default function Finition() {
                 key={item.k}
                 type="button"
                 onClick={() => setFilter(item.k)}
-                className={`flex flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                  active ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white text-ink hover:border-gray-400'
+                className={`min-h-[32px] shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-ink bg-ink text-white'
+                    : 'border-gray-200 bg-white text-gray-700 hover:border-gray-400'
                 }`}
               >
-                <span className="text-lg font-extrabold leading-none">{item.count}</span>
-                <span className="mt-1 text-[11px] font-bold">{item.label}</span>
-                <span className={`text-[10px] ${active ? 'text-white/80' : 'text-gray-500'}`}>{item.sub}</span>
+                {item.label} <span className="ml-1 font-extrabold">({item.count})</span>
               </button>
             );
           })}
         </div>
       )}
 
-      {/* Recherche + ouverture manuelle */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Rechercher N° commande, client, article, chaîne…"
-          className="!min-h-[38px] min-w-[200px] flex-1 text-xs"
-        />
-        {viewTab === 'commandes' && canDoFinition && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Select
-              value={selectedAddCmdId}
-              onChange={(e) => setSelectedAddCmdId(e.target.value)}
-              className="!min-h-[38px] text-xs"
-            >
-              <option value="">+ Ouvrir une commande en Finition…</option>
-              {commandes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.reference} · {c.clients?.nom || 'Client'}
-                </option>
-              ))}
-            </Select>
-            <Select
-              value={selectedAddChaine}
-              onChange={(e) => setSelectedAddChaine(e.target.value)}
-              className="!min-h-[38px] text-xs"
-            >
-              {CHAINES_ORIGINE.map((ch) => (
-                <option key={ch.v} value={ch.v}>
-                  {ch.label}
-                </option>
-              ))}
-            </Select>
-            <Btn
-              type="button"
-              disabled={!selectedAddCmdId || initCommandeFinition.isPending}
-              onClick={() =>
-                initCommandeFinition.mutate({
-                  cmdId: selectedAddCmdId,
-                  source:
-                    selectedAddChaine === 'sous_traitant'
-                      ? 'sous_traitant'
-                      : selectedAddChaine === 'produit_fini_perso'
-                        ? 'produit_fini_perso'
-                        : 'chaine',
-                  chaine: selectedAddChaine,
-                })
-              }
-              className="!min-h-[38px] text-xs font-bold"
-            >
-              Ouvrir en Finition
-            </Btn>
-          </div>
-        )}
-      </div>
-
-      {/* CONTENU PRINCIPAL */}
+      {/* LISTE PRINCIPALE ÉPURÉE */}
       {loadingSuivi || loadingCmds ? (
         <Spinner />
       ) : viewTab === 'sorties_chaine' ? (
         filteredSorties.length === 0 ? (
-          <Empty text="Aucune sortie chaîne ou sous-traitant enregistrée." />
+          <Empty text="Aucune sortie chaîne enregistrée." />
         ) : (
           <div className="flex flex-col gap-2">
             {filteredSorties.map((m) => (
-              <Card key={m.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
-                <div>
+              <Card key={m.id} className="flex items-center justify-between gap-3 p-3 text-xs">
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-bold text-white">
-                      {DESTINATION_LABELS[m.destination] ?? (m.destination || 'Chaîne')}
+                      {labelChaine(m.destination)}
                     </span>
                     <span className="font-bold text-ink">{m.article}</span>
                     {m.couleur && <span className="text-gray-600">· {m.couleur}</span>}
                     {m.taille && <span className="text-gray-600">· T.{m.taille}</span>}
                   </div>
                   <div className="mt-0.5 text-[11px] text-gray-500">
-                    Date : {formatDate(m.date_mouvement)}
-                    {m.operateur ? ` · Opérateur : ${m.operateur}` : ''}
+                    {formatDate(m.date_mouvement)}
+                    {m.operateur ? ` · ${m.operateur}` : ''}
                     {m.note ? ` · ${m.note}` : ''}
                   </div>
                 </div>
-                <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-950">
+                <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-950">
                   {m.quantite} pcs
                 </span>
               </Card>
@@ -667,229 +734,216 @@ export default function Finition() {
           </div>
         )
       ) : filteredRows.length === 0 && (!showAutoReadyCards || autoReadyCommandes.length === 0) ? (
-        <Empty text="Aucune ligne Finition dans ce filtre." />
+        <Empty text="Aucun article dans ce filtre." />
       ) : (
-        <div className="flex flex-col gap-3">
-          {/* A. Lignes Finition actives */}
+        <div className="flex flex-col gap-2.5">
+          {/* A. Cartes Finition en cours (épurées avec photo + tiroir de saisie au clic) */}
           {filteredRows.map((row) => {
             const cmd = cmdMap.get(row.commande_id);
+            const imgUrl = getArticleImage(row.commande_id, row.article, row.commande_ligne_id);
             const dr = getDraft(row);
+            const isOpen = openCardId === row.id;
             const histoOpen = openHistoId === row.id;
+            const isRdExp = row.chaine_source === 'rd' || row.chaine_source === 'chaine_express' || isRdOrExpress(cmd?.chaine_production);
 
             return (
-              <Card key={row.id} className="flex flex-col gap-3 border-l-4 border-l-brand p-3.5 text-xs">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
+              <Card key={row.id} className="flex flex-col gap-2.5 p-3 text-xs">
+                <div className="flex items-start gap-3">
+                  {/* Photo article */}
+                  {imgUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setZoomImg(imgUrl)}
+                      className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-surface"
+                      title="Agrandir la photo"
+                    >
+                      <img src={imgUrl} alt={row.article} className="h-full w-full object-cover" />
+                    </button>
+                  ) : (
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-200 bg-surface text-lg text-gray-400">
+                      👕
+                    </div>
+                  )}
+
+                  {/* Infos essentielles */}
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {cmd?.reference && (
-                        <span className="rounded bg-ink px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                        <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
                           {cmd.reference}
                         </span>
                       )}
-                      <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-900">
-                        {row.chaine_source ? `🏭 ${labelChaine(row.chaine_source)}` : SOURCE_LABELS[row.source_type]}
+                      <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${isRdExp ? 'bg-purple-100 text-purple-950' : 'bg-blue-50 text-blue-900'}`}>
+                        {isRdExp ? '⚡ ' : '🏭 '}{labelChaine(row.chaine_source || cmd?.chaine_production)}
                       </span>
-                      {cmd?.date_livraison && (
-                        <span className="text-[11px] font-semibold text-gray-500">
-                          Liv. {formatDate(cmd.date_livraison)}
+                      {row.qte_pret_non_stocke > 0 && (
+                        <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-950">
+                          📦 {row.qte_pret_non_stocke} prêtes Stock
                         </span>
                       )}
                     </div>
-                    <h3 className="mt-1 font-serif text-sm font-bold text-ink">
+
+                    <div className="mt-1 font-serif text-sm font-bold text-ink">
                       {row.article}
                       {row.couleur ? ` · ${row.couleur}` : ''}
                       {row.taille ? ` · T.${row.taille}` : ''}{' '}
-                      <span className="text-brand">(Commandé : {row.qte_commandee} pcs)</span>
-                    </h3>
+                      <span className="text-brand">({row.qte_commandee} pcs)</span>
+                    </div>
+
                     {cmd?.clients?.nom && (
-                      <span className="text-[11px] text-gray-500">Client : <strong>{cmd.clients.nom}</strong></span>
+                      <div className="text-[11px] text-gray-500">Client : <strong className="text-ink">{cmd.clients.nom}</strong></div>
                     )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOpenHistoId(histoOpen ? null : row.id)}
-                    className="rounded border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-gray-700 hover:border-ink"
-                  >
-                    📜 {histoOpen ? 'Masquer historique' : 'Historique'}
-                  </button>
-                </div>
 
-                {/* 7 compteurs du circuit Finition → Stock → Expédition */}
-                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-7">
-                  <div className="rounded bg-indigo-50 p-2 text-center text-indigo-950">
-                    <div className="text-[10px] font-bold">Reçues chaîne</div>
-                    <div className="text-sm font-extrabold">{row.qte_recue ?? 0}</div>
+                    {/* Résumé compact en 1 ligne */}
+                    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-600">
+                      <span>Reçues : <strong className="text-indigo-900">{row.qte_recue ?? 0}</strong></span>
+                      <span>Contrôlées : <strong className="text-ink">{row.qte_controlee}</strong></span>
+                      <span>Emballées : <strong className="text-emerald-800">{row.qte_emballee}</strong></span>
+                      {row.qte_a_retoucher > 0 && (
+                        <span className="font-bold text-brand">Retouche : {row.qte_a_retoucher}</span>
+                      )}
+                      {row.qte_fini_stocke > 0 && (
+                        <span>Stocké : <strong className="text-blue-900">{row.qte_fini_stocke}</strong></span>
+                      )}
+                      {row.qte_livree > 0 && (
+                        <span>Expédié : <strong className="text-emerald-900">{row.qte_livree}</strong></span>
+                      )}
+                    </div>
                   </div>
-                  <div className="rounded bg-surface p-2 text-center">
-                    <div className="text-[10px] text-gray-500">Contrôlées</div>
-                    <div className="text-sm font-extrabold text-ink">{row.qte_controlee}</div>
-                  </div>
-                  <div className="rounded bg-surface p-2 text-center">
-                    <div className="text-[10px] text-gray-500">Emballées</div>
-                    <div className="text-sm font-extrabold text-ink">{row.qte_emballee}</div>
-                  </div>
-                  <div className={`rounded p-2 text-center ${row.qte_a_retoucher > 0 ? 'bg-red-50 text-brand' : 'bg-surface text-gray-700'}`}>
-                    <div className="text-[10px]">À retoucher</div>
-                    <div className="text-sm font-extrabold">{row.qte_a_retoucher}</div>
-                  </div>
-                  <div className={`rounded p-2 text-center ${row.qte_pret_non_stocke > 0 ? 'bg-amber-100 text-amber-950' : 'bg-surface text-gray-700'}`}>
-                    <div className="text-[10px] font-bold">Prêt non stocké</div>
-                    <div className="text-sm font-extrabold">{row.qte_pret_non_stocke}</div>
-                  </div>
-                  <div className={`rounded p-2 text-center ${row.qte_fini_stocke > 0 ? 'bg-blue-100 text-blue-950' : 'bg-surface text-gray-700'}`}>
-                    <div className="text-[10px] font-bold">Fini stocké</div>
-                    <div className="text-sm font-extrabold">{row.qte_fini_stocke}</div>
-                  </div>
-                  <div className={`rounded p-2 text-center ${row.qte_livree > 0 ? 'bg-emerald-100 text-emerald-950' : 'bg-surface text-gray-700'}`}>
-                    <div className="text-[10px] font-bold">Expédié / Livré</div>
-                    <div className="text-sm font-extrabold">{row.qte_livree}</div>
+
+                  {/* Bouton principal unique pour ouvrir/fermer la saisie */}
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <Btn
+                      type="button"
+                      variant={isOpen ? 'ghost' : 'orange'}
+                      onClick={() => setOpenCardId(isOpen ? null : row.id)}
+                      className="!min-h-[34px] px-3 text-xs font-bold"
+                    >
+                      {isOpen ? '▴ Fermer' : '✏ Saisir'}
+                    </Btn>
+                    <button
+                      type="button"
+                      onClick={() => setOpenHistoId(histoOpen ? null : row.id)}
+                      className="text-[11px] font-semibold text-gray-500 hover:text-ink"
+                    >
+                      📜 Historique
+                    </button>
                   </div>
                 </div>
 
-                {/* BLOC 1 : Saisie Agent Finition (de quelle chaîne + reçues + contrôlées + emballées + retouches + alerte Stock) */}
-                {canDoFinition && (
-                  <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50/30 p-3">
-                    <div className="text-[11px] font-extrabold text-ink">
-                      ✂ Saisie Agent Finition (reçues de chaîne, contrôlées, emballées → alerte Agent Stock)
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
-                      <div className="col-span-2 sm:col-span-2">
-                        <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Reçu de quelle chaîne ?</label>
-                        <Select
-                          value={dr.chaine}
-                          onChange={(e) => setDraftField(row.id, row, 'chaine', e.target.value)}
-                          className="!min-h-[34px] w-full bg-white text-xs font-semibold"
-                        >
-                          {CHAINES_ORIGINE.map((ch) => (
-                            <option key={ch.v} value={ch.v}>
-                              {ch.label}
-                            </option>
-                          ))}
-                        </Select>
+                {/* Tiroir de saisie (ouvert uniquement sur la carte sélectionnée) */}
+                {isOpen && (
+                  <div className="flex flex-col gap-2.5 border-t border-gray-100 pt-2.5">
+                    {canDoFinition && (
+                      <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50/40 p-2.5">
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+                          <div className="col-span-2">
+                            <label className="mb-0.5 block text-[10px] font-bold text-gray-600">Chaîne d&apos;origine</label>
+                            <Select
+                              value={dr.chaine}
+                              onChange={(e) => setDraftField(row.id, row, 'chaine', e.target.value)}
+                              className="!min-h-[34px] w-full bg-white text-xs font-semibold"
+                            >
+                              {CHAINES_ORIGINE.map((ch) => (
+                                <option key={ch.v} value={ch.v}>
+                                  {ch.label}
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                          <div>
+                            <label className="mb-0.5 block text-[10px] font-bold text-indigo-900">+ Reçues</label>
+                            <Input type="number" min={0} value={dr.recue} onChange={(e) => setDraftField(row.id, row, 'recue', e.target.value)} placeholder="0" className="!min-h-[34px] w-full bg-white text-xs font-bold" />
+                          </div>
+                          <div>
+                            <label className="mb-0.5 block text-[10px] font-bold text-gray-700">+ Contrôlées</label>
+                            <Input type="number" min={0} value={dr.controlee} onChange={(e) => setDraftField(row.id, row, 'controlee', e.target.value)} placeholder="0" className="!min-h-[34px] w-full bg-white text-xs font-bold" />
+                          </div>
+                          <div>
+                            <label className="mb-0.5 block text-[10px] font-bold text-emerald-900">+ Emballées</label>
+                            <Input type="number" min={0} value={dr.emballee} onChange={(e) => setDraftField(row.id, row, 'emballee', e.target.value)} placeholder="0" className="!min-h-[34px] w-full bg-white text-xs font-bold text-emerald-900" />
+                          </div>
+                          <div>
+                            <label className="mb-0.5 block text-[10px] font-bold text-brand">+ Retouche</label>
+                            <Input type="number" min={0} value={dr.retouche} onChange={(e) => setDraftField(row.id, row, 'retouche', e.target.value)} placeholder="0" className="!min-h-[34px] w-full bg-white text-xs font-bold text-brand" />
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Input
+                            value={dr.note}
+                            onChange={(e) => setDraftField(row.id, row, 'note', e.target.value)}
+                            placeholder="Remarque (optionnel)…"
+                            className="!min-h-[34px] min-w-[160px] flex-1 bg-white text-xs"
+                          />
+                          <Btn
+                            type="button"
+                            variant="orange"
+                            disabled={saveFinitionEntry.isPending}
+                            onClick={() => saveFinitionEntry.mutate({ row })}
+                            className="!min-h-[36px] text-xs font-extrabold"
+                          >
+                            💾 Enregistrer &amp; Alerter Stock
+                          </Btn>
+                        </div>
                       </div>
-                      <div>
-                        <label className="mb-0.5 block text-[10px] font-bold text-indigo-900">+ Reçues</label>
-                        <Input
-                          type="number"
-                          min={0}
-                          value={dr.recue}
-                          onChange={(e) => setDraftField(row.id, row, 'recue', e.target.value)}
-                          placeholder="0"
-                          className="!min-h-[34px] w-full bg-white text-xs font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-0.5 block text-[10px] font-bold text-gray-700">+ Contrôlées</label>
-                        <Input
-                          type="number"
-                          min={0}
-                          value={dr.controlee}
-                          onChange={(e) => setDraftField(row.id, row, 'controlee', e.target.value)}
-                          placeholder="0"
-                          className="!min-h-[34px] w-full bg-white text-xs font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-0.5 block text-[10px] font-bold text-emerald-900">+ Emballées</label>
-                        <Input
-                          type="number"
-                          min={0}
-                          value={dr.emballee}
-                          onChange={(e) => setDraftField(row.id, row, 'emballee', e.target.value)}
-                          placeholder="0"
-                          className="!min-h-[34px] w-full bg-white text-xs font-bold text-emerald-900"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-0.5 block text-[10px] font-bold text-brand">+ À retoucher</label>
-                        <Input
-                          type="number"
-                          min={0}
-                          value={dr.retouche}
-                          onChange={(e) => setDraftField(row.id, row, 'retouche', e.target.value)}
-                          placeholder="0"
-                          className="!min-h-[34px] w-full bg-white text-xs font-bold text-brand"
-                        />
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Input
-                        value={dr.note}
-                        onChange={(e) => setDraftField(row.id, row, 'note', e.target.value)}
-                        placeholder="Remarque / défaut retouche (optionnel)…"
-                        className="!min-h-[34px] min-w-[180px] flex-1 bg-white text-xs"
-                      />
-                      <Btn
-                        type="button"
-                        variant="orange"
-                        disabled={saveFinitionEntry.isPending}
-                        onClick={() => saveFinitionEntry.mutate({ row, alertStockNow: true })}
-                        className="!min-h-[36px] text-xs font-extrabold"
-                      >
-                        💾 Enregistrer &amp; Alerter Agent Stock
-                      </Btn>
-                    </div>
-                  </div>
-                )}
+                    )}
 
-                {/* BLOC 2 : Prise en charge Agent Stock → Fini stocké → Sortie en expédition */}
-                {canReceiveStock && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50/40 p-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-extrabold text-emerald-950">
-                        📦 Agent Stock :
-                      </span>
-                      <Input
-                        type="number"
-                        min={1}
-                        value={dr.stockPris}
-                        onChange={(e) => setDraftField(row.id, row, 'stockPris', e.target.value)}
-                        placeholder="Qté emballée prise"
-                        className="!min-h-[34px] w-32 bg-white text-xs font-bold"
-                      />
-                      <Btn
-                        type="button"
-                        variant="green"
-                        disabled={stockAction.isPending}
-                        onClick={() => stockAction.mutate({ row, mode: 'prendre' })}
-                        className="!min-h-[34px] text-xs font-bold"
-                      >
-                        📦 Prendre emballées → Fini stocké
-                      </Btn>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Input
-                        type="number"
-                        min={1}
-                        value={dr.stockExpedie}
-                        onChange={(e) => setDraftField(row.id, row, 'stockExpedie', e.target.value)}
-                        placeholder="Qté expédiée"
-                        className="!min-h-[34px] w-28 bg-white text-xs font-bold"
-                      />
-                      <Btn
-                        type="button"
-                        variant="ghost"
-                        disabled={stockAction.isPending}
-                        onClick={() => stockAction.mutate({ row, mode: 'expedier' })}
-                        className="!min-h-[34px] border-emerald-500 bg-white text-xs font-bold text-emerald-900"
-                      >
-                        🚚 Sortir en expédition (Livré)
-                      </Btn>
-                    </div>
+                    {canReceiveStock && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50/40 p-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-emerald-950">📦 Agent Stock :</span>
+                          <Input
+                            type="number"
+                            min={1}
+                            value={dr.stockPris}
+                            onChange={(e) => setDraftField(row.id, row, 'stockPris', e.target.value)}
+                            placeholder="Qté prise"
+                            className="!min-h-[34px] w-24 bg-white text-xs font-bold"
+                          />
+                          <Btn
+                            type="button"
+                            variant="green"
+                            disabled={stockAction.isPending}
+                            onClick={() => stockAction.mutate({ row, mode: 'prendre' })}
+                            className="!min-h-[34px] text-xs font-bold"
+                          >
+                            Prendre → Stock
+                          </Btn>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Input
+                            type="number"
+                            min={1}
+                            value={dr.stockExpedie}
+                            onChange={(e) => setDraftField(row.id, row, 'stockExpedie', e.target.value)}
+                            placeholder="Qté expédiée"
+                            className="!min-h-[34px] w-24 bg-white text-xs font-bold"
+                          />
+                          <Btn
+                            type="button"
+                            variant="ghost"
+                            disabled={stockAction.isPending}
+                            onClick={() => stockAction.mutate({ row, mode: 'expedier' })}
+                            className="!min-h-[34px] border-emerald-500 bg-white text-xs font-bold text-emerald-900"
+                          >
+                            🚚 Sortir Expédition
+                          </Btn>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {histoOpen && (
-                  <div className="flex flex-col gap-1 rounded border border-gray-200 bg-white p-2.5 text-[11px]">
-                    <span className="font-bold text-ink">Historique des mouvements :</span>
+                  <div className="flex flex-col gap-1 border-t border-gray-100 pt-2 text-[11px]">
                     {mouvements.length === 0 ? (
                       <span className="text-gray-400">Aucun mouvement enregistré.</span>
                     ) : (
                       mouvements.map((m) => (
-                        <div key={m.id} className="flex flex-wrap items-center justify-between gap-1 border-b border-gray-100 pb-1">
+                        <div key={m.id} className="flex flex-wrap items-center justify-between gap-1 text-gray-700">
                           <span>
                             <strong>{ACTION_LABELS[m.type_action] ?? m.type_action}</strong> : +{m.quantite} pcs
-                            {m.note && <span className="italic text-gray-600"> — {m.note}</span>}
+                            {m.note && <span className="italic text-gray-500"> — {m.note}</span>}
                           </span>
                           <span className="text-[10px] text-gray-400">
                             {m.auteur_nom || 'Équipe'} · {formatDateTime(m.created_at)}
@@ -903,53 +957,74 @@ export default function Finition() {
             );
           })}
 
-          {/* B. Commandes prêtes à entrer en Finition */}
-          {showAutoReadyCards && autoReadyCommandes.map(({ cmd, source, chaine }) => {
+          {/* B. Commandes prêtes à réceptionner en Finition (compactes avec photo article) */}
+          {showAutoReadyCards && autoReadyCommandes.map(({ cmd, source, chaine, isRdExp }) => {
             const lines = cmd.commande_lignes ?? [];
             const totalPcs = lines.reduce((s, l) => s + (l.quantite || 0), 0);
+            const imgUrl = getArticleImage(cmd.id);
+
             return (
-              <Card key={cmd.id} className="flex flex-col gap-2.5 border-l-4 border-l-blue-500 bg-blue-50/20 p-3.5 text-xs">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded bg-ink px-2 py-0.5 font-mono text-[11px] font-bold text-white">
-                        {cmd.reference}
-                      </span>
-                      <span className="rounded border border-blue-300 bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-950">
-                        {SOURCE_LABELS[source]}
-                      </span>
-                      <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-950">
-                        À réceptionner en Finition
-                      </span>
-                    </div>
-                    <h3 className="mt-1 font-serif text-sm font-bold text-ink">
-                      {cmd.clients?.nom || 'Client'} — <span className="text-brand">{totalPcs} pcs</span>
-                    </h3>
+              <Card key={cmd.id} className="flex items-center gap-3 p-3 text-xs">
+                {imgUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => setZoomImg(imgUrl)}
+                    className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-surface"
+                    title="Agrandir la photo"
+                  >
+                    <img src={imgUrl} alt={cmd.reference} className="h-full w-full object-cover" />
+                  </button>
+                ) : (
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-200 bg-surface text-lg text-gray-400">
+                    👕
                   </div>
-                  {canDoFinition && (
-                    <Btn
-                      type="button"
-                      variant="orange"
-                      disabled={initCommandeFinition.isPending}
-                      onClick={() => initCommandeFinition.mutate({ cmdId: cmd.id, source, chaine })}
-                      className="!min-h-[38px] text-xs font-extrabold"
-                    >
-                      ▶ Ouvrir &amp; noter réception chaîne
-                    </Btn>
-                  )}
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
+                      {cmd.reference}
+                    </span>
+                    <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${isRdExp ? 'bg-purple-100 text-purple-950' : 'bg-blue-50 text-blue-900'}`}>
+                      {isRdExp ? '⚡ ' : '🏭 '}{labelChaine(chaine)}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate font-serif text-sm font-bold text-ink">
+                    {cmd.clients?.nom || 'Client'} · <span className="text-brand">{totalPcs} pcs</span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px] text-gray-500">
+                    {lines.map((l) => `${l.articles_referentiel?.nom_officiel || l.modeles?.nom || 'Article'} (${l.couleur || '—'} ${l.taille || '—'} ×${l.quantite})`).join(' · ')}
+                  </div>
                 </div>
-                {lines.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {lines.map((l) => (
-                      <span key={l.id} className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink">
-                        {l.modeles?.nom || 'Article'} · {l.couleur || '—'} · T.{l.taille || '—'} ({l.quantite} pcs)
-                      </span>
-                    ))}
-                  </div>
+
+                {canDoFinition && (
+                  <Btn
+                    type="button"
+                    variant="orange"
+                    disabled={initCommandeFinition.isPending}
+                    onClick={() => initCommandeFinition.mutate({ cmdId: cmd.id, source, chaine })}
+                    className="!min-h-[36px] shrink-0 px-3 text-xs font-bold"
+                  >
+                    ▶ Finition
+                  </Btn>
                 )}
               </Card>
             );
           })}
+        </div>
+      )}
+
+      {/* Lightbox zoom photo */}
+      {zoomImg && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setZoomImg(null)}
+        >
+          <img
+            src={zoomImg}
+            alt="Aperçu article"
+            className="max-h-[85vh] max-w-full rounded-xl bg-white object-contain shadow-2xl"
+          />
         </div>
       )}
     </div>
