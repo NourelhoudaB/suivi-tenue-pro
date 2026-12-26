@@ -12,8 +12,6 @@ import { getTaskDeliveryDate, isTaskPersonnalisee, sortImpressionTasks } from '.
 import type { CommandeAlerteChangement, ConceptionLogo, PresseRole, TacheJour } from '../lib/types';
 import { Btn, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
-import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
-import { extractSpecsFromTask } from '../lib/articleSpecs';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
 import { PresseLoadPicker } from '../components/PresseLoadPicker';
@@ -271,7 +269,6 @@ function FicheImpressionCard({
             )}
           </div>
           <h3 className="mt-2 font-serif text-lg font-bold leading-snug text-ink">{task.titre}</h3>
-          <ArticleSpecsBadges {...extractSpecsFromTask(task)} compact />
         </div>
         <div className="no-print shrink-0">
           <PrintFicheBtn cardId={`fiche-${task.id}`} />
@@ -487,12 +484,14 @@ function CompactImpressionRow({
   const ex = d?.extras ?? {};
   const commandeRef = ex.commande_ref || task.commandes?.reference || '';
   const client = ex.client_nom || task.commandes?.clients?.nom || '';
-  const sizes = formatTailles(d?.tailles);
+  const qte = d?.quantite_prevue ?? (d?.tailles ?? []).reduce((s, t) => s + (Number(t.quantite) || 0), 0);
   const isPf = ex.dtf_support === 'produit_fini' || (!ex.dtf_support && ex.produit_fini === '1');
   const isDone = task.statut === 'termine';
+  const isRunning = task.statut === 'en_cours';
   const isPerso = isTaskPersonnalisee(task);
   const deliveryDate = getTaskDeliveryDate(task);
   const unackCount = (alertesChangement ?? []).filter((a) => !a.vu_responsable_at).length;
+  const titleAlreadyHasClient = Boolean(client && task.titre.toLowerCase().includes(client.toLowerCase()));
 
   async function quickStart() {
     setStarting(true);
@@ -536,86 +535,84 @@ function CompactImpressionRow({
 
   return (
     <div
-      className={`rounded-xl border bg-white p-4 shadow-sm ${
-        task.priorite === 'haute' && !isDone ? 'border-l-4 border-brand' : 'border-gray-200'
+      className={`rounded-xl border bg-white px-3 py-2.5 shadow-sm ${
+        isRunning
+          ? 'border-l-4 border-l-orange-500 border-orange-300'
+          : task.priorite === 'haute' && !isDone
+            ? 'border-l-4 border-l-brand border-gray-200'
+            : 'border-gray-200'
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {commandeRef && (
-            <span className="rounded-md bg-ink px-2.5 py-1 font-mono text-xs font-bold text-white">
-              {commandeRef}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {commandeRef && (
+              <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                {commandeRef}
+              </span>
+            )}
+            {task.priorite === 'haute' && !isDone && (
+              <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
+                URGENT
+              </span>
+            )}
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isPerso ? 'bg-purple-100 text-purple-900' : 'bg-gray-100 text-gray-700'}`}>
+              {isPerso ? '★ Perso' : 'Standard'}
             </span>
-          )}
-          {task.priorite === 'haute' && (
-            <span className="rounded-md bg-brand px-2 py-0.5 text-[11px] font-extrabold uppercase text-white">
-              URGENT
+            {deliveryDate && (
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                📅 {formatDate(deliveryDate)}
+              </span>
+            )}
+            {showPlannedDate && (
+              <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-brand">
+                Planifié {formatDate(getTaskPlannedDate(task))}
+              </span>
+            )}
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isPf ? 'bg-emerald-50 text-emerald-800' : 'bg-blue-50 text-blue-800'}`}>
+              {isPf ? '📦 PF' : '✂ SF'}
             </span>
-          )}
-          <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${isPerso ? 'bg-purple-100 text-purple-900' : 'bg-gray-100 text-gray-700'}`}>
-            {isPerso ? '★ Personnalisée' : 'Standard'}
-          </span>
-          {deliveryDate && (
-            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
-              📅 Livr. {formatDate(deliveryDate)}
+            {unackCount > 0 && (
+              <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                ⚠ {unackCount} alerte{unackCount > 1 ? 's' : ''}
+              </span>
+            )}
+            <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+              {STATUT_JOUR_LABELS[task.statut]}
             </span>
-          )}
-          {unackCount > 0 && (
-            <span className="rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-extrabold text-white">
-              ⚠ {unackCount} alerte{unackCount > 1 ? 's' : ''}
-            </span>
-          )}
-          {showPlannedDate && (
-            <span className="rounded-md bg-red-50 px-2 py-0.5 text-xs font-bold text-brand">
-              {formatDate(getTaskPlannedDate(task))}
-            </span>
-          )}
-          <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${isPf ? 'bg-emerald-50 text-emerald-800' : 'bg-blue-50 text-blue-800'}`}>
-            {isPf ? '📦 Produit fini' : '✂ Semi-fini'}
-          </span>
-          {ex.date_max && (
-            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
-              📅 {ex.date_max}
-            </span>
-          )}
+          </div>
+
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
+            <h3 className="truncate font-serif text-sm font-bold text-ink">{task.titre}</h3>
+            {!titleAlreadyHasClient && client && (
+              <span className="text-[11px] font-semibold text-gray-600">{client}</span>
+            )}
+            {qte > 0 && <span className="text-[11px] font-extrabold text-brand">{qte} pcs</span>}
+            {isDone && task.finished_at && (
+              <span className="text-[11px] font-semibold text-green-700">✔ {formatDateTime(task.finished_at)}</span>
+            )}
+          </div>
         </div>
-        <span className={`rounded-md border px-2 py-0.5 text-xs font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
-          {STATUT_JOUR_LABELS[task.statut]}
-        </span>
-      </div>
 
-      <h3 className="mt-2 font-serif text-base font-bold leading-snug text-ink sm:text-lg">
-        {task.titre}
-      </h3>
-
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-700 sm:text-sm">
-        {client && <span><span className="text-gray-500">Client :</span> <strong>{client}</strong></span>}
-        {sizes && <span><span className="text-gray-500">Tailles :</span> <strong>{sizes}</strong></span>}
-        {ex.emplacements && <span className="font-semibold text-brand">📍 {ex.emplacements}</span>}
-      </div>
-
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        {!isDone ? (
-          <Btn
-            variant="orange"
-            disabled={starting}
-            onClick={quickStart}
-            className="!min-h-[46px] w-full text-sm font-bold sm:w-auto sm:min-w-[180px]"
+        <div className="flex shrink-0 items-center gap-1.5">
+          {!isDone && !isRunning && (
+            <Btn
+              variant="orange"
+              disabled={starting}
+              onClick={quickStart}
+              className="!min-h-[34px] px-3 text-xs font-bold"
+            >
+              {starting ? '…' : '▶ Démarrer'}
+            </Btn>
+          )}
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-gray-200 bg-surface px-2.5 text-xs font-bold text-ink hover:border-gray-400"
           >
-            {starting ? '…' : '▶ Démarrer'}
-          </Btn>
-        ) : (
-          <span className="text-xs font-semibold text-green-700">
-            ✔ Terminée {task.finished_at ? `(${formatDateTime(task.finished_at)})` : ''}
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 hover:text-ink"
-        >
-          📋 Ouvrir la fiche
-        </button>
+            ▸ Ouvrir
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -936,9 +933,9 @@ export default function Impression() {
                   Aucune tâche d&apos;impression en cours dans ce filtre.
                 </p>
               ) : (
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-2">
                   {grouped.enCours.map((t) => (
-                    <FicheImpressionCard
+                    <CompactImpressionRow
                       key={t.id}
                       task={t}
                       userId={session?.user.id ?? ''}
@@ -946,7 +943,6 @@ export default function Impression() {
                       conceptions={conceptions}
                       alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
                       canAssignPresse={canAssignPresse}
-                      highlightActive
                     />
                   ))}
                 </div>

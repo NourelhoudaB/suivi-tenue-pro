@@ -9,8 +9,6 @@ import { getTaskDeliveryDate, isTaskPersonnalisee, sortImpressionTasks } from '.
 import type { CommandeAlerteChangement, ConceptionLogo, PresseRole, TacheJour, TaskImage } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ClearArticleImages } from '../components/ImagePicker';
-import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
-import { extractSpecsFromTask } from '../lib/articleSpecs';
 import { HighlightedNotesBlock, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
 import { PersoExecutionPanel } from '../components/PersoExecutionPanel';
@@ -54,7 +52,8 @@ function PresseTaskCard({
 
   const [reassigning, setReassigning] = useState(false);
   const [showPressePicker, setShowPressePicker] = useState(false);
-  const [showMore, setShowMore] = useState(() => task.statut === 'en_cours');
+  const [showMore, setShowMore] = useState(false);
+  const [showPhotos, setShowPhotos] = useState(false);
   const [, setTick] = useState(0);
 
   const isRunning = task.statut === 'en_cours';
@@ -193,7 +192,7 @@ function PresseTaskCard({
             onClick={() => setShowMore((v) => !v)}
             className="min-h-[30px] rounded border border-gray-200 bg-surface px-2 text-[11px] font-bold text-ink hover:border-gray-400"
           >
-            {showMore ? '▴ Fermer' : '▸ Détails'}
+            {showMore ? '▴ Fermer' : '▸ Ouvrir'}
           </button>
         </div>
       </div>
@@ -216,27 +215,51 @@ function PresseTaskCard({
       {/* Alertes de changement (Commerciaux / Graphistes) — visibles dès qu'il y en a */}
       <CommandeAlertesChangementBlock commandeId={task.commande_id} alertes={alertesChangement} compact />
 
-      {/* Détails & Exécution (repliés par défaut sur À faire / Terminées pour garder la liste lisible) */}
+      {/* Détails & Exécution (repliés par défaut, sans redondance) */}
       {showMore && (
         <div className="flex flex-col gap-2 border-t border-gray-100 pt-2">
-          {(sizes || ex.emplacements) && (
-            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-600">
-              {sizes && <span>Tailles : <strong className="text-ink">{sizes}</strong></span>}
-              {ex.emplacements && <span className="font-semibold text-brand">📍 {ex.emplacements}</span>}
-              <span className="text-gray-400">Planifié le {formatDate(task.date)}</span>
-            </div>
-          )}
-          <ArticleSpecsBadges {...extractSpecsFromTask(task)} compact />
-          <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
-          {imgs.length > 0 && (
-            <ClearArticleImages images={imgs} title={task.titre} label="Photos article" compact />
-          )}
+          {/* 1 seule ligne de synthèse technique (sans doublons) */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-surface px-2.5 py-1.5 text-[11px] text-gray-700">
+            {sizes && <span><strong className="text-ink">Tailles :</strong> {sizes}</span>}
+            {ex.type_marquage && (
+              <span className="rounded bg-purple-100 px-1.5 py-0.5 font-bold text-purple-900">
+                {ex.type_marquage}
+              </span>
+            )}
+            {ex.emplacements && <span className="font-semibold text-brand">📍 {ex.emplacements}</span>}
+            <span className="text-gray-400">Planifié le {formatDate(task.date)}</span>
+          </div>
+
+          {/* Consigne unique (si présente) */}
           {task.instructions?.trim() && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2 text-xs text-amber-950">
-              <strong>Consigne :</strong> {task.instructions}
+            <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-xs text-amber-950">
+              <strong>Note :</strong> {task.instructions}
             </div>
           )}
+
+          {/* Logos Graphiste */}
+          <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
+
+          {/* Photos article repliables en miniatures (pour ne pas encombrer) */}
+          {imgs.length > 0 && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowPhotos((v) => !v)}
+                className="text-[11px] font-bold text-gray-600 hover:text-brand"
+              >
+                {showPhotos ? `▾ Masquer les photos (${imgs.length})` : `▸ Voir les photos article (${imgs.length})`}
+              </button>
+              {showPhotos && (
+                <div className="mt-1.5">
+                  <ClearArticleImages images={imgs} title={task.titre} label="Photos article" compact />
+                </div>
+              )}
+            </div>
+          )}
+
           <HighlightedNotesBlock commandeId={task.commande_id} tacheId={task.id} allowAdd={false} collapseLegacy />
+
           <PersoExecutionPanel
             task={task}
             userId={userId}
