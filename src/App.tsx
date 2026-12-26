@@ -181,7 +181,7 @@ export default function App() {
           <Route path="rd-collections" element={<Guard roles={R.rdCollections}><RdCollections /></Guard>} />
           <Route path="etape/graphiste" element={<Guard roles={R.graphiste}><Graphiste /></Guard>} />
           <Route path="chef-chaine" element={<Guard roles={R.chefChaine}><ChefChaine /></Guard>} />
-          <Route path="suivi-commandes" element={<Guard roles={R.suiviCommandes} denyPrimary={['finance']}><SuiviCommandes /></Guard>} />
+          <Route path="suivi-commandes" element={<Guard roles={R.suiviCommandes} denyPrimary={['finance', 'finition']}><SuiviCommandes /></Guard>} />
           <Route path="echanges-commandes" element={<Guard roles={R.echangesCommandes}><EchangesCommandes /></Guard>} />
           <Route path="reservations" element={<Guard roles={R.reservations}><ReservationsStock /></Guard>} />
           <Route path="inventaire-journalier" element={<Guard roles={R.inventaireJournalier}><InventaireJournalier /></Guard>} />

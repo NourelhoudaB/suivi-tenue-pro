@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { DESTINATION_LABELS, isRdOrExpress } from '../lib/constants';
-import { useCommandeImages } from '../lib/planJour';
+import { useCatalogueProduits, useCommandeImages } from '../lib/planJour';
+import { matchCatalogueImage } from '../lib/reclamations';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
 import type { FinitionMouvement, FinitionSuivi, SemiFiniMouvement } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
@@ -247,8 +248,24 @@ export default function Finition() {
     [suiviRows, autoReadyCommandes],
   );
   const { data: imagesByCmd } = useCommandeImages(allDisplayedCmdIds);
+  const { data: catalogue = [] } = useCatalogueProduits();
 
-  function getArticleImage(cmdId: string, articleName?: string, ligneId?: string | null): string | null {
+  function resolveCataloguePhoto(name: string, couleur?: string): string | null {
+    if (!name || catalogue.length === 0) return null;
+    const prod = matchCatalogueImage(name, catalogue);
+    if (!prod) return null;
+    if (couleur && prod.couleurs_images) {
+      const target = couleur.trim().toLowerCase();
+      for (const [k, url] of Object.entries(prod.couleurs_images)) {
+        if (url && (k.toLowerCase() === target || k.toLowerCase().includes(target) || target.includes(k.toLowerCase()))) {
+          return url;
+        }
+      }
+    }
+    return prod.image_url || null;
+  }
+
+  function getArticleImage(cmdId: string, articleName?: string, ligneId?: string | null, couleur?: string): string | null {
     const cmdImgs = imagesByCmd?.[cmdId] ?? [];
     if (articleName && cmdImgs.length > 1) {
       const needle = articleName.trim().toLowerCase();
@@ -262,7 +279,16 @@ export default function Finition() {
       if (ln?.articles_referentiel?.image_url) return ln.articles_referentiel.image_url;
     }
     const firstRefImg = (cmd?.commande_lignes ?? []).find((l) => l.articles_referentiel?.image_url)?.articles_referentiel?.image_url;
-    return firstRefImg || null;
+    if (firstRefImg) return firstRefImg;
+
+    // Fallback catalogue Tenue Pro (avec photo par couleur si disponible)
+    const targetName =
+      articleName ||
+      cmd?.commande_lignes?.[0]?.articles_referentiel?.nom_officiel ||
+      cmd?.commande_lignes?.[0]?.modeles?.nom ||
+      '';
+    const targetColor = couleur || cmd?.commande_lignes?.[0]?.couleur || '';
+    return resolveCataloguePhoto(targetName, targetColor);
   }
 
   function getDraft(row: FinitionSuivi): FinitionDraft {
@@ -709,28 +735,44 @@ export default function Finition() {
           <Empty text="Aucune sortie chaîne enregistrée." />
         ) : (
           <div className="flex flex-col gap-2">
-            {filteredSorties.map((m) => (
-              <Card key={m.id} className="flex items-center justify-between gap-3 p-3 text-xs">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-bold text-white">
-                      {labelChaine(m.destination)}
-                    </span>
-                    <span className="font-bold text-ink">{m.article}</span>
-                    {m.couleur && <span className="text-gray-600">· {m.couleur}</span>}
-                    {m.taille && <span className="text-gray-600">· T.{m.taille}</span>}
+            {filteredSorties.map((m) => {
+              const sImg = resolveCataloguePhoto(m.article, m.couleur);
+              return (
+                <Card key={m.id} className="flex items-center gap-3 p-3 text-xs">
+                  {sImg ? (
+                    <button
+                      type="button"
+                      onClick={() => setZoomImg(sImg)}
+                      className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-200 transition-transform hover:scale-105"
+                    >
+                      <img src={sImg} alt={m.article} className="h-full w-full object-cover" />
+                    </button>
+                  ) : (
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-dashed border-gray-200 bg-surface text-lg text-gray-400">
+                      👕
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-bold text-white">
+                        {labelChaine(m.destination)}
+                      </span>
+                      <span className="font-bold text-ink">{m.article}</span>
+                      {m.couleur && <span className="text-gray-600">· {m.couleur}</span>}
+                      {m.taille && <span className="text-gray-600">· T.{m.taille}</span>}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-gray-500">
+                      {formatDate(m.date_mouvement)}
+                      {m.operateur ? ` · ${m.operateur}` : ''}
+                      {m.note ? ` · ${m.note}` : ''}
+                    </div>
                   </div>
-                  <div className="mt-0.5 text-[11px] text-gray-500">
-                    {formatDate(m.date_mouvement)}
-                    {m.operateur ? ` · ${m.operateur}` : ''}
-                    {m.note ? ` · ${m.note}` : ''}
-                  </div>
-                </div>
-                <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-950">
-                  {m.quantite} pcs
-                </span>
-              </Card>
-            ))}
+                  <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-950">
+                    {m.quantite} pcs
+                  </span>
+                </Card>
+              );
+            })}
           </div>
         )
       ) : filteredRows.length === 0 && (!showAutoReadyCards || autoReadyCommandes.length === 0) ? (
@@ -740,7 +782,7 @@ export default function Finition() {
           {/* A. Cartes Finition en cours (épurées avec photo + tiroir de saisie au clic) */}
           {filteredRows.map((row) => {
             const cmd = cmdMap.get(row.commande_id);
-            const imgUrl = getArticleImage(row.commande_id, row.article, row.commande_ligne_id);
+            const imgUrl = getArticleImage(row.commande_id, row.article, row.commande_ligne_id, row.couleur);
             const dr = getDraft(row);
             const isOpen = openCardId === row.id;
             const histoOpen = openHistoId === row.id;
@@ -754,13 +796,13 @@ export default function Finition() {
                     <button
                       type="button"
                       onClick={() => setZoomImg(imgUrl)}
-                      className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-surface"
+                      className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-200 transition-transform hover:scale-105"
                       title="Agrandir la photo"
                     >
                       <img src={imgUrl} alt={row.article} className="h-full w-full object-cover" />
                     </button>
                   ) : (
-                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-200 bg-surface text-lg text-gray-400">
+                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-dashed border-gray-200 bg-surface text-xl text-gray-400">
                       👕
                     </div>
                   )}
@@ -961,7 +1003,7 @@ export default function Finition() {
           {showAutoReadyCards && autoReadyCommandes.map(({ cmd, source, chaine, isRdExp }) => {
             const lines = cmd.commande_lignes ?? [];
             const totalPcs = lines.reduce((s, l) => s + (l.quantite || 0), 0);
-            const imgUrl = getArticleImage(cmd.id);
+            const imgUrl = getArticleImage(cmd.id, lines[0]?.articles_referentiel?.nom_officiel || lines[0]?.modeles?.nom, lines[0]?.id, lines[0]?.couleur);
 
             return (
               <Card key={cmd.id} className="flex items-center gap-3 p-3 text-xs">
@@ -969,13 +1011,13 @@ export default function Finition() {
                   <button
                     type="button"
                     onClick={() => setZoomImg(imgUrl)}
-                    className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-surface"
+                    className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-200 transition-transform hover:scale-105"
                     title="Agrandir la photo"
                   >
                     <img src={imgUrl} alt={cmd.reference} className="h-full w-full object-cover" />
                   </button>
                 ) : (
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-200 bg-surface text-lg text-gray-400">
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-dashed border-gray-200 bg-surface text-xl text-gray-400">
                     👕
                   </div>
                 )}

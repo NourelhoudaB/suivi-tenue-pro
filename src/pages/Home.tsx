@@ -663,7 +663,6 @@ export default function Home() {
             <IconChevron width={22} height={22} />
           </Link>
           <RowLink to="/demandes-achat" icon={<IconCalc />} title="Demandes d'achat" sub="Sacs transparents, cartons, scotch, étiquettes…" />
-          <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Consulter les commandes en cours" />
           <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Notifications de fin de chaîne et personnalisation" badge={unreadNotifs} />
         </>
       )}

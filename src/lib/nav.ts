@@ -33,7 +33,7 @@ export const NAV: Record<AppRole, NavItem[]> = {
   responsable_rd_express: [A, { to: '/etape/rd-express', label: 'R&D / Express', icon: 'check' }, ACHATS, ALERTES],
   chef_chaine_1: [A, { to: '/chef-chaine', label: 'Chaîne 1', icon: 'layers' }, ACHATS, ALERTES],
   chef_chaine_2: [A, { to: '/chef-chaine', label: 'Chaîne 2', icon: 'layers' }, ACHATS, ALERTES],
-  finition: [A, { to: '/finition', label: 'Finition', icon: 'check' }, { to: '/suivi-commandes', label: 'Suivi', icon: 'chart' }, ACHATS, ALERTES],
+  finition: [A, { to: '/finition', label: 'Finition', icon: 'check' }, ACHATS, ALERTES],
   finance: [A, { to: '/finance', label: 'Finance', icon: 'chart' }, ACHATS, ALERTES],
 };
 
@@ -53,7 +53,7 @@ export const ROUTE_ROLES: Record<string, AppRole[]> = {
   workflow: ['ordo', 'responsable'],
   reclamations: ['responsable', 'ordo', 'etiquetage', 'responsable_stock'],
   nouvelleCommande: ['commercial', 'graphiste'],
-  suiviCommandes: ['admin', 'responsable', 'ordo', 'commercial', 'graphiste', 'responsable_stock', 'responsable_rd_express', 'finition'],
+  suiviCommandes: ['admin', 'responsable', 'ordo', 'commercial', 'graphiste', 'responsable_stock', 'responsable_rd_express'],
   graphiste: ['graphiste', 'ordo', 'responsable', 'admin'],
   sortieChaine: ['etiquetage', 'ordo', 'responsable'],
   rdCollections: ['rd', 'responsable_rd_express', 'responsable', 'ordo', 'admin', 'traceur'],
