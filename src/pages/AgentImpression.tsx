@@ -54,7 +54,7 @@ function PresseTaskCard({
 
   const [reassigning, setReassigning] = useState(false);
   const [showPressePicker, setShowPressePicker] = useState(false);
-  const [showMore, setShowMore] = useState(false);
+  const [showMore, setShowMore] = useState(() => task.statut === 'en_cours');
   const [, setTick] = useState(0);
 
   const isRunning = task.statut === 'en_cours';
@@ -62,6 +62,8 @@ function PresseTaskCard({
   const canReassign = canAssignPresse && task.statut !== 'termine';
   const isPerso = isTaskPersonnalisee(task);
   const deliveryDate = getTaskDeliveryDate(task);
+  const alertCount = alertesChangement?.length ?? 0;
+  const titleAlreadyHasClient = Boolean(client && task.titre.toLowerCase().includes(client.toLowerCase()));
 
   useEffect(() => {
     if (!isRunning) return;
@@ -111,33 +113,33 @@ function PresseTaskCard({
         : 'border-l-ink';
 
   return (
-    <Card className={`flex flex-col gap-2.5 border-l-4 p-3 ${borderCls}`}>
-      {/* En-tête compact avec vignette photo */}
-      <div className="flex items-start gap-3">
+    <Card className={`flex flex-col gap-2 border-l-4 p-2.5 ${borderCls}`}>
+      {/* En-tête compact (1-2 lignes par défaut ; détails & exécution au clic) */}
+      <div className="flex items-center gap-2.5">
         {imgs[0]?.url ? (
           <img
             src={imgs[0].url}
             alt={task.titre}
-            className="h-14 w-14 shrink-0 rounded-lg border border-gray-200 bg-surface object-cover"
+            className="h-11 w-11 shrink-0 rounded-lg border border-gray-200 bg-surface object-cover"
           />
         ) : (
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-200 bg-surface text-base text-gray-400">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-200 bg-surface text-sm text-gray-400">
             🖨
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             {commandeRef && (
-              <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
+              <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
                 {commandeRef}
               </span>
             )}
             {assignedPresse ? (
-              <span className="rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-950">
+              <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-950">
                 🖨 {ROLE_LABELS[assignedPresse]}
               </span>
             ) : (
-              <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
                 Presse à choisir
               </span>
             )}
@@ -154,40 +156,44 @@ function PresseTaskCard({
                 📅 {formatDate(deliveryDate)}
               </span>
             )}
+            {alertCount > 0 && (
+              <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                ⚠ {alertCount}
+              </span>
+            )}
             <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
               {STATUT_JOUR_LABELS[task.statut]}
             </span>
             {task.started_at && (
-              <span className="text-[11px] font-bold text-orange-800">
+              <span className="text-[10px] font-bold text-orange-800">
                 ⏱ {formatTaskDuration(task.started_at, task.finished_at)}
               </span>
             )}
           </div>
-          <h3 className="mt-1 truncate font-serif text-sm font-bold text-ink">{task.titre}</h3>
-          <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-600">
-            {client && <span><strong className="text-ink">{client}</strong></span>}
-            {qte > 0 && <span><strong className="text-brand">{qte} pcs</strong></span>}
-            {sizes && <span>{sizes}</span>}
-            {ex.emplacements && <span className="font-semibold text-brand">📍 {ex.emplacements}</span>}
+          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
+            <h3 className="truncate font-serif text-sm font-bold text-ink">{task.titre}</h3>
+            {!titleAlreadyHasClient && client && (
+              <span className="text-[11px] font-semibold text-gray-600">{client}</span>
+            )}
+            {qte > 0 && <span className="text-[11px] font-extrabold text-brand">{qte} pcs</span>}
           </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
-          <span className="text-[11px] font-semibold text-gray-400">{formatDate(task.date)}</span>
+        <div className="flex shrink-0 items-center gap-1.5">
           {canReassign && (
             <button
               type="button"
               onClick={() => setShowPressePicker((v) => !v)}
-              className="rounded border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-900 hover:bg-indigo-700 hover:text-white"
+              className="min-h-[30px] rounded border border-indigo-300 bg-indigo-50 px-2 text-[11px] font-bold text-indigo-900 hover:bg-indigo-700 hover:text-white"
             >
-              {showPressePicker ? '▴ Fermer' : '🖨 Affecter'}
+              {showPressePicker ? '▴' : '🖨 Affecter'}
             </button>
           )}
           <button
             type="button"
             onClick={() => setShowMore((v) => !v)}
-            className="text-[11px] font-semibold text-gray-500 hover:text-ink"
+            className="min-h-[30px] rounded border border-gray-200 bg-surface px-2 text-[11px] font-bold text-ink hover:border-gray-400"
           >
-            {showMore ? '▴ Masquer' : '▸ Logos & photos'}
+            {showMore ? '▴ Fermer' : '▸ Détails'}
           </button>
         </div>
       </div>
@@ -202,15 +208,24 @@ function PresseTaskCard({
               setShowPressePicker(false);
             }}
             disabled={reassigning}
-            compact
-            label="Choisir la Presse (avant démarrage) :"
+            label="Choisir la Presse (charge en direct) :"
           />
         </div>
       )}
 
-      {/* Logos, photos & consignes (repliés par défaut pour ne pas encombrer) */}
+      {/* Alertes de changement (Commerciaux / Graphistes) — visibles dès qu'il y en a */}
+      <CommandeAlertesChangementBlock commandeId={task.commande_id} alertes={alertesChangement} compact />
+
+      {/* Détails & Exécution (repliés par défaut sur À faire / Terminées pour garder la liste lisible) */}
       {showMore && (
         <div className="flex flex-col gap-2 border-t border-gray-100 pt-2">
+          {(sizes || ex.emplacements) && (
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-600">
+              {sizes && <span>Tailles : <strong className="text-ink">{sizes}</strong></span>}
+              {ex.emplacements && <span className="font-semibold text-brand">📍 {ex.emplacements}</span>}
+              <span className="text-gray-400">Planifié le {formatDate(task.date)}</span>
+            </div>
+          )}
           <ArticleSpecsBadges {...extractSpecsFromTask(task)} compact />
           <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
           {imgs.length > 0 && (
@@ -222,19 +237,14 @@ function PresseTaskCard({
             </div>
           )}
           <HighlightedNotesBlock commandeId={task.commande_id} tacheId={task.id} allowAdd={false} collapseLegacy />
+          <PersoExecutionPanel
+            task={task}
+            userId={userId}
+            userName={userName}
+            serviceLabel={assignedPresse ? ROLE_LABELS[assignedPresse] : 'DTF / Presse'}
+          />
         </div>
       )}
-
-      {/* Alertes de changement (Commerciaux / Graphistes) — toujours visibles sur la commande */}
-      <CommandeAlertesChangementBlock commandeId={task.commande_id} alertes={alertesChangement} compact />
-
-      {/* Exécution DTF / Presse compacte */}
-      <PersoExecutionPanel
-        task={task}
-        userId={userId}
-        userName={userName}
-        serviceLabel={assignedPresse ? ROLE_LABELS[assignedPresse] : 'DTF / Presse'}
-      />
     </Card>
   );
 }
