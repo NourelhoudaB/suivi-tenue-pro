@@ -44,7 +44,7 @@ export function PersoExecutionPanel({
       ? 'stock'
       : 'etiquetage');
 
-  const [sourceType, setSourceType] = useState<'etiquetage' | 'stock'>(inferredSource);
+  const [sourceTypeOverride, setSourceTypeOverride] = useState<'etiquetage' | 'stock' | null>(null);
   const [recArticle, setRecArticle] = useState(defaultArticle);
   const [recCouleur, setRecCouleur] = useState(d?.tissu_couleur ?? '');
   const [recTaille, setRecTaille] = useState('');
@@ -92,6 +92,11 @@ export function PersoExecutionPanel({
     () => receptions.reduce((s, r) => s + (Number(r.qte_recue) || 0), 0),
     [receptions],
   );
+  const sourceType: 'etiquetage' | 'stock' =
+    sourceTypeOverride ??
+    (receptions[0]?.source_type === 'stock' || receptions[0]?.source_type === 'etiquetage'
+      ? receptions[0].source_type
+      : inferredSource);
   const resteARecevoir = Math.max(0, qtePrevueTotale - totalRecu);
   const activePause = pauses.find((p) => !p.resumed_at) ?? null;
 
@@ -306,33 +311,35 @@ export function PersoExecutionPanel({
         if (!task.assigne_a && userId) patch.assigne_a = userId;
         await updateRow('taches_jour', task.id, patch);
 
-        // Circuit A (Semi-fini retour Étiquetage) : mettre l'état retour Étiquetage à "Prêt à coudre (brodé / imprimé)"
-        if (sourceType === 'etiquetage' && (task.tache_parent_id || task.commande_id)) {
+        // Circuit A (Semi-fini retour Étiquetage) : mettre l'état retour Étiquetage à "Prêt à coudre (brodé / imprimé)" via RPC SECURITY DEFINER
+        if (sourceType === 'etiquetage') {
           const retourLabel = serviceLabel.toLowerCase().includes('brod')
             ? 'Prêt à coudre (brodé)'
             : 'Prêt à coudre (imprimé)';
-          if (task.tache_parent_id) {
-            await supabase
-              .from('taches_jour')
-              .update({ etiquetage_retour_etat: retourLabel })
-              .eq('id', task.tache_parent_id)
-              .eq('role_cible', 'etiquetage');
-          } else if (task.commande_id) {
-            await supabase
-              .from('taches_jour')
-              .update({ etiquetage_retour_etat: retourLabel })
-              .eq('commande_id', task.commande_id)
-              .eq('role_cible', 'etiquetage');
-          }
+          await supabase.rpc('marquer_retour_etiquetage_perso', {
+            p_tache_id: task.id,
+            p_retour_etat: retourLabel,
+          });
         }
       }
 
-      // Alerter Ordo + Étiquetage (semi-fini) ou Responsable Stock (produit fini)
+      // Alerter Ordo + Étiquetage (semi-fini prêt à coudre) ou Responsable Stock (produit fini personnalisé)
+      const isBrod = serviceLabel.toLowerCase().includes('brod');
+      const modeAdj = isBrod ? 'brodé' : 'imprimé';
+      const notifTitle =
+        sourceType === 'stock'
+          ? `📦 ${isPartial ? 'Fin partielle' : 'Article fini personnalisé'} ${modeAdj} — ${serviceLabel} (${commandeRef || defaultArticle})`
+          : `🏷 ${isPartial ? 'Fin partielle' : 'Semi-fini prêt à couture'} (${modeAdj}) — ${serviceLabel} (${commandeRef || defaultArticle})`;
+      const notifBody =
+        sourceType === 'stock'
+          ? `Réception Stock à faire (article fini personnalisé ${modeAdj}) · Commande : ${commandeRef || '—'} · Article : ${defaultArticle} · Quantité : ${qteDone} pcs.`
+          : `Article semi-fini prêt à couture (${modeAdj}) → Retour Étiquetage · Commande : ${commandeRef || '—'} · Article : ${defaultArticle} · Quantité : ${qteDone} pcs.`;
+
       await notifyRoles(
         ['ordo', destRole],
         'perso_terminee',
-        `✔ ${msgPrefix} — ${serviceLabel} (${commandeRef || defaultArticle})`,
-        `Commande : ${commandeRef || '—'} · Article : ${defaultArticle} · Quantité : ${qteDone} pcs (${sourceType === 'stock' ? 'Produit fini → Stock' : 'Semi-fini → Retour Étiquetage'}).`,
+        notifTitle,
+        notifBody,
         destRole === 'responsable_stock' ? '/reservations' : '/etape/etiquetage',
       );
 
@@ -413,29 +420,35 @@ export function PersoExecutionPanel({
         </div>
       </div>
 
+      {/* Ligne 2 : Type de pièces reçues (toujours visible avant réception / fin) */}
+      {!readOnly && !isDone && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-semibold text-gray-500">Pièces reçues :</span>
+          {([
+            { v: 'etiquetage', label: '🏷 Semi-fini (Étiquetage)' },
+            { v: 'stock', label: '📦 Produit fini (Stock)' },
+          ] as const).map((opt) => (
+            <button
+              key={opt.v}
+              type="button"
+              onClick={() => setSourceTypeOverride(opt.v)}
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                sourceType === opt.v
+                  ? opt.v === 'stock'
+                    ? 'border-emerald-700 bg-emerald-700 text-white'
+                    : 'border-indigo-700 bg-indigo-700 text-white'
+                  : 'border-gray-300 bg-white text-gray-700 hover:border-gray-500'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Formulaire réception partielle / écart (replié par défaut) */}
       {showReceptionForm && !readOnly && !isDone && (
         <div className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-white p-2.5">
-          <div className="flex flex-wrap gap-1.5">
-            {([
-              { v: 'etiquetage', label: '🏷 Semi-fini (Étiquetage)' },
-              { v: 'stock', label: '📦 Produit fini (Stock)' },
-            ] as const).map((opt) => (
-              <button
-                key={opt.v}
-                type="button"
-                onClick={() => setSourceType(opt.v)}
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                  sourceType === opt.v
-                    ? 'border-ink bg-ink text-white'
-                    : 'border-gray-300 bg-surface/60 text-gray-700'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
             <Input
               value={recArticle}
@@ -629,7 +642,11 @@ export function PersoExecutionPanel({
           {receptions.map((r) => (
             <div key={r.id} className="flex flex-wrap items-center justify-between gap-1">
               <span>
-                📥 <strong>+{r.qte_recue} pcs</strong> · {r.article}
+                📥 <strong>+{r.qte_recue} pcs</strong> ·{' '}
+                <span className="rounded bg-gray-100 px-1 py-0.5 text-[10px] font-semibold text-gray-700">
+                  {r.source_type === 'stock' ? 'Produit fini' : 'Semi-fini'}
+                </span>{' '}
+                {r.article}
                 {r.couleur ? ` (${r.couleur})` : ''}
                 {r.taille ? ` T.${r.taille}` : ''}
                 {r.ecart_signale && <span className="ml-1 font-bold text-brand">⚠ Écart</span>}
