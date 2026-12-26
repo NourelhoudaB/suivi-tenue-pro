@@ -298,7 +298,7 @@ export const TACHE_JOUR_SELECT = `
   tache_details(*),
   task_images(*),
   comptes_rendus(*),
-  commandes(reference, clients(nom)),
+  commandes(reference, date_livraison, clients(nom)),
   ordres_production(numero, stage),
   assigne:profiles!taches_jour_assigne_a_fkey(id, full_name, role)
 `;

@@ -14,7 +14,8 @@ export type ProductionRole =
 export type NatureProduction = 'reassort_stock' | 'personnalisee' | 'mixte';
 export type CircuitPerso = 'semi_fini' | 'production' | 'stock';
 export type EtatPerso = 'a_venir' | 'pret_a_demarrer' | 'en_cours' | 'en_pause' | 'termine';
-export type EtiquetagePersoCible = 'aucune' | 'broderie' | 'dtf';
+export type EtiquetagePersoCible = 'aucune' | 'broderie' | 'dtf' | 'les_deux';
+export type TypeChangementAlerte = 'logo' | 'conception' | 'quantite' | 'couleur' | 'autre';
 export type ServiceAchat = 'traceur' | 'matelassage' | 'coupe' | 'broderie' | 'dtf_presses' | 'etiquetage' | 'chaine' | 'finition' | 'autre';
 export type StatutAchat = 'demandee' | 'acceptee' | 'refusee' | 'reportee' | 'commandee' | 'recue';
 export type UrgenceAchat = 'basse' | 'normale' | 'urgente';
@@ -307,7 +308,7 @@ export interface ReservationStock {
   created_by: string | null;
   created_at: string;
   updated_at: string;
-  commandes?: { reference: string; clients?: { nom: string; telephone?: string | null; telephone_secours?: string | null } } | null;
+  commandes?: { reference: string; date_livraison?: string | null; clients?: { nom: string; telephone?: string | null; telephone_secours?: string | null } } | null;
 }
 
 export interface ProduitFiniStock {
@@ -444,7 +445,7 @@ export interface TacheJour {
   tache_details?: TacheDetails | null;
   task_images?: TaskImage[];
   comptes_rendus?: CompteRendu[];
-  commandes?: { reference: string; clients?: { nom: string; telephone?: string | null; telephone_secours?: string | null } } | null;
+  commandes?: { reference: string; date_livraison?: string | null; clients?: { nom: string; telephone?: string | null; telephone_secours?: string | null } } | null;
   ordres_production?: { numero: string; stage: Etape } | null;
   assigne?: { id: string; full_name: string; role: AppRole } | null;
 }
@@ -1033,5 +1034,34 @@ export interface DemandeAchatPiece {
   url: string;
   uploaded_by: string | null;
   uploaded_by_nom: string;
+  created_at: string;
+}
+
+export interface AlerteChangementVuEntry {
+  role: string;
+  user_id?: string;
+  nom: string;
+  at: string;
+}
+
+export interface CommandeAlerteChangement {
+  id: string;
+  commande_id: string;
+  commande_ref: string;
+  types_changement: TypeChangementAlerte[];
+  message: string;
+  image_url: string | null;
+  auteur_id: string | null;
+  auteur_nom: string;
+  auteur_role: string;
+  presse_cible: PresseRole | null;
+  vu_responsable_at: string | null;
+  vu_responsable_by: string | null;
+  vu_responsable_nom: string;
+  vu_presse_at: string | null;
+  vu_presse_by: string | null;
+  vu_presse_nom: string;
+  vu_presse_role: PresseRole | null;
+  vu_historique?: AlerteChangementVuEntry[];
   created_at: string;
 }

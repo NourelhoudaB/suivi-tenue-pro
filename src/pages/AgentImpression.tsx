@@ -5,7 +5,8 @@ import { useAuth } from '../lib/auth';
 import { formatTailles, useCommandeImages } from '../lib/planJour';
 import { PRESSE_ROLES, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatTaskDuration, matchesOrderSearch } from '../lib/format';
-import type { ConceptionLogo, PresseRole, TacheJour, TaskImage } from '../lib/types';
+import { getTaskDeliveryDate, isTaskPersonnalisee, sortImpressionTasks } from '../lib/impressionSort';
+import type { CommandeAlerteChangement, ConceptionLogo, PresseRole, TacheJour, TaskImage } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ClearArticleImages } from '../components/ImagePicker';
 import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
@@ -14,6 +15,7 @@ import { HighlightedNotesBlock, recordLastUpdate } from '../components/CommandeN
 import { TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
 import { PersoExecutionPanel } from '../components/PersoExecutionPanel';
 import { PresseLoadPicker } from '../components/PresseLoadPicker';
+import { CommandeAlertesChangementBlock, useAlertesChangementMap } from '../components/CommandeAlertesChangementBlock';
 import { useToast } from '../components/Toast';
 
 function resolveTaskPresse(task: TacheJour): PresseRole | '' {
@@ -28,6 +30,7 @@ function PresseTaskCard({
   userName,
   canAssignPresse,
   conceptions,
+  alertesChangement,
   cmdImages,
 }: {
   task: TacheJour;
@@ -35,6 +38,7 @@ function PresseTaskCard({
   userName: string;
   canAssignPresse: boolean;
   conceptions: ConceptionLogo[];
+  alertesChangement?: CommandeAlerteChangement[];
   cmdImages?: TaskImage[];
 }) {
   const qc = useQueryClient();
@@ -55,7 +59,9 @@ function PresseTaskCard({
 
   const isRunning = task.statut === 'en_cours';
   const isDone = task.statut === 'termine';
-  const canReassign = canAssignPresse && task.statut === 'a_faire';
+  const canReassign = canAssignPresse && task.statut !== 'termine';
+  const isPerso = isTaskPersonnalisee(task);
+  const deliveryDate = getTaskDeliveryDate(task);
 
   useEffect(() => {
     if (!isRunning) return;
@@ -86,7 +92,8 @@ function PresseTaskCard({
         .eq('id', task.id);
       if (error) throw error;
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
-      await recordLastUpdate(task.commande_id, task.id, `Ordo : tâche DTF affectée à ${ROLE_LABELS[nextPresse]}`);
+      qc.invalidateQueries({ queryKey: ['commande_alertes_changement'] });
+      await recordLastUpdate(task.commande_id, task.id, `Responsable Impression : tâche DTF affectée à ${ROLE_LABELS[nextPresse]}`);
       toast(`Tâche affectée à ${ROLE_LABELS[nextPresse]} ✔`, 'ok');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur affectation presse', 'err');
@@ -137,6 +144,14 @@ function PresseTaskCard({
             {task.priorite === 'haute' && !isDone && (
               <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
                 Urgent
+              </span>
+            )}
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isPerso ? 'bg-purple-100 text-purple-900' : 'bg-gray-100 text-gray-700'}`}>
+              {isPerso ? '★ Perso' : 'Standard'}
+            </span>
+            {deliveryDate && (
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                📅 {formatDate(deliveryDate)}
               </span>
             )}
             <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
@@ -210,6 +225,9 @@ function PresseTaskCard({
         </div>
       )}
 
+      {/* Alertes de changement (Commerciaux / Graphistes) — toujours visibles sur la commande */}
+      <CommandeAlertesChangementBlock commandeId={task.commande_id} alertes={alertesChangement} compact />
+
       {/* Exécution DTF / Presse compacte */}
       <PersoExecutionPanel
         task={task}
@@ -231,14 +249,15 @@ export default function AgentImpression() {
     ? (profile?.role as PresseRole)
     : null;
   const isLegacyAgent = profile?.role === 'agent_impression';
-  const canAssignPresse = hasAnyRole(['ordo', 'responsable', 'admin', 'responsable_impression']);
+  const canAssignPresse = hasAnyRole(['responsable_impression']);
+  const canFilterPresses = hasAnyRole(['ordo', 'responsable', 'admin', 'responsable_impression']);
 
   const { data: rawTasks = [], isLoading } = useQuery({
     queryKey: ['taches_jour', 'presses_queue', userPresse ?? profile?.role ?? 'all'],
     queryFn: async () => {
       let q = supabase
         .from('taches_jour')
-        .select('*, tache_details(*), task_images(*), commandes(reference, clients(nom))')
+        .select('*, tache_details(*), task_images(*), commandes(reference, date_livraison, clients(nom))')
         .order('date', { ascending: false })
         .order('created_at', { ascending: false })
         .limit(180);
@@ -273,6 +292,7 @@ export default function AgentImpression() {
     [tasks],
   );
   const { data: imagesByCmd } = useCommandeImages(cmdIds);
+  const { data: alertesByCmd = {} } = useAlertesChangementMap(cmdIds);
 
   const presseFiltered = useMemo(() => {
     if (userPresse || isLegacyAgent || presseFilter === 'all') return tasks;
@@ -299,7 +319,7 @@ export default function AgentImpression() {
 
   const filtered = useMemo(() => {
     const q = search.trim();
-    return presseFiltered.filter((t) => {
+    const list = presseFiltered.filter((t) => {
       if (filter === 'a_faire' && (t.statut === 'en_cours' || t.statut === 'termine')) return false;
       if (filter === 'en_cours' && t.statut !== 'en_cours') return false;
       if (filter === 'termine' && t.statut !== 'termine') return false;
@@ -314,6 +334,7 @@ export default function AgentImpression() {
         ex.client_nom,
       ]);
     });
+    return filter === 'termine' ? list : sortImpressionTasks(list);
   }, [presseFiltered, filter, search]);
 
   const pageTitle = userPresse
@@ -326,8 +347,8 @@ export default function AgentImpression() {
     <div className="flex flex-col gap-3">
       <PageTitle>{pageTitle}</PageTitle>
 
-      {/* Filtre par presse pour Ordo / Responsable / Admin */}
-      {canAssignPresse && !userPresse && (
+      {/* Filtre par presse pour Responsable Impression / Ordo / Responsable / Admin */}
+      {canFilterPresses && !userPresse && (
         <div className="flex flex-wrap gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/50 p-2.5">
           {([
             ['all', 'Toutes les presses'],
@@ -399,6 +420,7 @@ export default function AgentImpression() {
               userName={profile?.full_name ?? ''}
               canAssignPresse={canAssignPresse}
               conceptions={conceptions}
+              alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
               cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
             />
           ))}

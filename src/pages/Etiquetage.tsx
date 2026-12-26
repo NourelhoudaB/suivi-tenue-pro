@@ -406,7 +406,7 @@ function FicheEtiquetageCard({
             </span>
             {persoCible && (
               <span className="rounded-md border border-purple-300 bg-purple-100 px-2 py-0.5 text-xs font-bold text-purple-950">
-                🎨 Vers {persoCible === 'broderie' ? 'Broderie' : 'DTF'}
+                🎨 Vers {persoCible === 'les_deux' ? 'Broderie + DTF' : persoCible === 'broderie' ? 'Broderie' : 'DTF'}
               </span>
             )}
             {task.started_at && (
@@ -421,19 +421,61 @@ function FicheEtiquetageCard({
             </div>
           )}
           {persoCible && !retourPersoEtat && !isDone && (
-            <div className="no-print mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-purple-200 bg-purple-50/70 px-3 py-2 text-xs">
-              <span className="font-semibold text-purple-950">
-                Circuit Semi-fini (Ordo) : envoyer les pièces étiquetées en <strong>{persoCible === 'broderie' ? 'Broderie' : 'DTF'}</strong> avant la chaîne.
-              </span>
-              <Btn
-                type="button"
-                variant="orange"
-                disabled={sendingPerso}
-                onClick={() => sendToPersoCircuitA(persoCible)}
-                className="!min-h-[34px] text-xs font-bold"
-              >
-                {sendingPerso ? 'Envoi…' : `📤 Envoyer en ${persoCible === 'broderie' ? 'Broderie' : 'DTF'}`}
-              </Btn>
+            <div className="no-print mt-2 flex flex-col gap-2 rounded-lg border border-purple-200 bg-purple-50/70 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-purple-950">
+                  Circuit Semi-fini (Ordo) : envoyer les pièces étiquetées en{' '}
+                  <strong>{persoCible === 'les_deux' ? 'Broderie + DTF' : persoCible === 'broderie' ? 'Broderie' : 'DTF'}</strong> avant la chaîne.
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(persoCible === 'broderie' || persoCible === 'les_deux') && (
+                    <Btn
+                      type="button"
+                      variant="orange"
+                      disabled={sendingPerso}
+                      onClick={() => sendToPersoCircuitA('broderie')}
+                      className="!min-h-[34px] text-xs font-bold"
+                    >
+                      {sendingPerso ? 'Envoi…' : '📤 Envoyer en Broderie'}
+                    </Btn>
+                  )}
+                  {(persoCible === 'dtf' || persoCible === 'les_deux') && (
+                    <Btn
+                      type="button"
+                      variant="orange"
+                      disabled={sendingPerso}
+                      onClick={() => sendToPersoCircuitA('dtf')}
+                      className="!min-h-[34px] text-xs font-bold"
+                    >
+                      {sendingPerso ? 'Envoi…' : '📤 Envoyer en DTF'}
+                    </Btn>
+                  )}
+                </div>
+              </div>
+              {(ex.etiquetage_qte_broderie || ex.etiquetage_qte_dtf || ex.etiquetage_qte_standard) && (
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                  {Number(ex.etiquetage_qte_broderie || 0) > 0 && (
+                    <span className="rounded bg-blue-100 px-2 py-0.5 text-blue-900">
+                      🧵 Broderie : {ex.etiquetage_qte_broderie} pcs
+                    </span>
+                  )}
+                  {Number(ex.etiquetage_qte_dtf || 0) > 0 && (
+                    <span className="rounded bg-purple-100 px-2 py-0.5 text-purple-900">
+                      🖨 DTF : {ex.etiquetage_qte_dtf} pcs
+                    </span>
+                  )}
+                  {Number(ex.etiquetage_qte_les_deux || 0) > 0 && (
+                    <span className="rounded bg-indigo-100 px-2 py-0.5 text-indigo-900">
+                      dont les deux : {ex.etiquetage_qte_les_deux} pcs
+                    </span>
+                  )}
+                  {Number(ex.etiquetage_qte_standard || 0) > 0 && (
+                    <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-800">
+                      Standard (sans perso) : {ex.etiquetage_qte_standard} pcs
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
           <h3 className="mt-2 font-serif text-lg font-bold leading-snug text-ink">{task.titre}</h3>

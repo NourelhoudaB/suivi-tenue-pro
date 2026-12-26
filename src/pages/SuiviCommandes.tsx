@@ -42,6 +42,7 @@ import { ImageThumbs } from '../components/ImagePicker';
 import { ArticlePicker } from '../components/ArticlePicker';
 import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
+import { CommandeAlertesChangementBlock } from '../components/CommandeAlertesChangementBlock';
 import { StockReceptionsPanel } from '../components/StockReceptionsPanel';
 import { MonthlyArchiveBar, type ArchivePdfRequest } from '../components/MonthlyArchiveBar';
 import DevisCommandeModal, { type DevisSourceCommande } from '../components/DevisCommandeModal';
@@ -2850,6 +2851,9 @@ export function CommandesStatusTable({
                           </div>
                         );
                       })()}
+                  {/* Alertes de changement (Commerciaux / Graphistes) */}
+                  <CommandeAlertesChangementBlock commandeId={cmd.id} compact={compact} />
+
                   {/* Notes & consignes (instructions longues repliées par défaut, notes équipe toujours visibles) */}
                   <HighlightedNotesBlock
                     commandeId={cmd.id}

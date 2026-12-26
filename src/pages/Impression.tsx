@@ -6,15 +6,18 @@ import { updateRow } from '../lib/offline';
 import { formatTailles, todayDateStr, useTachesJourOuPeriode, useTachesRoleJourOuPeriode } from '../lib/planJour';
 import { getTaskPlannedDate, groupMatelassageTasks } from '../lib/matelassageJournee';
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
-import { hasDTF, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import { hasDTF, PRESSE_ROLES, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatDateTime, formatTaskDuration, matchesOrderSearch } from '../lib/format';
-import type { ConceptionLogo, TacheJour } from '../lib/types';
+import { getTaskDeliveryDate, isTaskPersonnalisee, sortImpressionTasks } from '../lib/impressionSort';
+import type { CommandeAlerteChangement, ConceptionLogo, PresseRole, TacheJour } from '../lib/types';
 import { Btn, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { extractSpecsFromTask } from '../lib/articleSpecs';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
+import { PresseLoadPicker } from '../components/PresseLoadPicker';
+import { CommandeAlertesChangementBlock, useAlertesChangementMap } from '../components/CommandeAlertesChangementBlock';
 import { useToast } from '../components/Toast';
 
 type DtfSupport = 'semi_fini' | 'produit_fini';
@@ -70,12 +73,16 @@ function FicheImpressionCard({
   userId,
   coupeDoneByCmd,
   conceptions,
+  alertesChangement,
+  canAssignPresse,
   highlightActive = false,
 }: {
   task: TacheJour;
   userId: string;
   coupeDoneByCmd: Set<string>;
   conceptions: ConceptionLogo[];
+  alertesChangement?: CommandeAlerteChangement[];
+  canAssignPresse: boolean;
   highlightActive?: boolean;
 }) {
   const qc = useQueryClient();
@@ -107,80 +114,40 @@ function FicheImpressionCard({
   });
   const [remarque, setRemarque] = useState(ex.dtf_remarque ?? '');
   const [saving, setSaving] = useState(false);
-  const [sendingAgent, setSendingAgent] = useState(false);
-  const [sentToAgent, setSentToAgent] = useState(ex.envoye_agent_impression === '1');
+  const [assigningPresse, setAssigningPresse] = useState(false);
   const [showExtras, setShowExtras] = useState(false);
+  const assignedPresse: PresseRole | '' = PRESSE_ROLES.includes(task.presse_assignee as PresseRole)
+    ? (task.presse_assignee as PresseRole)
+    : PRESSE_ROLES.includes(task.role_cible as PresseRole)
+      ? (task.role_cible as PresseRole)
+      : '';
+  const isPerso = isTaskPersonnalisee(task);
+  const deliveryDate = getTaskDeliveryDate(task);
 
-  async function sendToAgentImpression() {
+  async function assignToPresse(nextPresse: PresseRole) {
     if (!navigator.onLine) {
-      toast('Connexion requise pour envoyer vers Agent Impression', 'err');
+      toast('Connexion requise pour affecter à une presse', 'err');
       return;
     }
-    setSendingAgent(true);
+    setAssigningPresse(true);
     try {
-      const { data: created, error: insErr } = await supabase
+      const { error } = await supabase
         .from('taches_jour')
-        .insert({
-          date: todayDateStr(),
-          role_cible: 'agent_impression',
-          commande_id: task.commande_id,
-          ordre_id: task.ordre_id,
-          article_id: task.article_id ?? null,
-          specs: task.specs ?? null,
-          modele: task.modele,
-          titre: task.titre,
-          instructions: task.instructions || remarque.trim(),
-          priorite: task.priorite,
-          statut: 'a_faire',
-          origine: 'manuelle',
-          origine_note: 'Envoyé depuis Responsable Impression',
-          type_travail: task.type_travail ?? 'fabrication',
-          tache_parent_id: task.id,
+        .update({
+          role_cible: nextPresse,
+          presse_assignee: nextPresse,
         })
-        .select('id')
-        .single();
-      if (insErr) throw insErr;
+        .eq('id', task.id);
+      if (error) throw error;
 
-      if (created?.id) {
-        await supabase.from('tache_details').upsert(
-          {
-            tache_id: created.id,
-            tissu_ref: d?.tissu_ref ?? '',
-            tissu_couleur: d?.tissu_couleur ?? '',
-            tailles: d?.tailles ?? [],
-            quantite_prevue: d?.quantite_prevue ?? 0,
-            extras: {
-              ...ex,
-              dtf_remarque: remarque.trim(),
-            },
-          },
-          { onConflict: 'tache_id' },
-        );
-      }
-
-      // Marquer la fiche source comme déjà envoyée
-      await supabase
-        .from('tache_details')
-        .upsert(
-          {
-            tache_id: task.id,
-            tissu_ref: d?.tissu_ref ?? '',
-            tissu_couleur: d?.tissu_couleur ?? '',
-            tailles: d?.tailles ?? [],
-            quantite_prevue: d?.quantite_prevue ?? 0,
-            extras: { ...ex, envoye_agent_impression: '1' },
-          },
-          { onConflict: 'tache_id' },
-        );
-
-      setSentToAgent(true);
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
-      await recordLastUpdate(task.commande_id, task.id, 'Impression DTF : envoyé vers Agent Impression');
-      toast('🖨 Commande envoyée vers Agent Impression ✔', 'ok');
+      qc.invalidateQueries({ queryKey: ['commande_alertes_changement'] });
+      await recordLastUpdate(task.commande_id, task.id, `Responsable Impression : affectée à ${ROLE_LABELS[nextPresse]}`);
+      toast(`🖨 Tâche affectée à ${ROLE_LABELS[nextPresse]} ✔`, 'ok');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erreur', 'err');
+      toast(e instanceof Error ? e.message : 'Erreur affectation presse', 'err');
     } finally {
-      setSendingAgent(false);
+      setAssigningPresse(false);
     }
   }
 
@@ -273,6 +240,14 @@ function FicheImpressionCard({
                 URGENT
               </span>
             )}
+            <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${isPerso ? 'bg-purple-100 text-purple-900' : 'bg-gray-100 text-gray-700'}`}>
+              {isPerso ? '★ Personnalisée' : 'Standard'}
+            </span>
+            {deliveryDate && (
+              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                📅 Livr. {formatDate(deliveryDate)}
+              </span>
+            )}
             <span className={`rounded-md border px-2 py-0.5 text-xs font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
               {STATUT_JOUR_LABELS[task.statut]}
             </span>
@@ -314,6 +289,9 @@ function FicheImpressionCard({
           <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">📅 {ex.date_max}</span>
         )}
       </div>
+
+      {/* Alertes de changement (Commerciaux / Graphistes) */}
+      <CommandeAlertesChangementBlock commandeId={task.commande_id} alertes={alertesChangement} compact />
 
       {/* Conceptions logo du Graphiste (s'affiche uniquement si des logos existent pour cette commande) */}
       <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
@@ -422,24 +400,17 @@ function FicheImpressionCard({
         </div>
       )}
 
-      {/* Envoi 1-clic vers le poste Agent Impression */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-2 text-xs">
-        <span className="font-semibold text-blue-950">
-          {sentToAgent ? '✔ Envoyé vers Agent Impression' : 'Envoyer cette commande (+ conception) vers Agent Impression'}
-        </span>
-        <button
-          type="button"
-          disabled={sendingAgent || sentToAgent}
-          onClick={sendToAgentImpression}
-          className={`min-h-[34px] rounded-md px-3 text-xs font-bold transition-colors ${
-            sentToAgent
-              ? 'border border-green-300 bg-green-50 text-green-800'
-              : 'bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50'
-          }`}
-        >
-          {sendingAgent ? 'Envoi…' : sentToAgent ? '✔ Envoyé' : '➡ Envoyer à Agent Impression'}
-        </button>
-      </div>
+      {/* Répartition vers Presse 1, 2 ou 3 par Responsable Impression selon la charge */}
+      {canAssignPresse && !isDone && (
+        <div className="no-print rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5">
+          <PresseLoadPicker
+            value={assignedPresse}
+            onChange={assignToPresse}
+            disabled={assigningPresse}
+            label="🖨 Répartir vers Presse 1, 2 ou 3 (charge en direct) :"
+          />
+        </div>
+      )}
 
       {/* Détails secondaires repliés par défaut */}
       <div className="no-print border-t border-gray-100 pt-2">
@@ -495,12 +466,16 @@ function CompactImpressionRow({
   userId,
   coupeDoneByCmd,
   conceptions,
+  alertesChangement,
+  canAssignPresse,
   showPlannedDate = false,
 }: {
   task: TacheJour;
   userId: string;
   coupeDoneByCmd: Set<string>;
   conceptions: ConceptionLogo[];
+  alertesChangement?: CommandeAlerteChangement[];
+  canAssignPresse: boolean;
   showPlannedDate?: boolean;
 }) {
   const qc = useQueryClient();
@@ -515,6 +490,9 @@ function CompactImpressionRow({
   const sizes = formatTailles(d?.tailles);
   const isPf = ex.dtf_support === 'produit_fini' || (!ex.dtf_support && ex.produit_fini === '1');
   const isDone = task.statut === 'termine';
+  const isPerso = isTaskPersonnalisee(task);
+  const deliveryDate = getTaskDeliveryDate(task);
+  const unackCount = (alertesChangement ?? []).filter((a) => !a.vu_responsable_at).length;
 
   async function quickStart() {
     setStarting(true);
@@ -549,6 +527,8 @@ function CompactImpressionRow({
           userId={userId}
           coupeDoneByCmd={coupeDoneByCmd}
           conceptions={conceptions}
+          alertesChangement={alertesChangement}
+          canAssignPresse={canAssignPresse}
         />
       </div>
     );
@@ -570,6 +550,19 @@ function CompactImpressionRow({
           {task.priorite === 'haute' && (
             <span className="rounded-md bg-brand px-2 py-0.5 text-[11px] font-extrabold uppercase text-white">
               URGENT
+            </span>
+          )}
+          <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${isPerso ? 'bg-purple-100 text-purple-900' : 'bg-gray-100 text-gray-700'}`}>
+            {isPerso ? '★ Personnalisée' : 'Standard'}
+          </span>
+          {deliveryDate && (
+            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
+              📅 Livr. {formatDate(deliveryDate)}
+            </span>
+          )}
+          {unackCount > 0 && (
+            <span className="rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-extrabold text-white">
+              ⚠ {unackCount} alerte{unackCount > 1 ? 's' : ''}
             </span>
           )}
           {showPlannedDate && (
@@ -629,7 +622,8 @@ function CompactImpressionRow({
 }
 
 export default function Impression() {
-  const { session } = useAuth();
+  const { session, hasAnyRole } = useAuth();
+  const canAssignPresse = hasAnyRole(['responsable_impression']);
   const dp = useDateOrPeriodState();
   const [stageFilter, setStageFilter] = useState<ImpressionStepFilter>('all');
   const [searchCmd, setSearchCmd] = useState('');
@@ -664,6 +658,7 @@ export default function Impression() {
     () => new Set(dtfTasks.map((t) => t.commande_id).filter(Boolean) as string[]),
     [dtfTasks],
   );
+  const { data: alertesByCmd = {} } = useAlertesChangementMap([...taskCmdIds]);
   const standaloneLogosCount = useMemo(
     () => conceptions.filter((c) => !c.commande_id || !taskCmdIds.has(c.commande_id)).length,
     [conceptions, taskCmdIds],
@@ -714,17 +709,21 @@ export default function Impression() {
     [dtfTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo, today],
   );
 
-  const grouped = useMemo(
-    () =>
-      groupMatelassageTasks(filteredTasks, {
-        mode: dp.mode,
-        date: dp.date,
-        dateFrom: dp.dateFrom,
-        dateTo: dp.dateTo,
-        today,
-      }),
-    [filteredTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo, today],
-  );
+  const grouped = useMemo(() => {
+    const raw = groupMatelassageTasks(filteredTasks, {
+      mode: dp.mode,
+      date: dp.date,
+      dateFrom: dp.dateFrom,
+      dateTo: dp.dateTo,
+      today,
+    });
+    return {
+      enCours: sortImpressionTasks(raw.enCours),
+      aFaireAujourdhui: sortImpressionTasks(raw.aFaireAujourdhui),
+      enRetard: sortImpressionTasks(raw.enRetard),
+      terminees: raw.terminees,
+    };
+  }, [filteredTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo, today]);
 
   const activeStageOptions = useMemo(() => {
     const counts = new Map<ImpressionStepFilter, number>();
@@ -945,6 +944,8 @@ export default function Impression() {
                       userId={session?.user.id ?? ''}
                       coupeDoneByCmd={coupeDoneByCmd}
                       conceptions={conceptions}
+                      alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
+                      canAssignPresse={canAssignPresse}
                       highlightActive
                     />
                   ))}
@@ -972,6 +973,8 @@ export default function Impression() {
                     userId={session?.user.id ?? ''}
                     coupeDoneByCmd={coupeDoneByCmd}
                     conceptions={conceptions}
+                    alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
+                    canAssignPresse={canAssignPresse}
                   />
                 ))}
               </div>
@@ -1007,6 +1010,8 @@ export default function Impression() {
                       userId={session?.user.id ?? ''}
                       coupeDoneByCmd={coupeDoneByCmd}
                       conceptions={conceptions}
+                      alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
+                      canAssignPresse={canAssignPresse}
                       showPlannedDate
                     />
                   ))
@@ -1044,6 +1049,8 @@ export default function Impression() {
                       userId={session?.user.id ?? ''}
                       coupeDoneByCmd={coupeDoneByCmd}
                       conceptions={conceptions}
+                      alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
+                      canAssignPresse={canAssignPresse}
                     />
                   ))
                 )}

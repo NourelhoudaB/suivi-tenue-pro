@@ -200,6 +200,7 @@ export default function Home() {
             <IconChevron width={22} height={22} />
           </Link>
           <Section title="Commandes & Messagerie">
+            <RowLink to="/alertes-changement" icon={<IconBell />} title="Alerte de changement commande" sub="Signaler un changement (logo, conception, quantité, couleur) à l'Impression & Presse" />
             <RowLink to="/echanges-commandes" icon={<IconBell />} title="Échanges Ordo / Manager (par commande)" sub="Messages et notes directs sur vos commandes" badge={unreadEchanges} />
             <RowLink to="/nouvelle-commande" icon={<IconUpload />} title="Nouvelle commande" sub="Créer et enregistrer une nouvelle commande" />
             <RowLink to="/clients" icon={<IconUsers />} title="Clients & Téléphones" sub="Téléphone principal, secours, hors service & anti-doublon" />
@@ -530,6 +531,7 @@ export default function Home() {
           </Link>
 
           <Section title="Suivi commandes">
+            <RowLink to="/alertes-changement" icon={<IconBell />} title="Alerte de changement commande" sub="Signaler un changement (logo, conception, quantité, couleur) à l'Impression & Presse" />
             <RowLink to="/echanges-commandes" icon={<IconBell />} title="Échanges Ordo / Manager (par commande)" sub="Messages et notes directs sur vos commandes" badge={unreadEchanges} />
             <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Consulter, modifier ou supprimer les commandes non livrées" />
             <RowLink to="/clients" icon={<IconUsers />} title="Clients & Téléphones" sub="Téléphone principal, secours, hors service & anti-doublon" />
