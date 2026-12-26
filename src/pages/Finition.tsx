@@ -469,7 +469,7 @@ export default function Finition() {
             p_type: 'finition_prete',
             p_titre: `📦 Pièces emballées prêtes pour Stock — ${cmdRef}`,
             p_corps: `${row.article}${row.couleur ? ` · ${row.couleur}` : ''}${row.taille ? ` · T.${row.taille}` : ''} (${chaineLbl}) : +${qEmb} pcs emballées (total prêt : ${nextPret} pcs) à prendre pour expédition.`,
-            p_lien: '/finition',
+            p_lien: '/a-expedier',
           });
         } catch {
           // non bloquant

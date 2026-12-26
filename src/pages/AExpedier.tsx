@@ -10,6 +10,7 @@ import { useCommandeImages } from '../lib/planJour';
 import { formatDate, formatDateTime } from '../lib/format';
 import { formatMonthLabel, getMonthKey, groupByMonth } from '../lib/monthlyArchive';
 import { MonthlyArchiveBar, type ArchivePdfRequest } from '../components/MonthlyArchiveBar';
+import { LotsPretsControlePanel, useLotsPretsControleCount } from '../components/LotsPretsControlePanel';
 import { useToast } from '../components/Toast';
 
 interface Row {
@@ -50,7 +51,8 @@ type StatusFilter = 'all' | 'retard' | 'pret' | 'non_pret';
 export default function AExpedier() {
   const qc = useQueryClient();
   const toast = useToast();
-  const [tab, setTab] = useState<'a_expedier' | 'livrees'>('a_expedier');
+  const [tab, setTab] = useState<'a_expedier' | 'prets_controle' | 'livrees'>('a_expedier');
+  const { data: lotsControle } = useLotsPretsControleCount();
   const [archiveMonth, setArchiveMonth] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [q, setQ] = useState('');
@@ -307,13 +309,30 @@ export default function AExpedier() {
         </div>
       </div>
 
+      {/* Alerte rapide si des pièces contrôlées & emballées attendent la prise en charge Stock */}
+      {(lotsControle?.aPrendrePcs ?? 0) > 0 && tab !== 'prets_controle' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs">
+          <span className="font-bold text-amber-950">
+            📦 {lotsControle!.aPrendrePcs} pièce(s) contrôlées &amp; emballées prêtes au Contrôle — à prendre en Stock pour expédition
+          </span>
+          <button
+            type="button"
+            onClick={() => setTab('prets_controle')}
+            className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-bold text-white hover:bg-amber-700"
+          >
+            Voir &amp; Prendre →
+          </button>
+        </div>
+      )}
+
       {/* Onglets principaux */}
       <Seg
         value={tab}
         onChange={setTab}
         options={[
           { v: 'a_expedier', label: `📦 À expédier (${kpis.lignes})` },
-          { v: 'livrees', label: '📁 Archives livrées (par mois)' },
+          { v: 'prets_controle', label: `✅ Contrôlées & Emballées (${lotsControle?.totalLots ?? 0})` },
+          { v: 'livrees', label: '📁 Archives livrées' },
         ]}
       />
 
@@ -352,7 +371,9 @@ export default function AExpedier() {
         )}
       </div>
 
-      {tab === 'livrees' ? (
+      {tab === 'prets_controle' ? (
+        <LotsPretsControlePanel search={q} />
+      ) : tab === 'livrees' ? (
         loadingDelivered ? (
           <Spinner />
         ) : allDeliveredGroups.length === 0 ? (
