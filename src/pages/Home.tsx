@@ -624,12 +624,54 @@ export default function Home() {
             className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
           >
             <div>
-              <div className="font-serif text-lg font-bold">Poste Agent Impression</div>
-              <div className="text-xs text-white/85">Commandes à imprimer, conceptions logo, Commencer &amp; Fin (alerte Stock)</div>
+              <div className="font-serif text-lg font-bold">Poste Agent Impression (Historique)</div>
+              <div className="text-xs text-white/85">Historique des commandes imprimées</div>
             </div>
             <IconChevron width={22} height={22} />
           </Link>
           <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Nouvelles commandes envoyées à imprimer" badge={unreadNotifs} />
+        </>
+      )}
+
+      {(r === 'presse_1' || r === 'presse_2' || r === 'presse_3') && (
+        <>
+          <Link
+            to="/etape/agent-impression"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Poste {r === 'presse_1' ? 'Presse 1' : r === 'presse_2' ? 'Presse 2' : 'Presse 3'}</div>
+              <div className="text-xs text-white/85">Tâches DTF affectées à cette presse, réception pièces &amp; exécution</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Notifications de nouvelles tâches presse" badge={unreadNotifs} />
+        </>
+      )}
+
+      {r === 'finition' && (
+        <>
+          <div className="rounded-xl border-2 border-brand/30 bg-white p-4 shadow-sm">
+            <div className="font-serif text-lg font-bold text-ink">Poste Finition</div>
+            <p className="mt-1 text-xs text-gray-600">
+              Compte Finition activé ✔ — L’écran dédié de contrôle, emballage, retouche et suivi partiel (Prêt non stocké → Fini stocké → Livré) sera livré en Phase 5.
+            </p>
+          </div>
+          <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Consulter les commandes en cours" />
+          <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Notifications de fin de chaîne et personnalisation" badge={unreadNotifs} />
+        </>
+      )}
+
+      {r === 'finance' && (
+        <>
+          <div className="rounded-xl border-2 border-brand/30 bg-white p-4 shadow-sm">
+            <div className="font-serif text-lg font-bold text-ink">Compte Finance</div>
+            <p className="mt-1 text-xs text-gray-600">
+              Compte Finance créé et prêt ✔ — Le module de validation des demandes d’achat et création des bons de commande y sera branché ultérieurement.
+            </p>
+          </div>
+          <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Vue globale des commandes" />
+          <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Notifications" badge={unreadNotifs} />
         </>
       )}
 

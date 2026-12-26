@@ -1,6 +1,6 @@
 import type {
-  AppRole, Etape, MotifReclamation, Priorite, ProductionRole,
-  SousStatut, Statut, StatutReclamation, StatutTacheJour, TypeTravail,
+  AppRole, Etape, EtatPerso, MotifReclamation, NatureProduction, PresseRole, Priorite, ProductionRole,
+  ServiceAchat, SousStatut, Statut, StatutAchat, StatutReclamation, StatutTacheJour, TypeTravail,
 } from './types';
 
 export const ROLE_LABELS: Record<AppRole, string> = {
@@ -19,18 +19,60 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   magasin: 'Magasin',
   responsable_stock: 'Responsable Stock',
   responsable_impression: 'Responsable Impression',
-  agent_impression: 'Agent Impression',
+  agent_impression: 'Agent Impression (Historique)',
+  presse_1: 'Presse 1',
+  presse_2: 'Presse 2',
+  presse_3: 'Presse 3',
   responsable_picage: 'Responsable Picage',
   responsable_broderie: 'Responsable Machine Broderie',
   responsable_rd_express: 'Responsable R&D / Chaîne Express',
   chef_chaine_1: 'Chef Chaîne 1',
   chef_chaine_2: 'Chef Chaîne 2',
+  finition: 'Finition',
+  finance: 'Finance',
 };
+
+export const PRESSE_ROLES: PresseRole[] = ['presse_1', 'presse_2', 'presse_3'];
 
 export const PRODUCTION_ROLES: ProductionRole[] = [
   'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage',
-  'responsable_picage', 'responsable_broderie', 'responsable_impression', 'agent_impression', 'responsable_stock',
+  'responsable_picage', 'responsable_broderie', 'responsable_impression',
+  'presse_1', 'presse_2', 'presse_3', 'agent_impression', 'responsable_stock', 'finition',
 ];
+
+export const NATURE_PRODUCTION_LABELS: Record<NatureProduction, string> = {
+  reassort_stock: 'Réassort stock',
+  personnalisee: 'Personnalisée',
+  mixte: 'Mixte',
+};
+
+export const ETAT_PERSO_LABELS: Record<EtatPerso, string> = {
+  a_venir: 'À venir',
+  pret_a_demarrer: 'Prêt à démarrer',
+  en_cours: 'En cours',
+  en_pause: 'En pause',
+  termine: 'Personnalisation terminée',
+};
+
+export const STATUT_ACHAT_LABELS: Record<StatutAchat, string> = {
+  demandee: 'Demandée',
+  acceptee: 'Acceptée',
+  refusee: 'Refusée',
+  commandee: 'Commandée',
+  recue: 'Reçue',
+};
+
+export const SERVICE_ACHAT_LABELS: Record<ServiceAchat, string> = {
+  traceur: 'Traceur',
+  matelassage: 'Matelassage',
+  coupe: 'Coupe',
+  broderie: 'Broderie',
+  dtf_presses: 'DTF et Presses',
+  etiquetage: 'Étiquetage',
+  chaine: 'Chaîne',
+  finition: 'Finition',
+  autre: 'Autre service',
+};
 
 export const STAGES: Etape[] = ['matelassage', 'coupe', 'etiquetage'];
 export const STAGE_LABELS: Record<Etape, string> = {

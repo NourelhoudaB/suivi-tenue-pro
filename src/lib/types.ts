@@ -1,12 +1,23 @@
+export type PresseRole = 'presse_1' | 'presse_2' | 'presse_3';
 export type AppRole =
   | 'admin' | 'responsable' | 'ordo' | 'commercial' | 'graphiste' | 'rd' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
   | 'etiquetage' | 'semi_fini' | 'magasin'
-  | 'responsable_stock' | 'responsable_impression' | 'agent_impression' | 'responsable_picage' | 'responsable_broderie'
-  | 'responsable_rd_express' | 'chef_chaine_1' | 'chef_chaine_2';
+  | 'responsable_stock' | 'responsable_impression' | 'agent_impression' | 'presse_1' | 'presse_2' | 'presse_3'
+  | 'responsable_picage' | 'responsable_broderie'
+  | 'responsable_rd_express' | 'chef_chaine_1' | 'chef_chaine_2'
+  | 'finition' | 'finance';
 export type Etape = 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini';
 export type ProductionRole =
   | 'modeliste' | 'traceur' | 'matelassage' | 'coupe' | 'etiquetage'
-  | 'responsable_picage' | 'responsable_broderie' | 'responsable_impression' | 'agent_impression' | 'responsable_stock';
+  | 'responsable_picage' | 'responsable_broderie' | 'responsable_impression' | 'agent_impression'
+  | 'presse_1' | 'presse_2' | 'presse_3' | 'responsable_stock' | 'finition';
+export type NatureProduction = 'reassort_stock' | 'personnalisee' | 'mixte';
+export type CircuitPerso = 'semi_fini' | 'production' | 'stock';
+export type EtatPerso = 'a_venir' | 'pret_a_demarrer' | 'en_cours' | 'en_pause' | 'termine';
+export type EtiquetagePersoCible = 'aucune' | 'broderie' | 'dtf';
+export type ServiceAchat = 'traceur' | 'matelassage' | 'coupe' | 'broderie' | 'dtf_presses' | 'etiquetage' | 'chaine' | 'finition' | 'autre';
+export type StatutAchat = 'demandee' | 'acceptee' | 'refusee' | 'commandee' | 'recue';
+export type UrgenceAchat = 'basse' | 'normale' | 'urgente';
 export type Statut = 'a_faire' | 'en_cours' | 'termine' | 'bloque';
 export type StatutTacheJour = 'a_faire' | 'en_cours' | 'termine' | 'bloque' | 'non_fait';
 export type OrigineTache = 'manuelle' | 'automatique';
@@ -415,6 +426,12 @@ export interface TacheJour {
   tache_parent_id: string | null;
   reporte_depuis: string | null;
   echeance: string | null;
+  nature_production?: NatureProduction | null;
+  circuit_perso?: CircuitPerso | null;
+  etat_perso?: EtatPerso | null;
+  presse_assignee?: PresseRole | null;
+  etiquetage_perso_cible?: EtiquetagePersoCible | null;
+  etiquetage_retour_etat?: string | null;
   started_at: string | null;
   finished_at: string | null;
   created_by: string | null;
@@ -833,4 +850,120 @@ export interface ClientTelephoneHistorique {
   created_at: string;
   annulee_at: string | null;
   annulee_by: string | null;
+}
+
+export interface TacheReceptionPiece {
+  id: string;
+  tache_id: string;
+  commande_id: string | null;
+  commande_ligne_id: string | null;
+  article: string;
+  couleur: string;
+  taille: string;
+  source_type: 'etiquetage' | 'stock';
+  type_piece: 'semi_fini' | 'fini';
+  qte_prevue: number;
+  qte_recue: number;
+  ecart: number;
+  ecart_signale: boolean;
+  note: string;
+  created_by: string | null;
+  created_by_nom: string;
+  created_at: string;
+}
+
+export interface TachePause {
+  id: string;
+  tache_id: string;
+  motif: string;
+  paused_by: string | null;
+  paused_by_nom: string;
+  paused_at: string;
+  resumed_by: string | null;
+  resumed_by_nom: string;
+  resumed_at: string | null;
+}
+
+export interface ReportHistorique {
+  id: string;
+  lot_id: string;
+  entite: 'mission_jour' | 'tache_jour';
+  entite_id: string;
+  date_origine: string;
+  date_cible: string;
+  statut_conserve: string;
+  motif: string;
+  reported_by: string | null;
+  reported_by_nom: string;
+  created_at: string;
+}
+
+export interface FinitionSuivi {
+  id: string;
+  commande_id: string;
+  commande_ligne_id: string | null;
+  source_type: 'chaine' | 'sous_traitant' | 'produit_fini_perso';
+  article: string;
+  couleur: string;
+  taille: string;
+  qte_commandee: number;
+  qte_controlee: number;
+  qte_emballee: number;
+  qte_a_retoucher: number;
+  qte_pret_non_stocke: number;
+  qte_fini_stocke: number;
+  qte_livree: number;
+  note: string;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinitionMouvement {
+  id: string;
+  finition_suivi_id: string;
+  commande_id: string;
+  type_action: 'controle' | 'emballage' | 'retouche' | 'pret_non_stocke' | 'reception_stock' | 'livraison';
+  quantite: number;
+  note: string;
+  auteur_id: string | null;
+  auteur_nom: string;
+  created_at: string;
+}
+
+export interface AchatCatalogueItem {
+  id: string;
+  service: Exclude<ServiceAchat, 'autre'>;
+  article: string;
+  ordre: number;
+  actif: boolean;
+}
+
+export interface DemandeAchat {
+  id: string;
+  service: ServiceAchat;
+  article: string;
+  est_autre: boolean;
+  quantite: number;
+  unite: string;
+  urgence: UrgenceAchat;
+  commentaire: string;
+  statut: StatutAchat;
+  motif_refus: string;
+  demandeur_id: string | null;
+  demandeur_nom: string;
+  demandeur_role: string;
+  decide_by: string | null;
+  decide_at: string | null;
+  commandee_by: string | null;
+  commandee_at: string | null;
+  recue_by: string | null;
+  recue_at: string | null;
+  finance_validated_by: string | null;
+  finance_validated_at: string | null;
+  bon_commande_ref: string | null;
+  bon_commande_at: string | null;
+  montant_estime: number | null;
+  created_at: string;
+  updated_at: string;
 }
