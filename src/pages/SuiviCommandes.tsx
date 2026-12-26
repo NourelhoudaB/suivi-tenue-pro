@@ -145,7 +145,7 @@ const STAGE_SHORT_LABELS: Record<string, string> = {
   chef_chaine_1: 'Chaîne 1',
   chef_chaine_2: 'Chaîne 2',
   responsable_rd_express: 'R&D / Express',
-  finition: 'Finition',
+  finition: 'Contrôle',
   responsable_stock: 'Stock',
 };
 

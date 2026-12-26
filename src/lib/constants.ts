@@ -28,7 +28,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   responsable_rd_express: 'Responsable R&D / Chaîne Express',
   chef_chaine_1: 'Chef Chaîne 1',
   chef_chaine_2: 'Chef Chaîne 2',
-  finition: 'Finition',
+  finition: 'Contrôle',
   finance: 'Finance',
 };
 
@@ -89,7 +89,7 @@ export const SERVICE_ACHAT_LABELS: Record<ServiceAchat, string> = {
   dtf_presses: 'DTF et Presses',
   etiquetage: 'Étiquetage',
   chaine: 'Chaîne',
-  finition: 'Finition',
+  finition: 'Contrôle',
   autre: 'Autre service',
 };
 

@@ -22,7 +22,7 @@ export const NAV: Record<AppRole, NavItem[]> = {
   etiquetage: [A, { to: '/etape/etiquetage', label: 'Étiquetage', icon: 'layers' }, { to: '/etape/semi_fini', label: 'Semi-fini', icon: 'stock' }, ACHATS, ALERTES],
   semi_fini: [A, { to: '/etape/semi_fini', label: 'Stock SF', icon: 'stock' }, ACHATS, ALERTES],
   magasin: [A, { to: '/besoin', label: 'Sorties tissu', icon: 'truck' }, ACHATS, ALERTES],
-  responsable_stock: [A, { to: '/inventaire-journalier', label: 'Inventaire', icon: 'stock' }, { to: '/reservations', label: 'Réserv.', icon: 'layers' }, { to: '/finition', label: 'Finition', icon: 'check' }, { to: '/a-expedier', label: 'Livraison', icon: 'truck' }],
+  responsable_stock: [A, { to: '/inventaire-journalier', label: 'Inventaire', icon: 'stock' }, { to: '/reservations', label: 'Réserv.', icon: 'layers' }, { to: '/finition', label: 'Contrôle', icon: 'check' }, { to: '/a-expedier', label: 'Livraison', icon: 'truck' }],
   responsable_impression: [A, { to: '/etape/impression', label: 'Impression', icon: 'layers' }, ACHATS, ALERTES],
   agent_impression: [A, { to: '/etape/agent-impression', label: 'Impression', icon: 'layers' }, ACHATS, ALERTES],
   presse_1: [A, { to: '/etape/agent-impression', label: 'Presse 1', icon: 'layers' }, ACHATS, ALERTES],
@@ -33,7 +33,7 @@ export const NAV: Record<AppRole, NavItem[]> = {
   responsable_rd_express: [A, { to: '/etape/rd-express', label: 'R&D / Express', icon: 'check' }, ACHATS, ALERTES],
   chef_chaine_1: [A, { to: '/chef-chaine', label: 'Chaîne 1', icon: 'layers' }, ACHATS, ALERTES],
   chef_chaine_2: [A, { to: '/chef-chaine', label: 'Chaîne 2', icon: 'layers' }, ACHATS, ALERTES],
-  finition: [A, { to: '/finition', label: 'Finition', icon: 'check' }, ACHATS, ALERTES],
+  finition: [A, { to: '/finition', label: 'Contrôle', icon: 'check' }, ACHATS, ALERTES],
   finance: [A, { to: '/finance', label: 'Finance', icon: 'chart' }, ACHATS, ALERTES],
 };
 

@@ -349,7 +349,7 @@ export default function Finition() {
       setSelectedAddCmdId('');
       setShowManualAdd(false);
       if (firstId) setOpenCardId(firstId);
-      toast(`Commande ${ref} ouverte en Finition ✔`, 'ok');
+      toast(`Commande ${ref} ouverte en Contrôle ✔`, 'ok');
     },
     onError: (e: Error) => toast(e.message, 'err'),
   });
@@ -408,7 +408,7 @@ export default function Finition() {
         auteur_id: string | null;
         auteur_nom: string;
       }> = [];
-      const auteurNom = profile?.full_name || 'Agent Finition';
+      const auteurNom = profile?.full_name || 'Agent Contrôle';
       const chaineLbl = labelChaine(dr.chaine);
 
       if (qRec > 0) {
@@ -491,7 +491,7 @@ export default function Finition() {
       toast(
         res.qEmb > 0
           ? `✔ Enregistré — Agent Stock alerté (${res.nextPret} pcs emballées prêtes à prendre) !`
-          : '✔ Saisie Finition enregistrée',
+          : '✔ Saisie Contrôle enregistrée',
         'ok',
       );
     },
@@ -625,7 +625,7 @@ export default function Finition() {
     <div className="flex flex-col gap-3">
       {/* En-tête épuré */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <PageTitle>Poste Finition</PageTitle>
+        <PageTitle>Poste Contrôle</PageTitle>
         <div className="flex flex-wrap items-center gap-1.5">
           {canDoFinition && (
             <button
@@ -705,7 +705,7 @@ export default function Finition() {
               viewTab === 'commandes' ? 'bg-white text-brand shadow-sm' : 'text-gray-600 hover:text-ink'
             }`}
           >
-            ✅ Finition ({suiviRows.length + autoReadyCommandes.length})
+            ✅ Contrôle ({suiviRows.length + autoReadyCommandes.length})
           </button>
           <button
             type="button"
@@ -1106,7 +1106,7 @@ export default function Finition() {
                     onClick={() => initCommandeFinition.mutate({ cmdId: cmd.id, source, chaine })}
                     className="!min-h-[36px] shrink-0 px-3 text-xs font-bold"
                   >
-                    ▶ Finition
+                    ▶ Contrôle
                   </Btn>
                 )}
               </Card>

@@ -657,7 +657,7 @@ export default function Home() {
             className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
           >
             <div>
-              <div className="font-serif text-lg font-bold">Poste Finition</div>
+              <div className="font-serif text-lg font-bold">Poste Contrôle</div>
               <div className="text-xs text-white/85">Contrôle, emballage, retouches &amp; remise Stock (Prêt non stocké → Fini stocké → Livré)</div>
             </div>
             <IconChevron width={22} height={22} />
