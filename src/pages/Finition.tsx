@@ -551,6 +551,35 @@ export default function Finition() {
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
+  const removeFinitionRow = useMutation({
+    mutationFn: async ({ row, wholeOrder }: { row: FinitionSuivi; wholeOrder: boolean }) => {
+      if (wholeOrder) {
+        const { error } = await supabase
+          .from('finition_suivi')
+          .delete()
+          .eq('commande_id', row.commande_id)
+          .eq('qte_fini_stocke', 0)
+          .eq('qte_livree', 0);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from('finition_suivi').delete().eq('id', row.id);
+        if (error) throw error;
+      }
+      return { wholeOrder, ref: cmdMap.get(row.commande_id)?.reference || row.article };
+    },
+    onSuccess: ({ wholeOrder, ref }) => {
+      qc.invalidateQueries({ queryKey: ['finition_suivi'] });
+      setOpenCardId(null);
+      toast(
+        wholeOrder
+          ? `Commande ${ref} retirée de la liste Finition ✔`
+          : `Ligne retirée de la liste Finition ✔`,
+        'ok',
+      );
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
   const kpis = useMemo(() => {
     const s = computeFinitionSummary(suiviRows);
     const aControlerSuivi = suiviRows.filter((r) => (r.qte_controlee || 0) < (r.qte_commandee || 0)).length;
@@ -870,6 +899,20 @@ export default function Finition() {
                     >
                       📜 Historique
                     </button>
+                    {canDoFinition && (row.qte_fini_stocke || 0) === 0 && (row.qte_livree || 0) === 0 && (
+                      <button
+                        type="button"
+                        disabled={removeFinitionRow.isPending}
+                        onClick={() => {
+                          if (!window.confirm(`Retirer « ${row.article} » de la liste Finition ?`)) return;
+                          removeFinitionRow.mutate({ row, wholeOrder: false });
+                        }}
+                        className="text-[11px] font-semibold text-gray-400 hover:text-brand disabled:opacity-50"
+                        title="Retirer cette ligne de Finition"
+                      >
+                        ✕ Retirer
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -927,6 +970,22 @@ export default function Finition() {
                             💾 Enregistrer &amp; Alerter Stock
                           </Btn>
                         </div>
+                        {(row.qte_fini_stocke || 0) === 0 && (row.qte_livree || 0) === 0 && (
+                          <div className="flex justify-end border-t border-amber-200/60 pt-1.5">
+                            <button
+                              type="button"
+                              disabled={removeFinitionRow.isPending}
+                              onClick={() => {
+                                const ref = cmd?.reference || row.article;
+                                if (!window.confirm(`Retirer toute la commande ${ref} (lignes non stockées/non livrées) de la liste Finition ?`)) return;
+                                removeFinitionRow.mutate({ row, wholeOrder: true });
+                              }}
+                              className="text-[11px] font-semibold text-brand hover:underline disabled:opacity-50"
+                            >
+                              🗑 Retirer toute la commande {cmd?.reference || ''} de Finition
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
 
