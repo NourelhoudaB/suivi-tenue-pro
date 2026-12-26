@@ -987,8 +987,51 @@ export interface DemandeAchat {
   statut_paiement?: StatutPaiementAchat;
   facture_ref?: string;
   date_paiement?: string | null;
+  date_echeance?: string | null;
+  fournisseur_id?: string | null;
   mode_paiement?: string;
   notes_finance?: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface Fournisseur {
+  id: string;
+  nom: string;
+  telephone: string;
+  email: string;
+  matricule_fiscal: string;
+  delai_livraison_jours: number | null;
+  conditions_paiement: string;
+  notes: string;
+  actif: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceAuditLog {
+  id: string;
+  demande_id: string | null;
+  bon_commande_ref: string;
+  action: string;
+  details: string;
+  ancienne_valeur: string;
+  nouvelle_valeur: string;
+  auteur_id: string | null;
+  auteur_nom: string;
+  created_at: string;
+}
+
+export type TypePieceAchat = 'devis' | 'facture' | 'bl' | 'autre';
+
+export interface DemandeAchatPiece {
+  id: string;
+  demande_id: string | null;
+  bon_commande_ref: string;
+  type_piece: TypePieceAchat;
+  nom_fichier: string;
+  url: string;
+  uploaded_by: string | null;
+  uploaded_by_nom: string;
+  created_at: string;
 }
