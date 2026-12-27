@@ -57,19 +57,19 @@ interface TutorielRow {
 const LANG_KEY = 'stp_formation_lang';
 
 function ProgressRing({ percent }: { percent: number }) {
-  const r = 28;
+  const r = 26;
   const circ = 2 * Math.PI * r;
   const offset = circ - (Math.min(100, Math.max(0, percent)) / 100) * circ;
   return (
-    <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+    <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-surface">
       <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64">
-        <circle cx="32" cy="32" r={r} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="5" />
+        <circle cx="32" cy="32" r={r} fill="none" stroke="#e5e7eb" strokeWidth="5" />
         <circle
           cx="32"
           cy="32"
           r={r}
           fill="none"
-          stroke={percent >= 80 ? '#34d399' : '#f59e0b'}
+          stroke={percent >= 80 ? '#059669' : '#C8102E'}
           strokeWidth="5"
           strokeLinecap="round"
           strokeDasharray={circ}
@@ -77,7 +77,7 @@ function ProgressRing({ percent }: { percent: number }) {
           className="transition-all duration-500"
         />
       </svg>
-      <span className="absolute text-sm font-extrabold text-white">{percent}%</span>
+      <span className="absolute text-sm font-extrabold text-ink">{percent}%</span>
     </div>
   );
 }
@@ -419,40 +419,37 @@ export default function Formation() {
 
   return (
     <div className="flex flex-col gap-5 pb-12">
-      {/* HERO BANNER TENUE PRO ACADEMY */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#16161d] via-[#2b141a] to-[#7a1020] p-5 text-white shadow-xl sm:p-6">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-brand/30 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-12 left-1/3 h-40 w-40 rounded-full bg-amber-400/15 blur-3xl" />
-
+      {/* HERO BANNER TENUE PRO ACADEMY — Clair, épuré, fidèle à l'identité Tenue Pro */}
+      <div className="relative overflow-hidden rounded-2xl border border-gray-200 border-t-4 border-t-brand bg-gradient-to-br from-white via-white to-red-50/40 p-5 text-ink shadow-sm sm:p-6">
         <div className="relative flex flex-col gap-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-3.5">
               {isViewingOwnRole ? (
                 <ProgressRing percent={myPercent} />
               ) : (
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-2xl backdrop-blur">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-red-50 text-2xl text-brand">
                   🎓
                 </div>
               )}
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
+                  <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-brand">
                     Tenue Pro Academy
                   </span>
-                  <span className="rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-extrabold text-white">
+                  <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold text-white">
                     {ROLE_LABELS[activeRole]}
                   </span>
                   {isViewingOwnRole && (
-                    <span className="rounded-full bg-emerald-500/25 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200">
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
                       {levelLabel}
                     </span>
                   )}
                 </div>
-                <h1 className="mt-1 font-serif text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+                <h1 className="mt-1 font-serif text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
                   {lang === 'tn' ? 'مركز التكوين التفاعلي — Tenue Pro' : 'Centre de Formation Interactif'}
                 </h1>
                 <p
-                  className={`mt-1 max-w-2xl text-xs text-white/85 sm:text-sm ${isRtl ? 'text-right' : ''}`}
+                  className={`mt-1 max-w-2xl text-xs text-gray-600 sm:text-sm ${isRtl ? 'text-right' : ''}`}
                   dir={isRtl ? 'rtl' : 'ltr'}
                 >
                   {tBi(guide.tagline, lang)}
@@ -462,12 +459,12 @@ export default function Formation() {
 
             {/* Contrôles langue + Imprimer + Mon poste */}
             <div className="no-print flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-xl border border-white/20 bg-black/30 p-0.5 text-xs font-bold backdrop-blur">
+              <div className="inline-flex rounded-xl border border-gray-200 bg-surface p-0.5 text-xs font-bold">
                 <button
                   type="button"
                   onClick={() => switchLang('fr')}
                   className={`rounded-lg px-3 py-1.5 transition-all ${
-                    lang === 'fr' ? 'bg-white text-ink shadow' : 'text-white/75 hover:text-white'
+                    lang === 'fr' ? 'bg-white text-ink shadow-sm' : 'text-gray-500 hover:text-ink'
                   }`}
                 >
                   🇫🇷 Français
@@ -476,7 +473,7 @@ export default function Formation() {
                   type="button"
                   onClick={() => switchLang('tn')}
                   className={`rounded-lg px-3 py-1.5 transition-all ${
-                    lang === 'tn' ? 'bg-brand text-white shadow' : 'text-white/75 hover:text-white'
+                    lang === 'tn' ? 'bg-brand text-white shadow-sm' : 'text-gray-500 hover:text-ink'
                   }`}
                 >
                   🇹🇳 تونسي
@@ -485,13 +482,13 @@ export default function Formation() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="min-h-[36px] rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white backdrop-blur hover:bg-white/20"
+                className="min-h-[36px] rounded-xl border border-gray-200 bg-white px-3 text-xs font-bold text-ink hover:border-brand hover:text-brand"
               >
                 🖨 Fiche A4
               </button>
               <Link
                 to={guide.mainPath}
-                className="inline-flex min-h-[36px] items-center rounded-xl bg-white px-3.5 text-xs font-extrabold text-ink shadow hover:bg-amber-50"
+                className="inline-flex min-h-[36px] items-center rounded-xl bg-brand px-3.5 text-xs font-extrabold text-white shadow-sm hover:bg-brand-dark"
               >
                 Mon poste →
               </Link>
@@ -499,17 +496,17 @@ export default function Formation() {
           </div>
 
           {/* Barre stats & sélecteur Direction */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-3 text-xs">
-            <div className="flex flex-wrap items-center gap-3 text-white/85">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-gray-600">
               <span>
-                📚 Modules : <strong className="text-white">{modulesLus.length}/{FORMATION_MODULE_KEYS.length}</strong>
+                📚 Modules : <strong className="text-ink">{modulesLus.length}/{FORMATION_MODULE_KEYS.length}</strong>
               </span>
               <span>
-                📋 Checklist jour : <strong className="text-white">{todayChecklistIds.length}/{allChecklistItems.length}</strong>
+                📋 Checklist jour : <strong className="text-ink">{todayChecklistIds.length}/{allChecklistItems.length}</strong>
               </span>
               <span>
                 🏆 Quiz :{' '}
-                <strong className={myProg?.quiz_reussi ? 'text-emerald-300' : 'text-amber-200'}>
+                <strong className={myProg?.quiz_reussi ? 'text-emerald-700' : 'text-brand'}>
                   {myProg?.quiz_score != null ? `${myProg.quiz_score}%` : 'À passer'}
                 </strong>
               </span>
@@ -517,11 +514,11 @@ export default function Formation() {
 
             {isDirection && (
               <div className="no-print flex items-center gap-2">
-                <span className="text-[11px] font-bold text-white/75">Poste :</span>
+                <span className="text-[11px] font-bold text-gray-500">Poste :</span>
                 <Select
                   value={selectedRole}
                   onChange={(e) => setSelectedRole(e.target.value as AppRole)}
-                  className="!min-h-[34px] border-white/25 bg-white text-xs font-bold text-ink"
+                  className="!min-h-[34px] border-gray-300 bg-white text-xs font-bold text-ink"
                 >
                   {ALL_FORMATION_ROLES.map((r) => (
                     <option key={r} value={r}>
@@ -535,8 +532,8 @@ export default function Formation() {
         </div>
       </div>
 
-      {/* BARRE D'ONGLETS MODERNE */}
-      <div className="no-print flex gap-2 overflow-x-auto pb-1">
+      {/* BARRE D'ONGLETS MODERNE (sans barre de défilement) */}
+      <div className="no-print flex flex-wrap gap-2">
         {tabs.map((t) => (
           <button
             key={t.key}

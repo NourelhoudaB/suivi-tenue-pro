@@ -332,16 +332,16 @@ export function FormationSimulator({
 
   return (
     <div className="flex flex-col gap-5" dir={isRtl ? 'rtl' : 'ltr'}>
-      {/* 1. MINI-FILM ANIMÉ DU POSTE (Lecteur vidéo interactif intégré) */}
-      <div className="overflow-hidden rounded-2xl border border-gray-800 bg-gradient-to-br from-[#141418] via-[#1f161b] to-[#2b1116] text-white shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-xs font-bold">▶</span>
+      {/* 1. MINI-FILM ANIMÉ DU POSTE — Style clair & lumineux Tenue Pro */}
+      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-surface/80 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand text-xs font-bold text-white shadow-sm">▶</span>
             <div>
-              <div className="text-xs font-extrabold uppercase tracking-wider text-white/95">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-ink">
                 {lang === 'tn' ? '🎬 فيديو تفاعلي مصوّر للبوست' : '🎬 Mini-film guidé de votre poste'}
               </div>
-              <div className="text-[11px] text-white/60">
+              <div className="text-[11px] text-gray-500">
                 {ROLE_LABELS[guide.role]} · {guide.tutorielEtapes.length} scènes animées
               </div>
             </div>
@@ -350,8 +350,10 @@ export function FormationSimulator({
             <button
               type="button"
               onClick={() => setWithVoice((v) => !v)}
-              className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                withVoice ? 'bg-white/20 text-white' : 'bg-white/5 text-white/50'
+              className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                withVoice
+                  ? 'border-gray-300 bg-white text-ink'
+                  : 'border-gray-200 bg-gray-100 text-gray-400'
               }`}
             >
               {withVoice ? '🔊 Voix ON' : '🔇 Muet'}
@@ -367,45 +369,45 @@ export function FormationSimulator({
                   setIsPlaying(true);
                 }
               }}
-              className="rounded-full bg-brand px-3.5 py-1 text-xs font-extrabold text-white shadow-lg transition-transform hover:scale-105 hover:bg-brand-dark"
+              className="rounded-full bg-brand px-4 py-1.5 text-xs font-extrabold text-white shadow-sm transition-transform hover:scale-[1.02] hover:bg-brand-dark"
             >
               {isPlaying ? '⏸ Pause' : '▶ Lancer le film'}
             </button>
           </div>
         </div>
 
-        {/* Scène visuelle animée */}
-        <div className="relative p-5 sm:p-6">
-          <div className="mx-auto max-w-2xl rounded-xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-white/70">
-              <span className="rounded bg-brand px-2 py-0.5 font-bold text-white">
+        {/* Scène visuelle lumineuse */}
+        <div className="relative bg-gradient-to-b from-surface/50 to-white p-5 sm:p-6">
+          <div className="mx-auto max-w-2xl rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500">
+              <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-bold text-brand">
                 Scène {movieIdx + 1} / {guide.tutorielEtapes.length}
               </span>
-              <span className="font-mono">Tenue Pro Academy</span>
+              <span className="font-mono text-gray-400">Tenue Pro Academy</span>
             </div>
             {currentMovie && (
               <div className="mt-3 flex flex-col gap-3">
-                <h3 className="font-serif text-lg font-extrabold text-white">
+                <h3 className="font-serif text-lg font-extrabold text-ink">
                   {tBi(currentMovie.titre, lang)}
                 </h3>
-                <div className="rounded-lg border border-amber-400/30 bg-amber-500/15 p-3 text-xs text-amber-100">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-950">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
                     {lang === 'tn' ? '👉 الخطوة العملية' : '👉 Action à l’écran'}
                   </div>
-                  <div className="mt-1 text-sm font-semibold text-white">{tBi(currentMovie.action, lang)}</div>
+                  <div className="mt-1 text-sm font-semibold text-ink">{tBi(currentMovie.action, lang)}</div>
                 </div>
-                <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/15 p-3 text-xs text-emerald-100">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
                     {lang === 'tn' ? '✨ النتيجة المباشرة' : '✨ Résultat immédiat'}
                   </div>
-                  <div className="mt-1 text-sm font-semibold text-white">{tBi(currentMovie.resultat, lang)}</div>
+                  <div className="mt-1 text-sm font-semibold text-ink">{tBi(currentMovie.resultat, lang)}</div>
                 </div>
               </div>
             )}
           </div>
 
           {/* Timeline cliquable */}
-          <div className="mt-4 flex items-center gap-2">
+          <div className="mx-auto mt-4 flex max-w-2xl items-center gap-2">
             {guide.tutorielEtapes.map((_, i) => (
               <button
                 key={i}
@@ -417,11 +419,11 @@ export function FormationSimulator({
                 className="group flex flex-1 flex-col gap-1"
                 aria-label={`Scène ${i + 1}`}
               >
-                <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
                       i < movieIdx
-                        ? 'w-full bg-emerald-400'
+                        ? 'w-full bg-emerald-500'
                         : i === movieIdx
                           ? 'w-full bg-brand'
                           : 'w-0'
@@ -434,11 +436,11 @@ export function FormationSimulator({
         </div>
       </div>
 
-      {/* 2. SIMULATEUR PRATIQUE INTERACTIF (Fausse commande cliquable) */}
-      <div className="rounded-2xl border-2 border-indigo-300 bg-gradient-to-b from-indigo-50/70 to-white p-4 shadow-sm sm:p-5">
+      {/* 2. SIMULATEUR PRATIQUE INTERACTIF (Style clair & propre Tenue Pro) */}
+      <div className="rounded-2xl border border-gray-200 border-l-4 border-l-brand bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="rounded-full bg-indigo-700 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+            <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-brand">
               🎯 Simulateur pratique (sans risque)
             </span>
             <h3 className="mt-1 font-serif text-base font-extrabold text-ink">
@@ -452,7 +454,7 @@ export function FormationSimulator({
               setSimDone(false);
               setSimToast(null);
             }}
-            className="rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-xs font-bold text-indigo-900 hover:bg-indigo-100"
+            className="rounded-lg border border-gray-200 bg-surface px-2.5 py-1 text-xs font-bold text-ink hover:border-brand hover:text-brand"
           >
             🔄 Recommencer
           </button>
