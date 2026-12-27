@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ROLE_LABELS } from '../lib/constants';
 import { tBi, type FormationLang, type RoleFormationGuide } from '../lib/formationData';
+import { FORMATION_REAL_TOURS, type FormationTourSlide } from '../lib/formationToursManifest';
 import type { AppRole } from '../lib/types';
 
 /** Transforme un lien YouTube / Loom / Google Drive en URL embeddable dans un iframe. */
@@ -267,10 +268,13 @@ export function FormationSimulator({
   const isRtl = lang === 'tn';
   const scenario = getSimScenario(guide.role);
 
-  // Mode 1: Mini-film animé
+  // Mode 1: Visite guidée réelle (captures réelles Tenue Pro + voix off)
+  const realSlides: FormationTourSlide[] = FORMATION_REAL_TOURS[guide.role] ?? [];
+  const totalSlides = realSlides.length > 0 ? realSlides.length : guide.tutorielEtapes.length;
   const [movieIdx, setMovieIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [withVoice, setWithVoice] = useState(true);
+  const [zoomedSlide, setZoomedSlide] = useState<FormationTourSlide | null>(null);
 
   // Mode 2: Simulateur interactif
   const [simStep, setSimStep] = useState(0);
@@ -280,31 +284,46 @@ export function FormationSimulator({
   useEffect(() => {
     setMovieIdx(0);
     setIsPlaying(false);
+    setZoomedSlide(null);
     setSimStep(0);
     setSimDone(false);
     setSimToast(null);
   }, [guide.role]);
 
+  function speakSlide(idx: number) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    let text = '';
+    if (realSlides.length > 0) {
+      const s = realSlides[idx];
+      if (!s) return;
+      text = lang === 'tn' ? `${s.titleTn}. ${s.captionTn}` : `${s.titleFr}. ${s.captionFr}`;
+    } else {
+      const step = guide.tutorielEtapes[idx];
+      if (!step) return;
+      text = `${tBi(step.titre, lang)}. ${tBi(step.action, lang)}. ${tBi(step.resultat, lang)}`;
+    }
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang === 'tn' ? 'ar-TN' : 'fr-FR';
+    u.rate = 0.98;
+    window.speechSynthesis.speak(u);
+  }
+
   useEffect(() => {
     if (!isPlaying) return;
-    const step = guide.tutorielEtapes[movieIdx];
-    if (withVoice && step && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const text = `${tBi(step.titre, lang)}. ${tBi(step.action, lang)}. ${tBi(step.resultat, lang)}`;
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = lang === 'tn' ? 'ar-TN' : 'fr-FR';
-      u.rate = 0.98;
-      window.speechSynthesis.speak(u);
+    if (withVoice) {
+      speakSlide(movieIdx);
     }
     const timer = setTimeout(() => {
-      if (movieIdx < guide.tutorielEtapes.length - 1) {
+      if (movieIdx < totalSlides - 1) {
         setMovieIdx((i) => i + 1);
       } else {
         setIsPlaying(false);
       }
-    }, 5500);
+    }, 6500);
     return () => clearTimeout(timer);
-  }, [isPlaying, movieIdx, guide.tutorielEtapes, lang, withVoice]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlaying, movieIdx, totalSlides, lang, withVoice, guide.role]);
 
   useEffect(() => {
     return () => {
@@ -314,6 +333,7 @@ export function FormationSimulator({
     };
   }, []);
 
+  const currentRealSlide = realSlides[movieIdx] ?? realSlides[0] ?? null;
   const currentMovie = guide.tutorielEtapes[movieIdx] ?? guide.tutorielEtapes[0];
   const activeSimAction = scenario.actions[simStep];
   const lastCompletedAction = simStep > 0 ? scenario.actions[simStep - 1] : null;
@@ -332,21 +352,26 @@ export function FormationSimulator({
 
   return (
     <div className="flex flex-col gap-5" dir={isRtl ? 'rtl' : 'ltr'}>
-      {/* 1. MINI-FILM ANIMÉ DU POSTE — Style clair & lumineux Tenue Pro */}
+      {/* 1. VISITE RÉELLE DE L'APPLICATION (CAPTURES RÉELLES + VOIX OFF) — Style clair Tenue Pro */}
       <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-surface/80 px-4 py-3">
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand text-xs font-bold text-white shadow-sm">▶</span>
             <div>
               <div className="text-xs font-extrabold uppercase tracking-wider text-ink">
-                {lang === 'tn' ? '🎬 فيديو تفاعلي مصوّر للبوست' : '🎬 Mini-film guidé de votre poste'}
+                {lang === 'tn'
+                  ? '🎬 جولة حقيقية في شاشتك على Tenue Pro'
+                  : '🎬 Visite guidée réelle de votre écran Tenue Pro'}
               </div>
               <div className="text-[11px] text-gray-500">
-                {ROLE_LABELS[guide.role]} · {guide.tutorielEtapes.length} scènes animées
+                {ROLE_LABELS[guide.role]} ·{' '}
+                {realSlides.length > 0
+                  ? `${realSlides.length} ${realSlides.length > 1 ? 'écrans réels capturés' : 'écran réel capturé'}`
+                  : `${guide.tutorielEtapes.length} scènes guidées`}
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setWithVoice((v) => !v)}
@@ -365,76 +390,208 @@ export function FormationSimulator({
                   setIsPlaying(false);
                   if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
                 } else {
-                  if (movieIdx >= guide.tutorielEtapes.length - 1) setMovieIdx(0);
+                  if (movieIdx >= totalSlides - 1) setMovieIdx(0);
                   setIsPlaying(true);
                 }
               }}
               className="rounded-full bg-brand px-4 py-1.5 text-xs font-extrabold text-white shadow-sm transition-transform hover:scale-[1.02] hover:bg-brand-dark"
             >
-              {isPlaying ? '⏸ Pause' : '▶ Lancer le film'}
+              {isPlaying ? '⏸ Pause' : lang === 'tn' ? '▶ ابدا الجولة' : '▶ Lancer la visite'}
             </button>
           </div>
         </div>
 
-        {/* Scène visuelle lumineuse */}
-        <div className="relative bg-gradient-to-b from-surface/50 to-white p-5 sm:p-6">
-          <div className="mx-auto max-w-2xl rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500">
-              <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-bold text-brand">
-                Scène {movieIdx + 1} / {guide.tutorielEtapes.length}
-              </span>
-              <span className="font-mono text-gray-400">Tenue Pro Academy</span>
-            </div>
-            {currentMovie && (
-              <div className="mt-3 flex flex-col gap-3">
-                <h3 className="font-serif text-lg font-extrabold text-ink">
-                  {tBi(currentMovie.titre, lang)}
-                </h3>
-                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-950">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
-                    {lang === 'tn' ? '👉 الخطوة العملية' : '👉 Action à l’écran'}
+        {/* Scène visuelle : Vraie capture d'écran de l'application Tenue Pro */}
+        <div className="relative bg-gradient-to-b from-surface/50 to-white p-4 sm:p-5">
+          {currentRealSlide ? (
+            <div className="mx-auto max-w-4xl">
+              {/* Cadre type fenêtre navigateur */}
+              <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-md">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-surface px-3.5 py-2 text-[11px]">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-bold text-brand">
+                      {lang === 'tn' ? `شاشة ${movieIdx + 1} / ${totalSlides}` : `Écran ${movieIdx + 1} / ${totalSlides}`}
+                    </span>
+                    <span className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-gray-600 ring-1 ring-gray-200">
+                      tenuepro.app{currentRealSlide.route}
+                    </span>
                   </div>
-                  <div className="mt-1 text-sm font-semibold text-ink">{tBi(currentMovie.action, lang)}</div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => speakSlide(movieIdx)}
+                      className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-bold text-ink hover:border-brand hover:text-brand"
+                    >
+                      🔊 {lang === 'tn' ? 'اسمع الشرح' : 'Écouter'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setZoomedSlide(currentRealSlide)}
+                      className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-bold text-ink hover:border-brand hover:text-brand"
+                    >
+                      🔍 {lang === 'tn' ? 'كبّر الشاشة' : 'Agrandir'}
+                    </button>
+                  </div>
                 </div>
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
-                    {lang === 'tn' ? '✨ النتيجة المباشرة' : '✨ Résultat immédiat'}
+
+                {/* Vraie capture d'écran cliquable pour zoom */}
+                <button
+                  type="button"
+                  onClick={() => setZoomedSlide(currentRealSlide)}
+                  className="group relative block w-full overflow-hidden bg-gray-50 text-left focus:outline-none"
+                  title={lang === 'tn' ? 'انزل باش تكبّر الشاشة' : 'Cliquez pour agrandir la capture'}
+                >
+                  <img
+                    src={currentRealSlide.image}
+                    alt={lang === 'tn' ? currentRealSlide.titleTn : currentRealSlide.titleFr}
+                    className="max-h-[440px] w-full object-contain object-top transition-transform duration-300 group-hover:scale-[1.01]"
+                  />
+                  <span className="pointer-events-none absolute bottom-2.5 right-2.5 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-ink shadow-sm ring-1 ring-gray-200">
+                    🔍 {lang === 'tn' ? 'انقر للتكبير' : 'Cliquer pour zoomer'}
+                  </span>
+                </button>
+
+                {/* Explication courte & claire de cet écran */}
+                <div className="border-t border-gray-200 bg-white p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-serif text-base font-extrabold text-ink sm:text-lg">
+                        {lang === 'tn' ? currentRealSlide.titleTn : currentRealSlide.titleFr}
+                      </h3>
+                      <p className="mt-1.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-ink sm:text-sm">
+                        💡 {lang === 'tn' ? currentRealSlide.captionTn : currentRealSlide.captionFr}
+                      </p>
+                    </div>
+                    {totalSlides > 1 && (
+                      <div className="flex shrink-0 items-center gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          disabled={movieIdx === 0}
+                          onClick={() => {
+                            setIsPlaying(false);
+                            setMovieIdx((i) => Math.max(0, i - 1));
+                          }}
+                          className="rounded-lg border border-gray-200 bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:border-brand hover:text-brand disabled:opacity-40"
+                        >
+                          ◀ {lang === 'tn' ? 'السابق' : 'Préc.'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={movieIdx >= totalSlides - 1}
+                          onClick={() => {
+                            setIsPlaying(false);
+                            setMovieIdx((i) => Math.min(totalSlides - 1, i + 1));
+                          }}
+                          className="rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-dark disabled:opacity-40"
+                        >
+                          {lang === 'tn' ? 'التالي' : 'Suiv.'} ▶
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <div className="mt-1 text-sm font-semibold text-ink">{tBi(currentMovie.resultat, lang)}</div>
                 </div>
               </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="mx-auto max-w-2xl rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500">
+                <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-bold text-brand">
+                  Scène {movieIdx + 1} / {guide.tutorielEtapes.length}
+                </span>
+                <span className="font-mono text-gray-400">Tenue Pro Academy</span>
+              </div>
+              {currentMovie && (
+                <div className="mt-3 flex flex-col gap-3">
+                  <h3 className="font-serif text-lg font-extrabold text-ink">
+                    {tBi(currentMovie.titre, lang)}
+                  </h3>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-950">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                      {lang === 'tn' ? '👉 الخطوة العملية' : '👉 Action à l’écran'}
+                    </div>
+                    <div className="mt-1 text-sm font-semibold text-ink">{tBi(currentMovie.action, lang)}</div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                      {lang === 'tn' ? '✨ النتيجة المباشرة' : '✨ Résultat immédiat'}
+                    </div>
+                    <div className="mt-1 text-sm font-semibold text-ink">{tBi(currentMovie.resultat, lang)}</div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Timeline cliquable */}
-          <div className="mx-auto mt-4 flex max-w-2xl items-center gap-2">
-            {guide.tutorielEtapes.map((_, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => {
-                  setIsPlaying(false);
-                  setMovieIdx(i);
-                }}
-                className="group flex flex-1 flex-col gap-1"
-                aria-label={`Scène ${i + 1}`}
-              >
-                <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      i < movieIdx
-                        ? 'w-full bg-emerald-500'
-                        : i === movieIdx
-                          ? 'w-full bg-brand'
-                          : 'w-0'
-                    }`}
-                  />
-                </div>
-              </button>
-            ))}
-          </div>
+          {totalSlides > 1 && (
+            <div className="mx-auto mt-4 flex max-w-4xl items-center gap-2">
+              {Array.from({ length: totalSlides }).map((_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setMovieIdx(i);
+                  }}
+                  className="group flex flex-1 flex-col gap-1"
+                  aria-label={`Écran ${i + 1}`}
+                >
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        i < movieIdx
+                          ? 'w-full bg-emerald-500'
+                          : i === movieIdx
+                            ? 'w-full bg-brand'
+                            : 'w-0'
+                      }`}
+                    />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Modal plein écran pour zoomer sur une capture réelle */}
+      {zoomedSlide && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setZoomedSlide(null)}
+        >
+          <div
+            className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-gray-200 bg-surface px-4 py-2.5">
+              <div className="min-w-0">
+                <div className="truncate font-serif text-sm font-extrabold text-ink">
+                  {lang === 'tn' ? zoomedSlide.titleTn : zoomedSlide.titleFr}
+                </div>
+                <div className="truncate font-mono text-[11px] text-gray-500">tenuepro.app{zoomedSlide.route}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomedSlide(null)}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-1 text-xs font-bold text-ink hover:border-brand hover:text-brand"
+              >
+                ✕ Fermer
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto bg-gray-50 p-3">
+              <img
+                src={zoomedSlide.image}
+                alt={lang === 'tn' ? zoomedSlide.titleTn : zoomedSlide.titleFr}
+                className="mx-auto max-h-[72vh] w-auto rounded-lg border border-gray-200 shadow-sm"
+              />
+            </div>
+            <div className="border-t border-gray-200 bg-amber-50/80 px-4 py-2.5 text-xs font-medium text-ink">
+              💡 {lang === 'tn' ? zoomedSlide.captionTn : zoomedSlide.captionFr}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 2. SIMULATEUR PRATIQUE INTERACTIF (Style clair & propre Tenue Pro) */}
       <div className="rounded-2xl border border-gray-200 border-l-4 border-l-brand bg-white p-4 shadow-sm sm:p-5">
