@@ -254,6 +254,30 @@ function parseOrderNotesSuivi(notes: string | null): { urgence: string | null; i
   return { urgence, items };
 }
 
+function splitNotesAndDelai(notes: string | null): { baseNotes: string; noteDelai: string } {
+  if (!notes) return { baseNotes: '', noteDelai: '' };
+  let noteDelai = '';
+  const kept: string[] = [];
+  for (const rawPart of notes.split(' | ').map((s) => s.trim()).filter(Boolean)) {
+    if (/^urgence\s*:/i.test(rawPart)) {
+      noteDelai = rawPart.replace(/^urgence\s*:\s*/i, '').trim();
+    } else {
+      kept.push(rawPart);
+    }
+  }
+  return { baseNotes: kept.join(' | '), noteDelai };
+}
+
+function joinNotesAndDelai(baseNotes: string, noteDelai: string): string | null {
+  const parts = baseNotes
+    .split(' | ')
+    .map((s) => s.trim())
+    .filter((s) => s && !/^urgence\s*:/i.test(s));
+  const cleanDelai = noteDelai.trim();
+  if (cleanDelai) parts.push(`Urgence : ${cleanDelai}`);
+  return parts.length > 0 ? parts.join(' | ') : null;
+}
+
 export function CommandesStatusTable({
   compact = false,
   showCommercialFilter = !compact,
@@ -289,6 +313,7 @@ export function CommandesStatusTable({
   const [expandAll, setExpandAll] = useState(false);
   const [editingCmdId, setEditingCmdId] = useState<string | null>(null);
   const [editDateLivraison, setEditDateLivraison] = useState('');
+  const [editNoteDelai, setEditNoteDelai] = useState('');
   const [editCommercialNom, setEditCommercialNom] = useState('');
   const [editSuiviPar, setEditSuiviPar] = useState('');
   const [editEstUrgent, setEditEstUrgent] = useState(false);
@@ -367,12 +392,14 @@ export function CommandesStatusTable({
   });
 
   function startEditCmd(cmd: CommandeSuiviRow) {
+    const { baseNotes, noteDelai } = splitNotesAndDelai(cmd.notes);
     setEditingCmdId(cmd.id);
     setEditDateLivraison(cmd.date_livraison ?? '');
+    setEditNoteDelai(noteDelai);
     setEditCommercialNom(cmd.commercial_nom ?? '');
     setEditSuiviPar(cmd.suivi_par ?? '');
     setEditEstUrgent(Boolean(cmd.est_urgent));
-    setEditNotes(cmd.notes ?? '');
+    setEditNotes(baseNotes);
     setEditLines(
       (cmd.commande_lignes ?? []).map((l) => ({
         id: l.id,
@@ -441,6 +468,12 @@ export function CommandesStatusTable({
         }
       }
 
+      const finalNotes = joinNotesAndDelai(editNotes, editNoteDelai);
+      const origNoteDelai = splitNotesAndDelai(cmd.notes).noteDelai;
+      const delaiChanged =
+        (editDateLivraison || '') !== (cmd.date_livraison ?? '') ||
+        editNoteDelai.trim() !== origNoteDelai;
+
       const { error: cmdErr } = await supabase
         .from('commandes')
         .update({
@@ -448,10 +481,38 @@ export function CommandesStatusTable({
           commercial_nom: editCommercialNom.trim() || null,
           suivi_par: editSuiviPar.trim(),
           est_urgent: editEstUrgent,
-          notes: editNotes.trim() || null,
+          notes: finalNotes,
         })
         .eq('id', cmd.id);
       if (cmdErr) throw cmdErr;
+
+      // Synchroniser le délai (date_livraison & date_max) sur les tâches existantes de cette commande (non bloquant selon RLS)
+      if (delaiChanged) {
+        try {
+          const newDateMax =
+            editNoteDelai.trim() ||
+            (editDateLivraison ? `Livraison ${editDateLivraison.split('-').reverse().join('/')}` : '');
+          const { data: cmdTasks } = await supabase
+            .from('taches_jour')
+            .select('id, tache_details(tache_id, extras)')
+            .eq('commande_id', cmd.id);
+          for (const t of (cmdTasks ?? []) as {
+            id: string;
+            tache_details?: { tache_id: string; extras: Record<string, unknown> | null } | { tache_id: string; extras: Record<string, unknown> | null }[] | null;
+          }[]) {
+            const det = Array.isArray(t.tache_details) ? t.tache_details[0] : t.tache_details;
+            if (!det) continue;
+            const nextExtras: Record<string, unknown> = { ...(det.extras ?? {}) };
+            if (editDateLivraison) nextExtras.date_livraison = editDateLivraison;
+            else delete nextExtras.date_livraison;
+            if (newDateMax) nextExtras.date_max = newDateMax;
+            else delete nextExtras.date_max;
+            await supabase.from('tache_details').update({ extras: nextExtras }).eq('tache_id', t.id);
+          }
+        } catch {
+          // non bloquant si le rôle n'a pas de droit UPDATE sur tache_details
+        }
+      }
 
       const origById = new Map((cmd.commande_lignes ?? []).map((l) => [l.id, l]));
       const keptIds = new Set(editLines.filter((el) => !el.isNew).map((el) => el.id));
@@ -2250,7 +2311,7 @@ export function CommandesStatusTable({
                     <div className="mb-3 text-xs font-bold uppercase tracking-wide text-brand">
                       Confirmer / Modifier la commande {cmd.reference} (quantité à produire &amp; surplus)
                     </div>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-gray-700">Commercial</label>
                         <Input value={editCommercialNom} onChange={(e) => setEditCommercialNom(e.target.value)} className="!min-h-[38px] w-full text-sm" />
@@ -2260,10 +2321,36 @@ export function CommandesStatusTable({
                         <Input value={editSuiviPar} onChange={(e) => setEditSuiviPar(e.target.value)} placeholder="Ex: Yosr, Marwa…" className="!min-h-[38px] w-full text-sm" />
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-gray-700">Livraison prévue</label>
-                        <Input type="date" value={editDateLivraison} onChange={(e) => setEditDateLivraison(e.target.value)} className="!min-h-[38px] w-full text-sm" />
+                        <label className="mb-1 block text-xs font-semibold text-gray-700">Date de livraison / Délai prévu</label>
+                        <div className="flex items-center gap-1.5">
+                          <Input
+                            type="date"
+                            value={editDateLivraison}
+                            onChange={(e) => setEditDateLivraison(e.target.value)}
+                            className="!min-h-[38px] w-full text-sm"
+                          />
+                          {editDateLivraison && (
+                            <button
+                              type="button"
+                              onClick={() => setEditDateLivraison('')}
+                              title="Effacer la date de livraison"
+                              className="min-h-[38px] rounded border border-gray-300 bg-white px-2.5 text-xs font-bold text-gray-500 hover:border-brand hover:text-brand"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="sm:col-span-3">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-gray-700">Note délai / urgence</label>
+                        <Input
+                          value={editNoteDelai}
+                          onChange={(e) => setEditNoteDelai(e.target.value)}
+                          placeholder="Ex: Date max 14 déc., 48h…"
+                          className="!min-h-[38px] w-full text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
                         <label className="mb-1 flex cursor-pointer items-center gap-2 text-xs font-bold text-brand">
                           <input
                             type="checkbox"
@@ -2274,7 +2361,7 @@ export function CommandesStatusTable({
                           🔥 Commande urgente
                         </label>
                       </div>
-                      <div className="sm:col-span-3">
+                      <div className="sm:col-span-2">
                         <label className="mb-1 block text-xs font-semibold text-gray-700">Notes &amp; détails</label>
                         <textarea
                           rows={2}

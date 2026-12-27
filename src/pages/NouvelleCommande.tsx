@@ -80,7 +80,7 @@ function createEmptyArticle(): ArticleDraft {
     fermeture: '',
     taille: 'M',
     couleur: 'Noir',
-    qte: 5,
+    qte: 1,
     lines: [],
     marquage: 'DTF',
     produitFini: false,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -12,6 +12,7 @@ import {
   TENUE_PRO_COMPANY,
   type DevisLigneInput,
 } from '../lib/devisPdf';
+import { downloadLogoFile, uploadLogoFile } from './ImagePicker';
 import { Btn, Input, Spinner } from './ui';
 import { useToast } from './Toast';
 
@@ -39,6 +40,9 @@ interface SavedDevisRow {
   tva_pct: number;
   droit_timbre: number;
   livraison: number;
+  total_ht?: number;
+  pdf_url?: string | null;
+  pdf_name?: string | null;
   updated_at: string;
 }
 
@@ -98,6 +102,11 @@ export default function DevisCommandeModal({
   const [livraison, setLivraison] = useState(0);
   const [remiseGlobalePct, setRemiseGlobalePct] = useState('');
   const [pdfBusy, setPdfBusy] = useState<'pdf' | 'print' | null>(null);
+  const [activeTab, setActiveTab] = useState<'numerique' | 'pdf'>('numerique');
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfName, setPdfName] = useState<string | null>(null);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -115,6 +124,11 @@ export default function DevisCommandeModal({
       setTvaPct(Number(savedDevis.tva_pct ?? 19));
       setDroitTimbre(Number(savedDevis.droit_timbre ?? 1));
       setLivraison(Number(savedDevis.livraison ?? 0));
+      setPdfUrl(savedDevis.pdf_url ?? null);
+      setPdfName(savedDevis.pdf_name ?? null);
+      if (savedDevis.pdf_url && Number(savedDevis.total_ht ?? 0) === 0) {
+        setActiveTab('pdf');
+      }
     }
     setHydrated(true);
   }, [isLoading, hydrated, savedDevis, commande]);
@@ -178,34 +192,39 @@ export default function DevisCommandeModal({
     setLignes((prev) => prev.filter((l) => l.id !== id));
   }
 
-  const saveDevis = useMutation({
-    mutationFn: async () => {
-      const payload = {
-        commande_id: commande.id,
-        numero: savedDevis?.numero || `DEV-${commande.reference}`,
-        date_devis: dateDevis || todayDateStr(),
-        client_nom: clientNom.trim(),
-        client_info: clientInfo.trim(),
-        lignes: totals.lignes.map((l) => ({
-          id: l.id,
-          produit: l.produit.trim() || 'Article',
-          quantite: l.quantite,
-          prix_unitaire_ht: l.prix_unitaire_ht,
-          prix_unitaire_ht_remise: l.prix_unitaire_ht_remise,
-        })),
-        fodec_pct: fodecPct,
-        tva_pct: tvaPct,
-        droit_timbre: totals.droit_timbre,
-        livraison: totals.livraison,
-        total_ht: totals.total_ht,
-        total_ht_remise: totals.total_ht_remise,
-        montant_fodec: totals.montant_fodec,
-        montant_tva: totals.montant_tva,
-        total_ttc: totals.total_ttc,
-        updated_by: profile?.id ?? null,
-        updated_at: new Date().toISOString(),
-      };
+  function buildDevisPayload(overrides?: { pdf_url?: string | null; pdf_name?: string | null }) {
+    return {
+      commande_id: commande.id,
+      numero: savedDevis?.numero || `DEV-${commande.reference}`,
+      date_devis: dateDevis || todayDateStr(),
+      client_nom: clientNom.trim(),
+      client_info: clientInfo.trim(),
+      lignes: totals.lignes.map((l) => ({
+        id: l.id,
+        produit: l.produit.trim() || 'Article',
+        quantite: l.quantite,
+        prix_unitaire_ht: l.prix_unitaire_ht,
+        prix_unitaire_ht_remise: l.prix_unitaire_ht_remise,
+      })),
+      fodec_pct: fodecPct,
+      tva_pct: tvaPct,
+      droit_timbre: totals.droit_timbre,
+      livraison: totals.livraison,
+      total_ht: totals.total_ht,
+      total_ht_remise: totals.total_ht_remise,
+      montant_fodec: totals.montant_fodec,
+      montant_tva: totals.montant_tva,
+      total_ttc: totals.total_ttc,
+      pdf_url: overrides && 'pdf_url' in overrides ? overrides.pdf_url : pdfUrl,
+      pdf_name: overrides && 'pdf_name' in overrides ? overrides.pdf_name : pdfName,
+      updated_by: profile?.id ?? null,
+      updated_at: new Date().toISOString(),
+    };
+  }
 
+  const saveDevis = useMutation({
+    mutationFn: async (overrides?: { pdf_url?: string | null; pdf_name?: string | null }) => {
+      const payload = buildDevisPayload(overrides);
       const { error } = await supabase
         .from('commandes_devis')
         .upsert(payload, { onConflict: 'commande_id' });
@@ -218,11 +237,49 @@ export default function DevisCommandeModal({
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
+  async function handleUploadPdf(file: File | null) {
+    if (!file || !canEdit) return;
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      toast('Veuillez sélectionner un fichier au format PDF (.pdf)', 'err');
+      return;
+    }
+    setUploadingPdf(true);
+    try {
+      const uploaded = await uploadLogoFile(file, 'devis-pdf');
+      await saveDevis.mutateAsync({ pdf_url: uploaded.url, pdf_name: uploaded.fileName });
+      setPdfUrl(uploaded.url);
+      setPdfName(uploaded.fileName);
+      setActiveTab('pdf');
+      toast(`Devis PDF « ${uploaded.fileName} » enregistré ✔`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur lors de l’import du PDF', 'err');
+    } finally {
+      setUploadingPdf(false);
+      if (pdfInputRef.current) pdfInputRef.current.value = '';
+    }
+  }
+
+  async function handleRemovePdf() {
+    if (!canEdit || !pdfUrl) return;
+    setUploadingPdf(true);
+    try {
+      await saveDevis.mutateAsync({ pdf_url: null, pdf_name: null });
+      setPdfUrl(null);
+      setPdfName(null);
+      toast('Devis PDF retiré ✔', 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur lors de la suppression du PDF', 'err');
+    } finally {
+      setUploadingPdf(false);
+    }
+  }
+
   async function handleExport(mode: 'pdf' | 'print') {
     setPdfBusy(mode);
     try {
       if (canEdit) {
-        await saveDevis.mutateAsync();
+        await saveDevis.mutateAsync(undefined);
       }
       const pdfData = {
         reference: commande.reference,
@@ -270,6 +327,11 @@ export default function DevisCommandeModal({
                 ✔ Enregistré
               </span>
             )}
+            {pdfUrl && (
+              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-800">
+                📎 PDF joint
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -281,10 +343,130 @@ export default function DevisCommandeModal({
           </button>
         </div>
 
-        {/* Corps fidèle au modèle SOCIETE TENUE PRO SK */}
+        {/* Sélecteur mode : Devis numérique ou Devis PDF importé */}
+        <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 py-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('numerique')}
+            className={`min-h-[34px] rounded-lg px-3 text-xs font-bold transition-colors ${
+              activeTab === 'numerique'
+                ? 'bg-ink text-white shadow-sm'
+                : 'border border-gray-200 bg-surface text-gray-700 hover:border-ink hover:text-ink'
+            }`}
+          >
+            🧾 Devis numérique
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('pdf')}
+            className={`flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
+              activeTab === 'pdf'
+                ? 'bg-brand text-white shadow-sm'
+                : 'border border-gray-200 bg-surface text-gray-700 hover:border-brand hover:text-brand'
+            }`}
+          >
+            <span>📎 Devis PDF</span>
+            {pdfUrl && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                  activeTab === 'pdf' ? 'bg-white/20 text-white' : 'bg-green-100 text-green-800'
+                }`}
+              >
+                ✔
+              </span>
+            )}
+          </button>
+          <input
+            ref={pdfInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={(e) => void handleUploadPdf(e.target.files?.[0] ?? null)}
+          />
+        </div>
+
+        {/* Corps fidèle au modèle SOCIETE TENUE PRO SK ou PDF importé */}
         {isLoading ? (
           <div className="p-8">
             <Spinner />
+          </div>
+        ) : activeTab === 'pdf' ? (
+          <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-6">
+            {pdfUrl ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-xs">
+                  <div className="min-w-0 flex-1 truncate font-bold text-indigo-950">
+                    📄 {pdfName || `Devis-${commande.reference}.pdf`}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <a
+                      href={pdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[32px] items-center rounded-md border border-indigo-300 bg-white px-2.5 text-xs font-bold text-indigo-900 hover:bg-indigo-100"
+                    >
+                      ↗ Ouvrir
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void downloadLogoFile(pdfUrl, pdfName || `Devis-${commande.reference}.pdf`)}
+                      className="inline-flex min-h-[32px] items-center rounded-md bg-ink px-2.5 text-xs font-bold text-white hover:bg-gray-800"
+                    >
+                      ⬇ Télécharger
+                    </button>
+                    {canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={uploadingPdf}
+                          onClick={() => pdfInputRef.current?.click()}
+                          className="inline-flex min-h-[32px] items-center rounded-md border border-gray-300 bg-white px-2.5 text-xs font-bold text-ink hover:border-brand hover:text-brand disabled:opacity-50"
+                        >
+                          {uploadingPdf ? 'Import…' : '🔄 Remplacer'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={uploadingPdf}
+                          onClick={() => void handleRemovePdf()}
+                          className="inline-flex min-h-[32px] items-center rounded-md border border-red-200 bg-white px-2.5 text-xs font-bold text-brand hover:bg-red-50 disabled:opacity-50"
+                        >
+                          🗑 Retirer
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <iframe
+                  src={pdfUrl}
+                  title={pdfName || `Devis ${commande.reference}`}
+                  className="h-[58vh] min-h-[360px] w-full rounded-xl border border-gray-200 bg-gray-50"
+                />
+              </>
+            ) : (
+              <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-gray-300 bg-surface/60 px-6 py-12 text-center">
+                <div className="text-3xl">📄</div>
+                <div className="max-w-md">
+                  <div className="text-sm font-bold text-ink">
+                    {canEdit ? 'Insérer un devis au format PDF (optionnel)' : 'Aucun devis PDF importé'}
+                  </div>
+                  <p className="mt-1 text-xs text-gray-600">
+                    {canEdit
+                      ? 'Vous pouvez importer un devis PDF déjà préparé à la place ou en complément du devis numérique.'
+                      : 'Aucun fichier PDF n’a été joint à ce devis pour le moment.'}
+                  </p>
+                </div>
+                {canEdit && (
+                  <Btn
+                    type="button"
+                    disabled={uploadingPdf}
+                    onClick={() => pdfInputRef.current?.click()}
+                    className="!min-h-[40px] px-4 text-xs font-bold"
+                  >
+                    {uploadingPdf ? 'Importation en cours…' : '📎 Choisir un fichier PDF'}
+                  </Btn>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
@@ -575,38 +757,65 @@ export default function DevisCommandeModal({
 
         {/* Barre d'actions */}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-gray-200 bg-surface px-4 py-3">
-          {canEdit && (
-            <Btn
-              type="button"
-              variant="ghost"
-              disabled={saveDevis.isPending || pdfBusy !== null}
-              onClick={() =>
-                saveDevis.mutate(undefined, {
-                  onSuccess: () => toast('Devis enregistré ✔', 'ok'),
-                })
-              }
-              className="!min-h-[36px] text-xs font-bold"
-            >
-              {saveDevis.isPending ? 'Enregistrement…' : '💾 Enregistrer'}
-            </Btn>
+          {activeTab === 'pdf' ? (
+            <>
+              {canEdit && (
+                <Btn
+                  type="button"
+                  variant={pdfUrl ? 'ghost' : 'primary'}
+                  disabled={uploadingPdf}
+                  onClick={() => pdfInputRef.current?.click()}
+                  className="!min-h-[36px] text-xs font-bold"
+                >
+                  {uploadingPdf ? 'Importation…' : pdfUrl ? '🔄 Remplacer le PDF' : '📎 Importer un PDF'}
+                </Btn>
+              )}
+              {pdfUrl && (
+                <Btn
+                  type="button"
+                  onClick={() => void downloadLogoFile(pdfUrl, pdfName || `Devis-${commande.reference}.pdf`)}
+                  className="!min-h-[36px] text-xs font-bold"
+                >
+                  ⬇ Télécharger le PDF
+                </Btn>
+              )}
+            </>
+          ) : (
+            <>
+              {canEdit && (
+                <Btn
+                  type="button"
+                  variant="ghost"
+                  disabled={saveDevis.isPending || pdfBusy !== null}
+                  onClick={() =>
+                    saveDevis.mutate(undefined, {
+                      onSuccess: () => toast('Devis enregistré ✔', 'ok'),
+                    })
+                  }
+                  className="!min-h-[36px] text-xs font-bold"
+                >
+                  {saveDevis.isPending ? 'Enregistrement…' : '💾 Enregistrer'}
+                </Btn>
+              )}
+              <Btn
+                type="button"
+                variant="ghost"
+                disabled={pdfBusy !== null || saveDevis.isPending}
+                onClick={() => void handleExport('print')}
+                className="!min-h-[36px] text-xs font-bold"
+              >
+                {pdfBusy === 'print' ? 'Ouverture…' : '🖨 Imprimer'}
+              </Btn>
+              <Btn
+                type="button"
+                disabled={pdfBusy !== null || saveDevis.isPending}
+                onClick={() => void handleExport('pdf')}
+                className="!min-h-[36px] text-xs font-bold"
+              >
+                {pdfBusy === 'pdf' ? 'Génération…' : '⬇ Télécharger PDF'}
+              </Btn>
+            </>
           )}
-          <Btn
-            type="button"
-            variant="ghost"
-            disabled={pdfBusy !== null || saveDevis.isPending}
-            onClick={() => void handleExport('print')}
-            className="!min-h-[36px] text-xs font-bold"
-          >
-            {pdfBusy === 'print' ? 'Ouverture…' : '🖨 Imprimer'}
-          </Btn>
-          <Btn
-            type="button"
-            disabled={pdfBusy !== null || saveDevis.isPending}
-            onClick={() => void handleExport('pdf')}
-            className="!min-h-[36px] text-xs font-bold"
-          >
-            {pdfBusy === 'pdf' ? 'Génération…' : '⬇ Télécharger PDF'}
-          </Btn>
         </div>
       </div>
     </div>
