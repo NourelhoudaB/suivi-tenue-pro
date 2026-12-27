@@ -207,6 +207,7 @@ export function ReservationsStockPanel({
   const [partialLineId, setPartialLineId] = useState<string | null>(null);
   const [partialDispo, setPartialDispo] = useState('');
   const [sendPersoBusyId, setSendPersoBusyId] = useState<string | null>(null);
+  const [openMenuLineId, setOpenMenuLineId] = useState<string | null>(null);
 
   async function sendReservedToPerso(
     ln: {
@@ -252,7 +253,7 @@ export function ReservationsStockPanel({
         .single();
       if (tErr) throw tErr;
       if (newT?.id) {
-        await supabase.from('tache_details').insert({
+        const { error: dErr } = await supabase.from('tache_details').insert({
           tache_id: newT.id,
           tissu_couleur: ln.couleur || '',
           tailles: [{ taille: `${ln.taille || 'U'}${ln.couleur ? ` (${ln.couleur})` : ''}`, quantite: qte }],
@@ -266,11 +267,18 @@ export function ReservationsStockPanel({
             type_marquage: target === 'broderie' ? 'Broderie' : 'DTF',
           },
         });
+        if (dErr) throw dErr;
       }
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       toast(`Stock réservé envoyé en ${target === 'broderie' ? 'Broderie' : 'DTF'} (${qte} pcs) ✔`, 'ok');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erreur envoi personnalisation', 'err');
+      const msg =
+        e instanceof Error
+          ? e.message
+          : typeof e === 'object' && e !== null && 'message' in e && typeof (e as { message?: unknown }).message === 'string'
+            ? (e as { message: string }).message
+            : 'Erreur envoi personnalisation';
+      toast(msg, 'err');
     } finally {
       setSendPersoBusyId(null);
     }
@@ -1500,8 +1508,8 @@ export function ReservationsStockPanel({
                   {isOpen && (
                     <div className="flex flex-col gap-2.5 border-t border-gray-200 bg-surface/40 p-3">
                       {[...byArt.entries()].map(([artName, artLines]) => (
-                        <div key={artName} className="overflow-hidden rounded-md border border-gray-200 bg-white">
-                          <div className="flex items-center justify-between gap-2 border-b border-gray-100 bg-surface/70 px-3 py-1.5">
+                        <div key={artName} className="rounded-md border border-gray-200 bg-white">
+                          <div className="flex items-center justify-between gap-2 rounded-t-md border-b border-gray-100 bg-surface/70 px-3 py-1.5">
                             <span className="font-bold capitalize text-ink">{artName}</span>
                             <span className="text-[11px] font-semibold text-gray-600">
                               {artLines.reduce((s, l) => s + l.quantite, 0)} pcs
@@ -1514,39 +1522,52 @@ export function ReservationsStockPanel({
                               const isPerso = ln.type_ligne === 'personnalise';
                               const isPartialOpen = partialLineId === ln.id;
                               const alreadyDone = ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours';
+                              const hasReserved = ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.qte_reservee > 0;
+                              const hasMissing = ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours' || ln.qte_manquante > 0;
+                              const qteRes = ln.qte_reservee > 0 ? ln.qte_reservee : ln.quantite;
+                              const qteManq = ln.qte_manquante > 0 ? ln.qte_manquante : ln.quantite;
+                              const isMenuOpen = openMenuLineId === ln.id;
+                              const hasMenuItems =
+                                (hasReserved && hasMissing) ||
+                                (Boolean(ln.reservation_id) && hasReserved) ||
+                                hasMissing;
                               return (
-                                <div key={ln.id} className="flex flex-col gap-2 px-3 py-2">
+                                <div key={ln.id} className="flex flex-col gap-2 px-3 py-2.5">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className="rounded bg-gray-100 px-1.5 py-0.5 font-semibold text-gray-700">
-                                        🎨 {ln.couleur || '—'}
+                                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                                      <span className="font-medium text-gray-600">
+                                        {ln.couleur || '—'}
                                       </span>
-                                      <span className="rounded bg-surface px-1.5 py-0.5 font-bold text-ink">
-                                        T. {ln.taille} × {ln.quantite}
+                                      <span className="text-gray-300">·</span>
+                                      <span className="font-bold text-ink">
+                                        T. {ln.taille}
+                                      </span>
+                                      <span className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink">
+                                        × {ln.quantite}
                                       </span>
                                       {ln.qte_reservee > 0 && ln.qte_manquante > 0 ? (
-                                        <span className="rounded border border-orange-400 bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-900">
-                                          ⚡ {ln.qte_reservee} rés. · manque {ln.qte_manquante}
+                                        <span className="rounded-full border border-orange-300 bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-800">
+                                          {ln.qte_reservee} rés. · {ln.qte_manquante} manque
                                         </span>
                                       ) : (
-                                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUT_LIGNE_CLASSES[ln.statut_ligne] ?? ''}`}>
+                                        <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUT_LIGNE_CLASSES[ln.statut_ligne] ?? ''}`}>
                                           {STATUT_LIGNE_LABELS[ln.statut_ligne] ?? ln.statut_ligne}
                                         </span>
                                       )}
-                                      {!isPerso && pf && (
-                                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${dispo >= ln.quantite ? 'bg-green-100 text-green-800' : 'bg-red-50 text-brand'}`}>
+                                      {!isPerso && pf && !alreadyDone && (
+                                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${dispo >= ln.quantite ? 'bg-green-50 text-green-700' : 'bg-red-50 text-brand'}`}>
                                           Stock : {dispo}
                                         </span>
                                       )}
                                     </div>
 
                                     {!alreadyDone && canConfirmStock ? (
-                                      <div className="flex flex-wrap gap-1.5">
+                                      <div className="flex flex-wrap items-center gap-1.5">
                                         <button
                                           type="button"
                                           disabled={confirmerLigneStock.isPending}
                                           onClick={() => confirmerLigneStock.mutate({ ln, mode: 'existe' })}
-                                          className="min-h-[30px] rounded bg-green-600 px-2.5 text-[11px] font-semibold text-white hover:bg-green-700 disabled:opacity-40"
+                                          className="min-h-[30px] rounded-md bg-green-600 px-2.5 text-[11px] font-semibold text-white hover:bg-green-700 disabled:opacity-40"
                                         >
                                           ✔ Existe ({ln.quantite})
                                         </button>
@@ -1558,86 +1579,162 @@ export function ReservationsStockPanel({
                                               setPartialLineId(isPartialOpen ? null : ln.id);
                                               setPartialDispo(String(Math.min(ln.quantite - 1, Math.max(1, dispo))));
                                             }}
-                                            className="min-h-[30px] rounded border border-orange-400 bg-orange-50 px-2 text-[11px] font-semibold text-orange-900 hover:bg-orange-100 disabled:opacity-40"
+                                            className="min-h-[30px] rounded-md border border-orange-300 bg-white px-2.5 text-[11px] font-semibold text-orange-800 hover:bg-orange-50 disabled:opacity-40"
                                           >
-                                            ⚡ Partiel
+                                            Partiel
                                           </button>
                                         )}
                                         <button
                                           type="button"
                                           disabled={confirmerLigneStock.isPending}
                                           onClick={() => confirmerLigneStock.mutate({ ln, mode: 'rupture' })}
-                                          className="min-h-[30px] rounded border border-brand bg-red-50 px-2 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white disabled:opacity-40"
+                                          className="min-h-[30px] rounded-md border border-red-200 bg-white px-2.5 text-[11px] font-semibold text-brand hover:bg-red-50 disabled:opacity-40"
                                         >
-                                          ⚠ Rupture
+                                          Rupture
                                         </button>
                                       </div>
                                     ) : canConfirmStock && (
-                                      <div className="flex flex-wrap gap-1.5">
-                                        {(ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.qte_reservee > 0) && (
-                                          <>
+                                      <div className="relative flex items-center gap-1.5">
+                                        {/* Action principale unique selon l'état */}
+                                        {hasMissing ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenMenuLineId(null);
+                                              const opening = editRuptureLineId !== ln.id;
+                                              setEditRuptureLineId(opening ? ln.id : null);
+                                              if (opening) {
+                                                setRuptureAction('resolu_production');
+                                                setRuptureQteDispo(String(Math.min(ln.quantite - 1, Math.max(1, ln.qte_reservee || 1))));
+                                                setRuptureNote('');
+                                              }
+                                            }}
+                                            className={`min-h-[30px] rounded-md border px-2.5 text-[11px] font-semibold transition-colors ${
+                                              editRuptureLineId === ln.id
+                                                ? 'border-gray-300 bg-gray-100 text-gray-700'
+                                                : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-600 hover:text-white'
+                                            }`}
+                                          >
+                                            {editRuptureLineId === ln.id ? 'Fermer' : 'Mettre à jour'}
+                                          </button>
+                                        ) : hasReserved ? (
+                                          <div className="inline-flex overflow-hidden rounded-md border border-gray-200 bg-white text-[11px] font-semibold">
                                             <button
                                               type="button"
                                               disabled={sendPersoBusyId === `${ln.id}-broderie`}
                                               onClick={() => sendReservedToPerso(ln, 'broderie')}
-                                              className="min-h-[28px] rounded border border-purple-300 bg-purple-50 px-2 text-[11px] font-semibold text-purple-900 hover:bg-purple-600 hover:text-white disabled:opacity-40"
+                                              className="min-h-[28px] px-2.5 text-gray-700 hover:bg-purple-50 hover:text-purple-800 disabled:opacity-40"
                                             >
-                                              🧵 → Broderie
+                                              → Broderie
                                             </button>
+                                            <span className="w-px bg-gray-200" />
                                             <button
                                               type="button"
                                               disabled={sendPersoBusyId === `${ln.id}-dtf`}
                                               onClick={() => sendReservedToPerso(ln, 'dtf')}
-                                              className="min-h-[28px] rounded border border-indigo-300 bg-indigo-50 px-2 text-[11px] font-semibold text-indigo-900 hover:bg-indigo-600 hover:text-white disabled:opacity-40"
+                                              className="min-h-[28px] px-2.5 text-gray-700 hover:bg-indigo-50 hover:text-indigo-800 disabled:opacity-40"
                                             >
-                                              🖨 → DTF
+                                              → DTF
                                             </button>
-                                          </>
-                                        )}
-                                        {ln.reservation_id && (ln.statut_ligne === 'reserve' || ln.statut_ligne === 'disponible' || ln.qte_reservee > 0) && (
-                                          <button
-                                            type="button"
-                                            disabled={reaffecterRes.isPending}
-                                            onClick={() => {
-                                              if (confirm('Retirer cette réservation et remettre les pièces en stock pour une autre commande ?')) {
-                                                reaffecterRes.mutate({ resId: ln.reservation_id!, targetCmdId: null });
-                                              }
-                                            }}
-                                            className="min-h-[28px] rounded border border-amber-400 bg-amber-50 px-2 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-40"
-                                          >
-                                            ↩ Retirer rés.
-                                          </button>
-                                        )}
-                                        {(ln.statut_ligne === 'en_rupture' || ln.statut_ligne === 'reassort_en_cours' || ln.qte_manquante > 0) && (
+                                          </div>
+                                        ) : null}
+
+                                        {/* Menu secondaire regroupé */}
+                                        {hasMenuItems && (
                                           <>
                                             <button
                                               type="button"
-                                              onClick={() => {
-                                                const opening = editRuptureLineId !== ln.id;
-                                                setEditRuptureLineId(opening ? ln.id : null);
-                                                if (opening) {
-                                                  setRuptureAction('resolu_production');
-                                                  setRuptureQteDispo(String(Math.min(ln.quantite - 1, Math.max(1, ln.qte_reservee || 1))));
-                                                  setRuptureNote('');
-                                                }
-                                              }}
-                                              className="min-h-[28px] rounded border border-emerald-500 bg-emerald-50 px-2 text-[11px] font-bold text-emerald-900 hover:bg-emerald-600 hover:text-white"
+                                              aria-label="Plus d'actions"
+                                              onClick={() => setOpenMenuLineId(isMenuOpen ? null : ln.id)}
+                                              className={`flex h-[30px] w-[30px] items-center justify-center rounded-md border text-sm font-bold transition-colors ${
+                                                isMenuOpen
+                                                  ? 'border-gray-400 bg-gray-100 text-ink'
+                                                  : 'border-gray-200 bg-white text-gray-500 hover:border-gray-300 hover:text-ink'
+                                              }`}
                                             >
-                                              {editRuptureLineId === ln.id ? 'Fermer' : '✏ Modifier rupture'}
+                                              ⋯
                                             </button>
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                openSupplierAlertFor(
-                                                  `${ln.modeles?.nom ?? 'Article'}${ln.couleur ? ` ${ln.couleur}` : ''}${ln.taille ? ` T.${ln.taille}` : ''}`,
-                                                  ln.qte_manquante || ln.quantite,
-                                                  ln.commandes?.reference,
-                                                )
-                                              }
-                                              className="min-h-[28px] rounded border border-brand bg-red-50 px-2 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white"
-                                            >
-                                              📞 Fournisseur
-                                            </button>
+                                            {isMenuOpen && (
+                                              <>
+                                                <div
+                                                  className="fixed inset-0 z-20"
+                                                  onClick={() => setOpenMenuLineId(null)}
+                                                />
+                                                <div className="absolute right-0 top-9 z-30 w-56 rounded-lg border border-gray-200 bg-white py-1.5 shadow-lg">
+                                                  {hasReserved && hasMissing && (
+                                                    <>
+                                                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-400">
+                                                        Pièces réservées ({qteRes} pcs)
+                                                      </div>
+                                                      <button
+                                                        type="button"
+                                                        disabled={sendPersoBusyId === `${ln.id}-broderie`}
+                                                        onClick={() => {
+                                                          setOpenMenuLineId(null);
+                                                          sendReservedToPerso(ln, 'broderie');
+                                                        }}
+                                                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-ink hover:bg-purple-50 hover:text-purple-900 disabled:opacity-40"
+                                                      >
+                                                        <span>→ Envoyer en Broderie</span>
+                                                      </button>
+                                                      <button
+                                                        type="button"
+                                                        disabled={sendPersoBusyId === `${ln.id}-dtf`}
+                                                        onClick={() => {
+                                                          setOpenMenuLineId(null);
+                                                          sendReservedToPerso(ln, 'dtf');
+                                                        }}
+                                                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-ink hover:bg-indigo-50 hover:text-indigo-900 disabled:opacity-40"
+                                                      >
+                                                        <span>→ Envoyer en DTF</span>
+                                                      </button>
+                                                    </>
+                                                  )}
+                                                  {hasMissing && (
+                                                    <>
+                                                      {hasReserved && <div className="my-1 border-t border-gray-100" />}
+                                                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-400">
+                                                        Pièces manquantes ({qteManq} pcs)
+                                                      </div>
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                          setOpenMenuLineId(null);
+                                                          openSupplierAlertFor(
+                                                            `${ln.modeles?.nom ?? 'Article'}${ln.couleur ? ` ${ln.couleur}` : ''}${ln.taille ? ` T.${ln.taille}` : ''}`,
+                                                            qteManq,
+                                                            ln.commandes?.reference,
+                                                          );
+                                                        }}
+                                                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-brand hover:bg-red-50"
+                                                      >
+                                                        <span>Alerter le fournisseur</span>
+                                                      </button>
+                                                    </>
+                                                  )}
+                                                  {ln.reservation_id && hasReserved && (
+                                                    <>
+                                                      {(hasMissing || (hasReserved && hasMissing)) && (
+                                                        <div className="my-1 border-t border-gray-100" />
+                                                      )}
+                                                      <button
+                                                        type="button"
+                                                        disabled={reaffecterRes.isPending}
+                                                        onClick={() => {
+                                                          setOpenMenuLineId(null);
+                                                          if (confirm('Retirer cette réservation et remettre les pièces en stock pour une autre commande ?')) {
+                                                            reaffecterRes.mutate({ resId: ln.reservation_id!, targetCmdId: null });
+                                                          }
+                                                        }}
+                                                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-40"
+                                                      >
+                                                        <span>↩ Retirer la réservation</span>
+                                                      </button>
+                                                    </>
+                                                  )}
+                                                </div>
+                                              </>
+                                            )}
                                           </>
                                         )}
                                       </div>

@@ -108,7 +108,7 @@ function FicheEtiquetageCard({
         .single();
       if (tErr) throw tErr;
       if (newT?.id) {
-        await supabase.from('tache_details').insert({
+        const { error: dErr } = await supabase.from('tache_details').insert({
           tache_id: newT.id,
           tissu_ref: d?.tissu_ref ?? '',
           tissu_couleur: d?.tissu_couleur ?? '',
@@ -120,6 +120,7 @@ function FicheEtiquetageCard({
             type_marquage: target === 'broderie' ? 'Broderie' : 'DTF',
           },
         });
+        if (dErr) throw dErr;
       }
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       await recordLastUpdate(
@@ -129,7 +130,13 @@ function FicheEtiquetageCard({
       );
       toast(`Pièces semi-finies envoyées en ${target === 'broderie' ? 'Broderie' : 'DTF'} ✔`, 'ok');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erreur envoi personnalisation', 'err');
+      const msg =
+        e instanceof Error
+          ? e.message
+          : typeof e === 'object' && e !== null && 'message' in e && typeof (e as { message?: unknown }).message === 'string'
+            ? (e as { message: string }).message
+            : 'Erreur envoi personnalisation';
+      toast(msg, 'err');
     } finally {
       setSendingPerso(false);
     }
