@@ -82,6 +82,17 @@ export default function Layout() {
               )}
               {profile && (
                 <Link
+                  to="/formation"
+                  className="flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/90 px-2 text-xs font-bold text-indigo-900 transition-colors hover:border-indigo-500 hover:bg-indigo-700 hover:text-white sm:min-h-[38px] sm:px-2.5"
+                  aria-label="Centre de Formation & Aide"
+                  title="Centre de Formation Tenue Pro — Guide de mon poste (FR / تونسي)"
+                >
+                  <span>🎓</span>
+                  <span className="hidden sm:inline">Formation</span>
+                </Link>
+              )}
+              {profile && (
+                <Link
                   to="/mission-du-jour"
                   className="relative flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50/90 px-2 text-xs font-semibold text-amber-950 transition-colors hover:border-brand hover:text-brand sm:min-h-[38px] sm:px-2.5"
                   aria-label="Mission du jour"

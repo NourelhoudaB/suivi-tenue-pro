@@ -55,6 +55,7 @@ const DemandesAchat = lazy(() => import('./pages/DemandesAchat'));
 const Finance = lazy(() => import('./pages/Finance'));
 const Finition = lazy(() => import('./pages/Finition'));
 const AlertesChangement = lazy(() => import('./pages/AlertesChangement'));
+const Formation = lazy(() => import('./pages/Formation'));
 
 function ForcePasswordChange({ onDone, onSignOut }: { onDone: () => void; onSignOut: () => void }) {
   const [pwd, setPwd] = useState('');
@@ -198,6 +199,7 @@ export default function App() {
           <Route path="tableau" element={<Guard roles={R.tableau}><Tableau /></Guard>} />
           <Route path="alertes" element={<Alertes />} />
           <Route path="mission-du-jour" element={<MissionDuJour />} />
+          <Route path="formation" element={<Formation />} />
           <Route path="demandes-achat" element={<DemandesAchat />} />
           <Route path="finance" element={<Guard roles={R.finance}><Finance /></Guard>} />
           <Route path="finition" element={<Guard roles={R.finition}><Finition /></Guard>} />

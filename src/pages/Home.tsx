@@ -767,6 +767,27 @@ export default function Home() {
           <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Notifications atelier" badge={unreadNotifs} />
         </>
       )}
+
+      {/* Accès universel au Centre de Formation Tenue Pro pour tous les postes */}
+      <Link
+        to="/formation"
+        className="flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-indigo-950 shadow-sm transition-colors hover:border-indigo-400 hover:bg-indigo-100/70"
+      >
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-700 text-lg text-white">
+            🎓
+          </span>
+          <div>
+            <div className="font-serif text-sm font-bold text-indigo-950">
+              Centre de Formation — {ROLE_LABELS[r]} (FR / تونسي)
+            </div>
+            <div className="text-[11px] text-indigo-900/80">
+              Ma formation · Checklist du jour · Aide boutons · Erreurs · Tutoriels · Test de validation
+            </div>
+          </div>
+        </div>
+        <IconChevron width={18} height={18} />
+      </Link>
     </div>
   );
 }
