@@ -2,39 +2,52 @@ import { describe, expect, it } from 'vitest';
 import {
   detectPersoCibleFromLignes,
   getTaskDeliveryDate,
+  getTaskOriginPriority,
   isTaskPersonnalisee,
   sortImpressionTasks,
   validateEtiquetageSplit,
 } from './impressionSort';
 
 describe('impressionSort & etiquetage split', () => {
-  it('sorts urgent first, then personnalise before standard, then earliest delivery date', () => {
-    const mk = (id: string, priorite: 'haute' | 'normale', typeLigne: string, deliv: string | null) => ({
+  it('sorts P1 (production after traceur) before P2 (stock), and within each: urgent first then earliest delivery date', () => {
+    const mk = (
+      id: string,
+      priorite: 'haute' | 'normale',
+      circuit: 'production' | 'stock',
+      deliv: string | null,
+    ) => ({
       id,
       priorite,
+      circuit_perso: circuit,
+      origine_note: circuit === 'stock' ? 'Circuit Stock → DTF' : 'Tracé terminé → DTF',
       nature_production: null,
       created_at: '2026-12-26T10:00:00Z',
       commandes: { reference: id, date_livraison: deliv },
-      tache_details: { extras: { type_ligne: typeLigne } } as never,
+      tache_details: { extras: { type_ligne: circuit === 'stock' ? 'standard' : 'personnalise' } } as never,
     });
 
     const items = [
-      mk('std-soon', 'normale', 'standard', '2026-12-27'),
-      mk('perso-late', 'normale', 'personnalise', '2026-12-30'),
-      mk('perso-soon', 'normale', 'personnalise', '2026-12-28'),
-      mk('urg-std', 'haute', 'standard', '2026-12-29'),
-      mk('urg-perso', 'haute', 'personnalise', '2026-12-31'),
-      mk('perso-nodate', 'normale', 'personnalise', null),
+      mk('p2-urg', 'haute', 'stock', '2026-12-27'),
+      mk('p2-soon', 'normale', 'stock', '2026-12-28'),
+      mk('p1-late', 'normale', 'production', '2026-12-30'),
+      mk('p1-soon', 'normale', 'production', '2026-12-28'),
+      mk('p1-urg-late', 'haute', 'production', '2026-12-31'),
+      mk('p1-urg-soon', 'haute', 'production', '2026-12-29'),
+      mk('p1-nodate', 'normale', 'production', null),
     ];
+
+    expect(getTaskOriginPriority(items[0])).toBe(2);
+    expect(getTaskOriginPriority(items[2])).toBe(1);
 
     const sorted = sortImpressionTasks(items).map((x) => x.id);
     expect(sorted).toEqual([
-      'urg-perso',
-      'urg-std',
-      'perso-soon',
-      'perso-late',
-      'perso-nodate',
-      'std-soon',
+      'p1-urg-soon',
+      'p1-urg-late',
+      'p1-soon',
+      'p1-late',
+      'p1-nodate',
+      'p2-urg',
+      'p2-soon',
     ]);
   });
 

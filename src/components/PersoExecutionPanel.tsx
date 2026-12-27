@@ -15,6 +15,9 @@ interface PersoExecutionPanelProps {
   userName: string;
   serviceLabel: string; // Ex: 'Broderie' | 'Presse 1' | 'DTF'
   defaultSourceType?: 'etiquetage' | 'stock';
+  etapeReception?: 'impression' | 'presse';
+  receptionOnly?: boolean;
+  blockStartReason?: string | null;
   readOnly?: boolean;
 }
 
@@ -24,6 +27,9 @@ export function PersoExecutionPanel({
   userName,
   serviceLabel,
   defaultSourceType,
+  etapeReception = 'presse',
+  receptionOnly = false,
+  blockStartReason = null,
   readOnly = false,
 }: PersoExecutionPanelProps) {
   const qc = useQueryClient();
@@ -33,10 +39,13 @@ export function PersoExecutionPanel({
 
   const commandeRef = ex.commande_ref || task.commandes?.reference || '';
   const defaultArticle = task.modele || task.titre;
-  const qtePrevueTotale =
+  const qteEnvoyeePresse = Number(ex.qte_envoyee_presse) || 0;
+  const baseQtePrevue =
     (d?.quantite_prevue && d.quantite_prevue > 0
       ? d.quantite_prevue
       : (d?.tailles ?? []).reduce((s, t) => s + (Number(t.quantite) || 0), 0)) || 0;
+  const qtePrevueTotale =
+    etapeReception === 'presse' && qteEnvoyeePresse > 0 ? qteEnvoyeePresse : baseQtePrevue;
 
   const inferredSource: 'etiquetage' | 'stock' =
     defaultSourceType ??
@@ -60,8 +69,8 @@ export function PersoExecutionPanel({
   const [partialQte, setPartialQte] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // 1. Réceptions enregistrées pour cette tâche
-  const { data: receptions = [] } = useQuery({
+  // 1. Réceptions enregistrées pour cette tâche (filtrées par étape : impression vs presse)
+  const { data: allReceptions = [] } = useQuery({
     queryKey: ['taches_receptions_pieces', task.id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -73,6 +82,10 @@ export function PersoExecutionPanel({
       return (data ?? []) as TacheReceptionPiece[];
     },
   });
+  const receptions = useMemo(
+    () => allReceptions.filter((r) => (r.etape_reception ?? 'presse') === etapeReception),
+    [allReceptions, etapeReception],
+  );
 
   // 2. Historique des pauses pour cette tâche
   const { data: pauses = [] } = useQuery({
@@ -98,6 +111,19 @@ export function PersoExecutionPanel({
       ? receptions[0].source_type
       : inferredSource);
   const resteARecevoir = Math.max(0, qtePrevueTotale - totalRecu);
+  const ecartCumule = totalRecu - qtePrevueTotale;
+  const senderRoleForEcart =
+    etapeReception === 'impression'
+      ? 'responsable_stock'
+      : sourceType === 'stock'
+        ? 'responsable_impression'
+        : 'etiquetage';
+  const senderLabelForEcart =
+    senderRoleForEcart === 'responsable_stock'
+      ? 'Responsable Stock'
+      : senderRoleForEcart === 'responsable_impression'
+        ? 'Responsable Impression'
+        : 'Étiquetage';
   const activePause = pauses.find((p) => !p.resumed_at) ?? null;
 
   const isDone = task.statut === 'termine' || task.etat_perso === 'termine';
@@ -146,6 +172,8 @@ export function PersoExecutionPanel({
         taille: recTaille.trim(),
         source_type: sourceType,
         type_piece: typePiece,
+        etape_reception: etapeReception,
+        expediteur_role: senderRoleForEcart,
         qte_prevue: qtePrevueTotale,
         qte_recue: qteVal,
         ecart_signale: signalerEcart,
@@ -155,20 +183,19 @@ export function PersoExecutionPanel({
       });
       if (error) throw error;
 
-      // Passer etat_perso de 'a_venir' à 'pret_a_demarrer' dès réception
-      if (task.statut === 'a_faire' && task.etat_perso !== 'pret_a_demarrer') {
+      // Passer etat_perso de 'a_venir' à 'pret_a_demarrer' dès réception (côté presse/broderie)
+      if (!receptionOnly && task.statut === 'a_faire' && task.etat_perso !== 'pret_a_demarrer') {
         await supabase.from('taches_jour').update({ etat_perso: 'pret_a_demarrer' }).eq('id', task.id);
       }
 
       if (signalerEcart) {
-        const senderRole = sourceType === 'stock' ? 'responsable_stock' : 'etiquetage';
         const diff = nextTotalRecu - qtePrevueTotale;
         await notifyRoles(
-          ['ordo', senderRole],
+          ['ordo', senderRoleForEcart],
           'ecart_reception',
           `⚠ Écart réception ${serviceLabel} (${commandeRef || art})`,
           `${art}${recCouleur ? ` · ${recCouleur}` : ''}${recTaille ? ` · T.${recTaille}` : ''} — Prévu : ${qtePrevueTotale} pcs, Reçu : ${nextTotalRecu} pcs (écart ${diff >= 0 ? `+${diff}` : diff}). ${recNote.trim()}`.trim(),
-          '/plan-du-jour',
+          senderRoleForEcart === 'responsable_impression' ? '/etape/impression' : '/plan-du-jour',
         );
       }
 
@@ -186,9 +213,9 @@ export function PersoExecutionPanel({
       setSignalerEcart(false);
       toast(
         signalerEcart
-          ? `Réception enregistrée (+${qteVal} pcs) et écart signalé à Ordo & ${sourceType === 'stock' ? 'Responsable Stock' : 'Étiquetage'} ⚠`
+          ? `Réception enregistrée (+${qteVal} pcs) et écart signalé à Ordo & ${senderLabelForEcart} ⚠`
           : hasEcart
-            ? `Réception partielle enregistrée (+${qteVal} pcs · reste ${Math.max(0, qtePrevueTotale - nextTotalRecu)} pcs) ✔`
+            ? `Réception partielle enregistrée (+${qteVal} pcs · écart ${nextTotalRecu - qtePrevueTotale >= 0 ? `+${nextTotalRecu - qtePrevueTotale}` : nextTotalRecu - qtePrevueTotale} pcs) ✔`
             : `Réception complète confirmée (${nextTotalRecu} pcs) ✔`,
         'ok',
       );
@@ -200,6 +227,9 @@ export function PersoExecutionPanel({
   }
 
   async function handleStart() {
+    if (blockStartReason) {
+      return toast(blockStartReason, 'err');
+    }
     if (totalRecu <= 0 && task.statut === 'a_faire') {
       return toast('Déclarez d’abord les pièces reçues avant de démarrer (démarrage limité aux quantités reçues)', 'err');
     }
@@ -383,8 +413,18 @@ export function PersoExecutionPanel({
             {ETAT_PERSO_LABELS[effectiveEtat]}
           </span>
           <span className="text-[11px] font-semibold text-gray-700">
-            Prévu <strong>{qtePrevueTotale}</strong> · Reçu <strong className="text-blue-900">{totalRecu}</strong> · Reste{' '}
-            <strong className={resteARecevoir > 0 ? 'text-amber-800' : 'text-emerald-800'}>{resteARecevoir}</strong>
+            Prévu <strong>{qtePrevueTotale}</strong> · Reçu <strong className="text-blue-900">{totalRecu}</strong> · Écart{' '}
+            <strong
+              className={
+                totalRecu === 0
+                  ? 'text-gray-500'
+                  : ecartCumule === 0
+                    ? 'text-emerald-800'
+                    : 'text-brand'
+              }
+            >
+              {totalRecu === 0 && qtePrevueTotale > 0 ? `−${qtePrevueTotale}` : ecartCumule > 0 ? `+${ecartCumule}` : ecartCumule}
+            </strong>
           </span>
         </div>
 
@@ -420,8 +460,8 @@ export function PersoExecutionPanel({
         </div>
       </div>
 
-      {/* Ligne 2 : Type de pièces reçues (toujours visible avant réception / fin) */}
-      {!readOnly && !isDone && (
+      {/* Ligne 2 : Type de pièces reçues (toujours visible avant réception / fin, masqué en mode réception impression) */}
+      {!readOnly && !isDone && !receptionOnly && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-semibold text-gray-500">Pièces reçues :</span>
           {([
@@ -569,18 +609,25 @@ export function PersoExecutionPanel({
         </div>
       )}
 
+      {/* Verrouillage démarrage presse avant validation & sortie des logos DTF */}
+      {!receptionOnly && !readOnly && !isDone && blockStartReason && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-950">
+          🔒 {blockStartReason}
+        </div>
+      )}
+
       {/* Boutons Démarrer / Pause / Reprendre / Terminer */}
-      {!readOnly && !isDone && (
+      {!receptionOnly && !readOnly && !isDone && (
         <div className="flex flex-wrap items-center gap-1.5">
           {!isRunning && !isPaused && (
             <Btn
               type="button"
               variant="orange"
-              disabled={busy}
+              disabled={busy || Boolean(blockStartReason)}
               onClick={handleStart}
               className="!min-h-[36px] px-4 text-xs font-extrabold"
             >
-              ▶ Démarrer{totalRecu > 0 ? ` (${totalRecu} pcs)` : ''}
+              {blockStartReason ? '🔒 En attente logos DTF' : `▶ Démarrer${totalRecu > 0 ? ` (${totalRecu} pcs)` : ''}`}
             </Btn>
           )}
           {isRunning && (

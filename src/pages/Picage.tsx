@@ -8,6 +8,7 @@ import { getTaskPlannedDate, groupMatelassageTasks } from '../lib/matelassageJou
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { hasBroderie, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatTaskDuration, matchesOrderSearch } from '../lib/format';
+import { getTaskDeliveryDate, getTaskOriginBadge, sortPersoTasks } from '../lib/impressionSort';
 import type { ConceptionLogo, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
@@ -164,6 +165,22 @@ function FichePicageCard({
                 Urgent
               </span>
             )}
+            {(() => {
+              const ob = getTaskOriginBadge(task);
+              const deliv = getTaskDeliveryDate(task);
+              return (
+                <>
+                  <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${ob.className}`}>
+                    {ob.label}
+                  </span>
+                  {deliv && (
+                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                      📅 Livr. {formatDate(deliv)}
+                    </span>
+                  )}
+                </>
+              );
+            })()}
             <h2 className="font-serif text-base font-bold text-ink">{task.titre}</h2>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-gray-700">
@@ -570,16 +587,20 @@ export default function Picage() {
     });
   }, [picageTasks, search]);
 
-  const grouped = useMemo(
-    () =>
-      groupMatelassageTasks(filteredTasks, {
-        mode: dp.mode,
-        date: dp.date,
-        dateFrom: dp.dateFrom,
-        dateTo: dp.dateTo,
-      }),
-    [filteredTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo],
-  );
+  const grouped = useMemo(() => {
+    const raw = groupMatelassageTasks(filteredTasks, {
+      mode: dp.mode,
+      date: dp.date,
+      dateFrom: dp.dateFrom,
+      dateTo: dp.dateTo,
+    });
+    return {
+      enCours: sortPersoTasks(raw.enCours),
+      aFaireAujourdhui: sortPersoTasks(raw.aFaireAujourdhui),
+      enRetard: sortPersoTasks(raw.enRetard),
+      terminees: raw.terminees,
+    };
+  }, [filteredTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo]);
 
   const today = todayDateStr();
   const isTodaySelected = dp.mode === 'jour' && dp.date === today;

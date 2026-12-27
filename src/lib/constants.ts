@@ -19,6 +19,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   magasin: 'Magasin',
   responsable_stock: 'Responsable Stock',
   responsable_impression: 'Responsable Impression',
+  responsable_machine_dtf: 'Responsable Machine DTF',
   agent_impression: 'Agent Impression (Historique)',
   presse_1: 'Presse 1',
   presse_2: 'Presse 2',
@@ -37,7 +38,7 @@ export const PRESSE_ROLES: PresseRole[] = ['presse_1', 'presse_2', 'presse_3'];
 export const PRODUCTION_ROLES: ProductionRole[] = [
   'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage',
   'responsable_picage', 'responsable_broderie', 'responsable_impression',
-  'presse_1', 'presse_2', 'presse_3', 'responsable_stock', 'finition',
+  'responsable_machine_dtf', 'presse_1', 'presse_2', 'presse_3', 'responsable_stock', 'finition',
 ];
 
 export const NATURE_PRODUCTION_LABELS: Record<NatureProduction, string> = {

@@ -36,6 +36,7 @@ const NouvelleCommande = lazy(() => import('./pages/NouvelleCommande'));
 const SuiviCommandes = lazy(() => import('./pages/SuiviCommandes'));
 const ReservationsStock = lazy(() => import('./pages/ReservationsStock'));
 const Impression = lazy(() => import('./pages/Impression'));
+const MachineDtf = lazy(() => import('./pages/MachineDtf'));
 const AgentImpression = lazy(() => import('./pages/AgentImpression'));
 const Picage = lazy(() => import('./pages/Picage'));
 const Broderie = lazy(() => import('./pages/Broderie'));
@@ -175,6 +176,7 @@ export default function App() {
           <Route path="etape/semi_fini" element={<Guard roles={['etiquetage', 'responsable', 'ordo', 'responsable_stock', 'commercial', 'graphiste', 'admin']}><SemiFini /></Guard>} />
           <Route path="sortie-chaine" element={<Guard roles={R.sortieChaine}><SortieChaine /></Guard>} />
           <Route path="etape/impression" element={<Guard roles={R.impression}><Impression /></Guard>} />
+          <Route path="etape/machine-dtf" element={<Guard roles={R.machineDtf}><MachineDtf /></Guard>} />
           <Route path="etape/agent-impression" element={<Guard roles={R.agentImpression}><AgentImpression /></Guard>} />
           <Route path="etape/picage" element={<Guard roles={R.picage}><Picage /></Guard>} />
           <Route path="etape/broderie" element={<Guard roles={R.broderie}><Broderie /></Guard>} />
@@ -205,7 +207,7 @@ export default function App() {
           <Route path="bilan" element={<Guard roles={R.bilan}><BilanJournee /></Guard>} />
           <Route path="workflow" element={<Guard roles={R.workflow}><ReglesWorkflow /></Guard>} />
           <Route path="reclamations" element={<Guard roles={R.reclamations} denyPrimary={['traceur', 'commercial']}><Reclamations /></Guard>} />
-          <Route path="nouvelle-commande" element={<Guard roles={R.nouvelleCommande} denyPrimary={['admin', 'responsable', 'ordo', 'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'responsable_stock', 'responsable_impression', 'agent_impression', 'presse_1', 'presse_2', 'presse_3', 'responsable_picage', 'responsable_broderie', 'responsable_rd_express', 'chef_chaine_1', 'chef_chaine_2', 'finition', 'finance']}><NouvelleCommande /></Guard>} />
+          <Route path="nouvelle-commande" element={<Guard roles={R.nouvelleCommande} denyPrimary={['admin', 'responsable', 'ordo', 'modeliste', 'traceur', 'matelassage', 'coupe', 'etiquetage', 'semi_fini', 'responsable_stock', 'responsable_impression', 'responsable_machine_dtf', 'agent_impression', 'presse_1', 'presse_2', 'presse_3', 'responsable_picage', 'responsable_broderie', 'responsable_rd_express', 'chef_chaine_1', 'chef_chaine_2', 'finition', 'finance']}><NouvelleCommande /></Guard>} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

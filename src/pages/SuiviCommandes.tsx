@@ -43,6 +43,8 @@ import { ArticlePicker } from '../components/ArticlePicker';
 import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { CommandeAlertesChangementBlock } from '../components/CommandeAlertesChangementBlock';
+import { ClientPaletteEditor } from '../components/ClientPaletteBlock';
+import { QuickCompleteLogoBlock } from '../components/ConceptionsLogoBlock';
 import { StockReceptionsPanel } from '../components/StockReceptionsPanel';
 import { MonthlyArchiveBar, type ArchivePdfRequest } from '../components/MonthlyArchiveBar';
 import DevisCommandeModal, { type DevisSourceCommande } from '../components/DevisCommandeModal';
@@ -53,6 +55,7 @@ const TAILLES_EDIT_RAPIDES = ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', '
 
 interface CommandeSuiviRow {
   id: string;
+  client_id?: string | null;
   reference: string;
   date_commande: string;
   date_livraison: string | null;
@@ -762,7 +765,7 @@ export function CommandesStatusTable({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('commandes')
-        .select('id, reference, date_commande, date_livraison, statut, statut_commercial, statut_livraison, provenance, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, expedie_at, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_pour_ref, modeles(nom))')
+        .select('id, client_id, reference, date_commande, date_livraison, statut, statut_commercial, statut_livraison, provenance, notes, commercial_nom, suivi_par, est_urgent, chaine_production, rd_express_travail_fait, rd_express_finition, last_update_at, last_update_by, last_update_role, last_update_summary, clients(nom, telephone, telephone_secours, telephone_hors_service, telephone_secours_hors_service, contact_partage_note), commande_lignes(id, taille, couleur, quantite, article_id, specs, article_texte_origine, articles_referentiel(id, nom_officiel, image_url), quantite_a_produire, surplus_destination, motif_ecart_production, ordo_confirme_at, ordo_confirme_by, expedie, expedie_at, type_ligne, statut_ligne, qte_reservee, qte_manquante, reservation_id, modele_base_type, rd_express_qte_recue, rd_express_qte_faite, rd_express_qte_finition, rd_express_en_pause, rd_express_pause_pour_ref, modeles(nom))')
         .order('created_at', { ascending: false })
         .limit(500);
       if (error) throw error;
@@ -2938,6 +2941,14 @@ export function CommandesStatusTable({
                           </div>
                         );
                       })()}
+                  {/* Palette de couleurs du client + Complément détails logo sur commande existante */}
+                  {!compact && cmd.client_id && (
+                    <ClientPaletteEditor clientId={cmd.client_id} clientNom={cmd.clients?.nom} compact />
+                  )}
+                  {!compact && (
+                    <QuickCompleteLogoBlock commandeId={cmd.id} defaultDestination="tous" />
+                  )}
+
                   {/* Alertes de changement (Commerciaux / Graphistes) */}
                   <CommandeAlertesChangementBlock commandeId={cmd.id} compact={compact} />
 

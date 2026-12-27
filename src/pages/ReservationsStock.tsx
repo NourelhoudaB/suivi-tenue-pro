@@ -232,6 +232,18 @@ export function ReservationsStockPanel({
     setSendPersoBusyId(`${ln.id}-${target}`);
     try {
       const targetRole = target === 'broderie' ? 'responsable_broderie' : 'responsable_impression';
+      // Récupérer urgence & date de livraison de la commande pour le tri P2 (urgent puis livraison proche)
+      let cmdUrgent = false;
+      let cmdDateLivraison: string | null = null;
+      if (ln.commande_id) {
+        const { data: cmdMeta } = await supabase
+          .from('commandes')
+          .select('est_urgent, date_livraison')
+          .eq('id', ln.commande_id)
+          .maybeSingle();
+        cmdUrgent = Boolean(cmdMeta?.est_urgent);
+        cmdDateLivraison = (cmdMeta?.date_livraison as string | null) ?? null;
+      }
       const { data: newT, error: tErr } = await supabase
         .from('taches_jour')
         .insert({
@@ -241,7 +253,7 @@ export function ReservationsStockPanel({
           modele: art,
           titre: clientNom ? `${art} – ${clientNom}` : art,
           instructions: `Circuit Stock (pièces réservées) : ${qte} pcs ${art} ${ln.couleur} T.${ln.taille}`,
-          priorite: 'normale',
+          priorite: cmdUrgent ? 'haute' : 'normale',
           statut: 'a_faire',
           origine: 'automatique',
           origine_note: `Circuit Stock → ${target === 'broderie' ? 'Broderie' : 'DTF'}`,
@@ -264,12 +276,26 @@ export function ReservationsStockPanel({
             client_nom: clientNom,
             produit_fini: '1',
             broderie_provenance: 'stock',
+            dtf_support: 'produit_fini',
             type_marquage: target === 'broderie' ? 'Broderie' : 'DTF',
+            ...(cmdDateLivraison ? { date_livraison: cmdDateLivraison } : {}),
           },
         });
         if (dErr) throw dErr;
       }
+      try {
+        await supabase.rpc('notifier_roles_app', {
+          p_roles: [targetRole],
+          p_type: 'ordre_stock_perso',
+          p_titre: `📦 Ordre Stock → ${target === 'broderie' ? 'Broderie' : 'Impression DTF'} (${cmdRef || art})`,
+          p_corps: `${art}${ln.couleur ? ` · ${ln.couleur}` : ''}${ln.taille ? ` · T.${ln.taille}` : ''} — ${qte} pcs envoyées par Responsable Stock.`,
+          p_lien: target === 'broderie' ? '/etape/broderie' : '/etape/impression',
+        });
+      } catch {
+        // non bloquant
+      }
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
       toast(`Stock réservé envoyé en ${target === 'broderie' ? 'Broderie' : 'DTF'} (${qte} pcs) ✔`, 'ok');
     } catch (e) {
       const msg =

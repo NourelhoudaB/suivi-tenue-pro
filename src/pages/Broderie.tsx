@@ -8,6 +8,7 @@ import { getTaskPlannedDate, groupMatelassageTasks } from '../lib/matelassageJou
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { hasBroderie, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatDateTime, formatTaskDuration, matchesOrderSearch } from '../lib/format';
+import { getTaskDeliveryDate, getTaskOriginBadge, sortPersoTasks } from '../lib/impressionSort';
 import type { ConceptionLogo, TacheJour } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
@@ -734,13 +735,22 @@ function CompactBroderieRow({
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-gray-700">
             {commandeRef && <span className="font-semibold text-ink">Cmd {commandeRef}</span>}
             {client && <span>👤 {client}</span>}
-            <span
-              className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                isFromStock ? 'bg-emerald-50 text-emerald-900' : 'bg-blue-50 text-blue-900'
-              }`}
-            >
-              {isFromStock ? '📦 Stock' : '🏷 Étiquetage'}
-            </span>
+            {(() => {
+              const ob = getTaskOriginBadge(task);
+              const deliv = getTaskDeliveryDate(task);
+              return (
+                <>
+                  <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${ob.className}`}>
+                    {ob.label}
+                  </span>
+                  {deliv && (
+                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
+                      📅 Livr. {formatDate(deliv)}
+                    </span>
+                  )}
+                </>
+              );
+            })()}
             {totalQty > 0 && <span className="font-semibold">{totalQty} pcs</span>}
             {sizes && <span className="text-gray-600">({sizes})</span>}
             {emplacements && <span className="text-indigo-800">📍 {emplacements}</span>}
@@ -865,16 +875,20 @@ export default function Broderie() {
     });
   }, [broderieTasks, provFilter, search]);
 
-  const grouped = useMemo(
-    () =>
-      groupMatelassageTasks(filteredTasks, {
-        mode: dp.mode,
-        date: dp.date,
-        dateFrom: dp.dateFrom,
-        dateTo: dp.dateTo,
-      }),
-    [filteredTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo],
-  );
+  const grouped = useMemo(() => {
+    const raw = groupMatelassageTasks(filteredTasks, {
+      mode: dp.mode,
+      date: dp.date,
+      dateFrom: dp.dateFrom,
+      dateTo: dp.dateTo,
+    });
+    return {
+      enCours: sortPersoTasks(raw.enCours),
+      aFaireAujourdhui: sortPersoTasks(raw.aFaireAujourdhui),
+      enRetard: sortPersoTasks(raw.enRetard),
+      terminees: raw.terminees,
+    };
+  }, [filteredTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo]);
 
   const today = todayDateStr();
   const isTodaySelected = dp.mode === 'jour' && dp.date === today;

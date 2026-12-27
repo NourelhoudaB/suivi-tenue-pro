@@ -8,12 +8,21 @@ import { getTaskPlannedDate, groupMatelassageTasks } from '../lib/matelassageJou
 import { DateOrPeriodPicker, useDateOrPeriodState } from '../components/DateOrPeriodPicker';
 import { hasDTF, PRESSE_ROLES, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatDateTime, formatTaskDuration, matchesOrderSearch } from '../lib/format';
-import { getTaskDeliveryDate, isTaskPersonnalisee, sortImpressionTasks } from '../lib/impressionSort';
+import { getTaskDeliveryDate, getTaskOriginBadge, isTaskFromStock, sortImpressionTasks } from '../lib/impressionSort';
 import type { CommandeAlerteChangement, ConceptionLogo, PresseRole, TacheJour } from '../lib/types';
 import { Btn, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
-import { StandaloneConceptionsLogoPanel, TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
+import {
+  buildTirageSummaryFromLogos,
+  QuickCompleteLogoBlock,
+  StandaloneConceptionsLogoPanel,
+  TaskConceptionsLogo,
+  useConceptionsLogoByDestination,
+} from '../components/ConceptionsLogoBlock';
+import { CommandeClientPaletteBadge } from '../components/ClientPaletteBlock';
+import { PersoExecutionPanel } from '../components/PersoExecutionPanel';
+import { ImageLightbox } from '../components/ImagePicker';
 import { PresseLoadPicker } from '../components/PresseLoadPicker';
 import { CommandeAlertesChangementBlock, useAlertesChangementMap } from '../components/CommandeAlertesChangementBlock';
 import { useToast } from '../components/Toast';
@@ -114,13 +123,211 @@ function FicheImpressionCard({
   const [saving, setSaving] = useState(false);
   const [assigningPresse, setAssigningPresse] = useState(false);
   const [showExtras, setShowExtras] = useState(false);
+  const [showRefusBox, setShowRefusBox] = useState(false);
+  const [refusMotifDraft, setRefusMotifDraft] = useState('');
+  const [zoomTestPhoto, setZoomTestPhoto] = useState<string | null>(null);
+  const cmdLogos = useMemo(
+    () => (task.commande_id ? conceptions.filter((c) => c.commande_id === task.commande_id) : []),
+    [task.commande_id, conceptions],
+  );
+  const autoTirage = useMemo(() => buildTirageSummaryFromLogos(cmdLogos), [cmdLogos]);
+  const [tirageDraft, setTirageDraft] = useState(() => ex.dtf_tirage_detail || autoTirage || '');
+
   const assignedPresse: PresseRole | '' = PRESSE_ROLES.includes(task.presse_assignee as PresseRole)
     ? (task.presse_assignee as PresseRole)
     : PRESSE_ROLES.includes(task.role_cible as PresseRole)
       ? (task.role_cible as PresseRole)
       : '';
-  const isPerso = isTaskPersonnalisee(task);
+  const originBadge = getTaskOriginBadge(task);
+  const fromStock = isTaskFromStock(task);
   const deliveryDate = getTaskDeliveryDate(task);
+  const machineStatut = ex.dtf_machine_statut || '';
+  const testPhotoUrl = ex.dtf_test_photo_url || '';
+
+  async function notifyRoles(roles: string[], type: string, titre: string, corps: string, lien: string) {
+    try {
+      await supabase.rpc('notifier_roles_app', {
+        p_roles: roles,
+        p_type: type,
+        p_titre: titre,
+        p_corps: corps,
+        p_lien: lien,
+      });
+    } catch {
+      // non bloquant
+    }
+  }
+
+  async function sendToMachineDtfForTest() {
+    setSaving(true);
+    try {
+      const nextExtras: Record<string, string> = {
+        ...ex,
+        dtf_support: support,
+        produit_fini: support === 'produit_fini' ? '1' : '',
+        dtf_machine_statut: 'envoye_test',
+        dtf_refus_motif: '',
+        dtf_remarque: remarque.trim(),
+      };
+      const { error } = await supabase.from('tache_details').upsert(
+        {
+          tache_id: task.id,
+          tissu_ref: d?.tissu_ref ?? '',
+          tissu_couleur: d?.tissu_couleur ?? '',
+          tissu_dispo_m: d?.tissu_dispo_m ?? null,
+          laize_cm: d?.laize_cm ?? null,
+          nb_plis: d?.nb_plis ?? null,
+          fournisseur: d?.fournisseur ?? '',
+          longueur_matelas: d?.longueur_matelas ?? null,
+          lot: d?.lot ?? '',
+          tailles: d?.tailles ?? [],
+          quantite_prevue: d?.quantite_prevue ?? 0,
+          extras: nextExtras,
+        },
+        { onConflict: 'tache_id' },
+      );
+      if (error) throw error;
+      if (task.statut === 'a_faire') {
+        const patch: Record<string, unknown> = { statut: 'en_cours' };
+        if (!task.assigne_a && userId) patch.assigne_a = userId;
+        await updateRow('taches_jour', task.id, patch);
+      }
+      await notifyRoles(
+        ['responsable_machine_dtf'],
+        'dtf_demande_test',
+        `🧪 Demande Test logo DTF (${commandeRef || task.titre})`,
+        `${task.titre}${client ? ` · ${client}` : ''} — Envoyé par Responsable Impression pour test logo.`,
+        '/etape/machine-dtf',
+      );
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      await recordLastUpdate(task.commande_id, task.id, 'Impression DTF : envoyé à Machine DTF pour Test logo');
+      toast('Envoyé au Responsable Machine DTF pour Test logo ✔', 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur envoi Machine DTF', 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function refuseTestLogo() {
+    const motif = refusMotifDraft.trim();
+    if (!motif) {
+      toast('Indiquez le motif du refus (obligatoire)', 'err');
+      return;
+    }
+    setSaving(true);
+    try {
+      let hist: Array<Record<string, unknown>> = [];
+      try {
+        const parsed = ex.dtf_test_historique ? JSON.parse(ex.dtf_test_historique) : [];
+        if (Array.isArray(parsed)) hist = parsed;
+      } catch {
+        hist = [];
+      }
+      if (hist.length > 0) {
+        hist[hist.length - 1] = {
+          ...hist[hist.length - 1],
+          statut: 'refuse',
+          motif_refus: motif,
+          decision_at: new Date().toISOString(),
+        };
+      }
+      const nextSteps = { ...stepsState, dtf_test_logo: false, dtf_validation_logo: false };
+      setStepsState(nextSteps);
+      const nextExtras: Record<string, string> = {
+        ...ex,
+        dtf_test_logo: '',
+        dtf_validation_logo: '',
+        dtf_machine_statut: 'refuse',
+        dtf_refus_motif: motif,
+        dtf_test_historique: JSON.stringify(hist),
+        dtf_remarque: remarque.trim(),
+      };
+      const { error } = await supabase.from('tache_details').upsert(
+        {
+          tache_id: task.id,
+          tissu_ref: d?.tissu_ref ?? '',
+          tissu_couleur: d?.tissu_couleur ?? '',
+          tissu_dispo_m: d?.tissu_dispo_m ?? null,
+          laize_cm: d?.laize_cm ?? null,
+          nb_plis: d?.nb_plis ?? null,
+          fournisseur: d?.fournisseur ?? '',
+          longueur_matelas: d?.longueur_matelas ?? null,
+          lot: d?.lot ?? '',
+          tailles: d?.tailles ?? [],
+          quantite_prevue: d?.quantite_prevue ?? 0,
+          extras: nextExtras,
+        },
+        { onConflict: 'tache_id' },
+      );
+      if (error) throw error;
+      await notifyRoles(
+        ['responsable_machine_dtf'],
+        'dtf_test_refuse',
+        `✕ Test logo refusé (${commandeRef || task.titre})`,
+        `Motif : ${motif}. Merci d’effectuer un nouveau test avec photo.`,
+        '/etape/machine-dtf',
+      );
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      await recordLastUpdate(task.commande_id, task.id, `Impression DTF : test logo refusé (${motif})`);
+      setRefusMotifDraft('');
+      setShowRefusBox(false);
+      toast('Test logo refusé — Responsable Machine DTF alerté pour un nouveau test ⚠', 'info');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur refus test logo', 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function sendTirageToMachineDtf() {
+    const detail = (tirageDraft || autoTirage || `${d?.quantite_prevue ?? ''} pcs`).trim();
+    setSaving(true);
+    try {
+      const nextExtras: Record<string, string> = {
+        ...ex,
+        dtf_validation_logo: '1',
+        dtf_machine_statut: 'tirage_envoye',
+        dtf_tirage_detail: detail,
+        dtf_remarque: remarque.trim(),
+      };
+      const { error } = await supabase.from('tache_details').upsert(
+        {
+          tache_id: task.id,
+          tissu_ref: d?.tissu_ref ?? '',
+          tissu_couleur: d?.tissu_couleur ?? '',
+          tissu_dispo_m: d?.tissu_dispo_m ?? null,
+          laize_cm: d?.laize_cm ?? null,
+          nb_plis: d?.nb_plis ?? null,
+          fournisseur: d?.fournisseur ?? '',
+          longueur_matelas: d?.longueur_matelas ?? null,
+          lot: d?.lot ?? '',
+          tailles: d?.tailles ?? [],
+          quantite_prevue: d?.quantite_prevue ?? 0,
+          extras: nextExtras,
+        },
+        { onConflict: 'tache_id' },
+      );
+      if (error) throw error;
+      await notifyRoles(
+        ['responsable_machine_dtf'],
+        'dtf_tirage_envoye',
+        `📋 Détail du tirage envoyé (${commandeRef || task.titre})`,
+        detail || 'Lancer la sortie des logos DTF.',
+        '/etape/machine-dtf',
+      );
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      await recordLastUpdate(task.commande_id, task.id, `Impression DTF : détail tirage envoyé à Machine DTF (${detail})`);
+      toast('Détail du tirage envoyé au Responsable Machine DTF ✔', 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur envoi détail tirage', 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function assignToPresse(nextPresse: PresseRole) {
     if (!navigator.onLine) {
@@ -129,6 +336,35 @@ function FicheImpressionCard({
     }
     setAssigningPresse(true);
     try {
+      // Si des pièces ont été réceptionnées par Responsable Impression (circuit Stock), transmettre la qté reçue à la presse
+      const { data: impRecs } = await supabase
+        .from('taches_receptions_pieces')
+        .select('qte_recue, etape_reception')
+        .eq('tache_id', task.id);
+      const impTotalRecu = (impRecs ?? [])
+        .filter((r: { etape_reception?: string | null }) => r.etape_reception === 'impression')
+        .reduce((s: number, r: { qte_recue?: number | null }) => s + (Number(r.qte_recue) || 0), 0);
+
+      if (impTotalRecu > 0) {
+        await supabase.from('tache_details').upsert(
+          {
+            tache_id: task.id,
+            tissu_ref: d?.tissu_ref ?? '',
+            tissu_couleur: d?.tissu_couleur ?? '',
+            tissu_dispo_m: d?.tissu_dispo_m ?? null,
+            laize_cm: d?.laize_cm ?? null,
+            nb_plis: d?.nb_plis ?? null,
+            fournisseur: d?.fournisseur ?? '',
+            longueur_matelas: d?.longueur_matelas ?? null,
+            lot: d?.lot ?? '',
+            tailles: d?.tailles ?? [],
+            quantite_prevue: d?.quantite_prevue ?? 0,
+            extras: { ...ex, qte_envoyee_presse: String(impTotalRecu) },
+          },
+          { onConflict: 'tache_id' },
+        );
+      }
+
       const { error } = await supabase
         .from('taches_jour')
         .update({
@@ -140,7 +376,7 @@ function FicheImpressionCard({
 
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['commande_alertes_changement'] });
-      await recordLastUpdate(task.commande_id, task.id, `Responsable Impression : affectée à ${ROLE_LABELS[nextPresse]}`);
+      await recordLastUpdate(task.commande_id, task.id, `Responsable Impression : affectée à ${ROLE_LABELS[nextPresse]}${impTotalRecu > 0 ? ` (${impTotalRecu} pcs)` : ''}`);
       toast(`🖨 Tâche affectée à ${ROLE_LABELS[nextPresse]} ✔`, 'ok');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur affectation presse', 'err');
@@ -238,8 +474,8 @@ function FicheImpressionCard({
                 URGENT
               </span>
             )}
-            <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${isPerso ? 'bg-purple-100 text-purple-900' : 'bg-gray-100 text-gray-700'}`}>
-              {isPerso ? '★ Personnalisée' : 'Standard'}
+            <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${originBadge.className}`}>
+              {originBadge.label}
             </span>
             {deliveryDate && (
               <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
@@ -287,11 +523,37 @@ function FicheImpressionCard({
         )}
       </div>
 
+      {/* Palette de couleurs du client */}
+      <CommandeClientPaletteBadge commandeId={task.commande_id} />
+
       {/* Alertes de changement (Commerciaux / Graphistes) */}
       <CommandeAlertesChangementBlock commandeId={task.commande_id} alertes={alertesChangement} compact />
 
-      {/* Conceptions logo du Graphiste (s'affiche uniquement si des logos existent pour cette commande) */}
+      {/* Conceptions logo du Graphiste / Commercial + complément si absent */}
       <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
+      <QuickCompleteLogoBlock
+        commandeId={task.commande_id}
+        defaultDestination="impression"
+        hasExistingLogos={cmdLogos.length > 0}
+      />
+
+      {/* Circuit Stock : réception des pièces par Responsable Impression avant envoi aux Presses */}
+      {(fromStock || isProduitFini) && !isDone && (
+        <div className="flex flex-col gap-1">
+          <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-900">
+            📦 Réception pièces depuis Stock (Responsable Impression)
+          </div>
+          <PersoExecutionPanel
+            task={task}
+            userId={userId}
+            userName="Responsable Impression"
+            serviceLabel="Responsable Impression"
+            defaultSourceType="stock"
+            etapeReception="impression"
+            receptionOnly
+          />
+        </div>
+      )}
 
       {/* Parcours Impression DTF : cœur du poste */}
       <div className="flex flex-col gap-2.5 rounded-xl border border-gray-200 bg-surface/60 p-3 text-xs">
@@ -337,7 +599,7 @@ function FicheImpressionCard({
             return (
               <div
                 key={step.key}
-                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${
+                className={`flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm ${
                   done
                     ? 'border-green-300 bg-green-50/70 text-green-900'
                     : isCurrent
@@ -345,27 +607,136 @@ function FicheImpressionCard({
                       : 'border-gray-200 bg-gray-50 text-gray-400'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <span>{done ? '✔' : isCurrent ? '▶' : '🔒'}</span>
-                  <span>
-                    {step.label}
-                    {step.key === 'dtf_presse_semi_fini' && !isProduitFini && !coupeTerminee ? ' (après coupe)' : ''}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span>{done ? '✔' : isCurrent ? '▶' : '🔒'}</span>
+                    <span>
+                      {step.label}
+                      {step.key === 'dtf_presse_semi_fini' && !isProduitFini && !coupeTerminee ? ' (après coupe)' : ''}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {step.key === 'dtf_test_logo' && !done && !isDone && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void sendToMachineDtfForTest()}
+                        className="min-h-[36px] rounded-md border border-indigo-400 bg-indigo-50 px-2.5 text-xs font-bold text-indigo-900 hover:bg-indigo-700 hover:text-white disabled:opacity-50"
+                      >
+                        {machineStatut === 'envoye_test'
+                          ? '⏳ Envoyé Machine DTF'
+                          : machineStatut === 'refuse'
+                            ? '🔄 Renvoyer Machine DTF'
+                            : '📤 Envoyer à Machine DTF'}
+                      </button>
+                    )}
+                    {done ? (
+                      <span className="text-xs font-bold text-green-700">Fait</span>
+                    ) : isCurrent ? (
+                      <>
+                        {step.key === 'dtf_validation_logo' && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => setShowRefusBox((v) => !v)}
+                            className="min-h-[38px] rounded-md border border-brand bg-red-50 px-3 text-xs font-bold text-brand hover:bg-brand hover:text-white disabled:opacity-50"
+                          >
+                            ✕ Refuser
+                          </button>
+                        )}
+                        <Btn
+                          type="button"
+                          variant="green"
+                          disabled={saving}
+                          onClick={() => validateStep(idx)}
+                          className="!min-h-[38px] px-3.5 text-xs font-bold"
+                        >
+                          {saving ? '…' : '✔ Valider'}
+                        </Btn>
+                      </>
+                    ) : (
+                      <span className="text-[11px]">{locked ? 'Étape précédente requise' : ''}</span>
+                    )}
+                  </div>
                 </div>
-                {done ? (
-                  <span className="text-xs font-bold text-green-700">Fait</span>
-                ) : isCurrent ? (
-                  <Btn
-                    type="button"
-                    variant="green"
-                    disabled={saving}
-                    onClick={() => validateStep(idx)}
-                    className="!min-h-[40px] px-3.5 text-xs font-bold"
-                  >
-                    {saving ? '…' : '✔ Valider'}
-                  </Btn>
-                ) : (
-                  <span className="text-[11px]">{locked ? 'Étape précédente requise' : ''}</span>
+
+                {/* Photo & statut test logo reçu de Machine DTF */}
+                {step.key === 'dtf_validation_logo' && (testPhotoUrl || machineStatut === 'test_pret' || ex.dtf_refus_motif) && (
+                  <div className="flex flex-wrap items-center gap-2.5 rounded-md border border-blue-200 bg-blue-50/60 p-2 text-xs font-normal text-blue-950">
+                    {testPhotoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setZoomTestPhoto(testPhotoUrl)}
+                        className="shrink-0 overflow-hidden rounded border border-blue-300 bg-white"
+                        title="Agrandir la photo du test logo"
+                      >
+                        <img src={testPhotoUrl} alt="Photo test logo DTF" className="h-14 w-14 object-cover" />
+                      </button>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold">
+                        {machineStatut === 'test_pret'
+                          ? '🧪 Photo test logo reçue de Machine DTF'
+                          : done
+                            ? '✔ Test logo validé'
+                            : 'Photo du test logo'}
+                      </div>
+                      {ex.dtf_test_note && <div className="text-[11px] text-gray-700">{ex.dtf_test_note}</div>}
+                    </div>
+                  </div>
+                )}
+
+                {/* Formulaire motif de refus (si refus cliqué) */}
+                {step.key === 'dtf_validation_logo' && showRefusBox && !done && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs font-normal">
+                    <Input
+                      value={refusMotifDraft}
+                      onChange={(e) => setRefusMotifDraft(e.target.value)}
+                      placeholder="Motif du refus obligatoire (ex: couleur décalée, taille incorrecte…)"
+                      className="!min-h-[36px] flex-1 bg-white text-xs"
+                    />
+                    <Btn
+                      type="button"
+                      disabled={saving || !refusMotifDraft.trim()}
+                      onClick={() => void refuseTestLogo()}
+                      className="!min-h-[36px] text-xs font-bold"
+                    >
+                      Confirmer refus
+                    </Btn>
+                  </div>
+                )}
+
+                {/* Détail du tirage à envoyer à Machine DTF après validation */}
+                {step.key === 'dtf_lancement_logo' && stepsState.dtf_validation_logo && !done && !isDone && (
+                  <div className="flex flex-col gap-1.5 rounded-md border border-indigo-200 bg-indigo-50/60 p-2 text-xs font-normal text-indigo-950">
+                    <div className="font-bold">
+                      {machineStatut === 'tirage_envoye'
+                        ? '⏳ Détail du tirage envoyé à Machine DTF (en attente de sortie logos)'
+                        : '📋 Détail du tirage à envoyer à Machine DTF :'}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        value={tirageDraft || autoTirage}
+                        onChange={(e) => setTirageDraft(e.target.value)}
+                        placeholder="Ex: Cœur 10 cm × 15 · Dos 25 cm × 15"
+                        className="!min-h-[34px] flex-1 bg-white text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void sendTirageToMachineDtf()}
+                        className="min-h-[34px] rounded-md bg-indigo-700 px-3 text-xs font-bold text-white hover:bg-indigo-800 disabled:opacity-50"
+                      >
+                        📤 Envoyer tirage
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {step.key === 'dtf_lancement_logo' && done && ex.dtf_logos_sortis_qte && (
+                  <div className="text-[11px] font-semibold text-emerald-800">
+                    ✔ Machine DTF : {ex.dtf_logos_sortis_qte} logo(s) sorti(s) — Presses débloquées
+                  </div>
                 )}
               </div>
             );
@@ -453,6 +824,13 @@ function FicheImpressionCard({
           </div>
         )}
       </div>
+      {zoomTestPhoto && (
+        <ImageLightbox
+          url={zoomTestPhoto}
+          titre={`Test logo DTF ${commandeRef || task.titre}`}
+          onClose={() => setZoomTestPhoto(null)}
+        />
+      )}
     </div>
   );
 }
@@ -488,7 +866,7 @@ function CompactImpressionRow({
   const isPf = ex.dtf_support === 'produit_fini' || (!ex.dtf_support && ex.produit_fini === '1');
   const isDone = task.statut === 'termine';
   const isRunning = task.statut === 'en_cours';
-  const isPerso = isTaskPersonnalisee(task);
+  const originBadge = getTaskOriginBadge(task);
   const deliveryDate = getTaskDeliveryDate(task);
   const unackCount = (alertesChangement ?? []).filter((a) => !a.vu_responsable_at).length;
   const titleAlreadyHasClient = Boolean(client && task.titre.toLowerCase().includes(client.toLowerCase()));
@@ -556,8 +934,8 @@ function CompactImpressionRow({
                 URGENT
               </span>
             )}
-            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isPerso ? 'bg-purple-100 text-purple-900' : 'bg-gray-100 text-gray-700'}`}>
-              {isPerso ? '★ Perso' : 'Standard'}
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${originBadge.className}`}>
+              {originBadge.shortLabel}
             </span>
             {deliveryDate && (
               <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">

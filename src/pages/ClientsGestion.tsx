@@ -12,6 +12,7 @@ import {
 } from '../lib/phone';
 import type { ClientRecord, ClientTelephoneHistorique } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
+import { ClientPaletteEditor } from '../components/ClientPaletteBlock';
 import { useToast } from '../components/Toast';
 
 type TabKey = 'clients' | 'historique';
@@ -43,6 +44,7 @@ export default function ClientsGestion() {
 
   // Édition rapide d'une fiche client
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [paletteOpenId, setPaletteOpenId] = useState<string | null>(null);
   const [editTel, setEditTel] = useState('');
   const [editSecours, setEditSecours] = useState('');
   const [editMotif, setEditMotif] = useState('');
@@ -461,6 +463,17 @@ export default function ClientsGestion() {
                       <div className="flex flex-wrap gap-1.5">
                         <button
                           type="button"
+                          onClick={() => setPaletteOpenId(paletteOpenId === c.id ? null : c.id)}
+                          className={`min-h-[34px] rounded border px-2.5 text-xs font-semibold ${
+                            paletteOpenId === c.id
+                              ? 'border-pink-600 bg-pink-600 text-white'
+                              : 'border-pink-300 bg-pink-50 text-pink-900 hover:bg-pink-100'
+                          }`}
+                        >
+                          🎨 {paletteOpenId === c.id ? 'Fermer palette' : 'Palette'}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => {
                             if (isEditing) {
                               setEditingId(null);
@@ -523,6 +536,10 @@ export default function ClientsGestion() {
                         )}
                       </div>
                     </div>
+
+                    {paletteOpenId === c.id && (
+                      <ClientPaletteEditor clientId={c.id} clientNom={c.nom} />
+                    )}
 
                     {isEditing && (
                       <div className="flex flex-col gap-2.5 rounded-lg border border-gray-200 bg-surface/60 p-3">

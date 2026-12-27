@@ -5,12 +5,13 @@ import { useAuth } from '../lib/auth';
 import { formatTailles, useCommandeImages } from '../lib/planJour';
 import { PRESSE_ROLES, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatTaskDuration, matchesOrderSearch } from '../lib/format';
-import { getTaskDeliveryDate, isTaskPersonnalisee, sortImpressionTasks } from '../lib/impressionSort';
+import { getTaskDeliveryDate, getTaskOriginBadge, sortImpressionTasks } from '../lib/impressionSort';
 import type { CommandeAlerteChangement, ConceptionLogo, PresseRole, TacheJour, TaskImage } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { ClearArticleImages } from '../components/ImagePicker';
 import { HighlightedNotesBlock, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { TaskConceptionsLogo, useConceptionsLogoByDestination } from '../components/ConceptionsLogoBlock';
+import { CommandeClientPaletteBadge } from '../components/ClientPaletteBlock';
 import { PersoExecutionPanel } from '../components/PersoExecutionPanel';
 import { PresseLoadPicker } from '../components/PresseLoadPicker';
 import { CommandeAlertesChangementBlock, useAlertesChangementMap } from '../components/CommandeAlertesChangementBlock';
@@ -59,8 +60,16 @@ function PresseTaskCard({
   const isRunning = task.statut === 'en_cours';
   const isDone = task.statut === 'termine';
   const canReassign = canAssignPresse && task.statut !== 'termine';
-  const isPerso = isTaskPersonnalisee(task);
+  const originBadge = getTaskOriginBadge(task);
   const deliveryDate = getTaskDeliveryDate(task);
+  const logoValide = ex.dtf_validation_logo === '1';
+  const logosSortis = ex.dtf_lancement_logo === '1';
+  const blockStartReason =
+    task.statut === 'a_faire' && (!logoValide || !logosSortis)
+      ? !logoValide
+        ? 'Démarrage bloqué : en attente de la validation du test logo (Resp. Impression / Machine DTF).'
+        : 'Démarrage bloqué : en attente de la sortie des logos par le Responsable Machine DTF.'
+      : null;
   const alertCount = alertesChangement?.length ?? 0;
   const titleAlreadyHasClient = Boolean(client && task.titre.toLowerCase().includes(client.toLowerCase()));
 
@@ -147,8 +156,8 @@ function PresseTaskCard({
                 Urgent
               </span>
             )}
-            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isPerso ? 'bg-purple-100 text-purple-900' : 'bg-gray-100 text-gray-700'}`}>
-              {isPerso ? '★ Perso' : 'Standard'}
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${originBadge.className}`}>
+              {originBadge.shortLabel}
             </span>
             {deliveryDate && (
               <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
@@ -237,7 +246,10 @@ function PresseTaskCard({
             </div>
           )}
 
-          {/* Logos Graphiste */}
+          {/* Palette de couleurs du client */}
+          <CommandeClientPaletteBadge commandeId={task.commande_id} compact />
+
+          {/* Logos Graphiste / Commercial */}
           <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
 
           {/* Photos article repliables en miniatures (pour ne pas encombrer) */}
@@ -265,6 +277,8 @@ function PresseTaskCard({
             userId={userId}
             userName={userName}
             serviceLabel={assignedPresse ? ROLE_LABELS[assignedPresse] : 'DTF / Presse'}
+            etapeReception="presse"
+            blockStartReason={blockStartReason}
           />
         </div>
       )}

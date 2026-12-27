@@ -2,14 +2,14 @@ export type PresseRole = 'presse_1' | 'presse_2' | 'presse_3';
 export type AppRole =
   | 'admin' | 'responsable' | 'ordo' | 'commercial' | 'graphiste' | 'rd' | 'modeliste' | 'traceur' | 'matelassage' | 'coupe'
   | 'etiquetage' | 'semi_fini' | 'magasin'
-  | 'responsable_stock' | 'responsable_impression' | 'agent_impression' | 'presse_1' | 'presse_2' | 'presse_3'
+  | 'responsable_stock' | 'responsable_impression' | 'responsable_machine_dtf' | 'agent_impression' | 'presse_1' | 'presse_2' | 'presse_3'
   | 'responsable_picage' | 'responsable_broderie'
   | 'responsable_rd_express' | 'chef_chaine_1' | 'chef_chaine_2'
   | 'finition' | 'finance';
 export type Etape = 'matelassage' | 'coupe' | 'etiquetage' | 'semi_fini';
 export type ProductionRole =
   | 'modeliste' | 'traceur' | 'matelassage' | 'coupe' | 'etiquetage'
-  | 'responsable_picage' | 'responsable_broderie' | 'responsable_impression' | 'agent_impression'
+  | 'responsable_picage' | 'responsable_broderie' | 'responsable_impression' | 'responsable_machine_dtf' | 'agent_impression'
   | 'presse_1' | 'presse_2' | 'presse_3' | 'responsable_stock' | 'finition';
 export type NatureProduction = 'reassort_stock' | 'personnalisee' | 'mixte';
 export type CircuitPerso = 'semi_fini' | 'production' | 'stock';
@@ -66,6 +66,11 @@ export type ConfirmationStock = 'en_attente' | 'existe' | 'rupture';
 
 export type DestinationLogo = 'broderie' | 'impression' | 'tous';
 
+export interface LogoTailleQty {
+  taille: string;
+  quantite: number;
+}
+
 export interface ConceptionLogo {
   id: string;
   commande_id: string;
@@ -77,10 +82,36 @@ export interface ConceptionLogo {
   file_name: string;
   file_ext: string;
   mime_type: string;
+  tailles_logo?: LogoTailleQty[];
   created_by: string | null;
   created_by_name: string;
   created_at: string;
   commandes?: { reference: string; clients?: { nom: string } | null } | null;
+}
+
+export interface ClientPaletteCouleur {
+  id: string;
+  client_id: string;
+  nom: string;
+  reference: string;
+  code_hex: string;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClientPaletteHistorique {
+  id: string;
+  client_id: string;
+  palette_id: string | null;
+  action: 'ajout' | 'modification' | 'suppression';
+  avant: { nom: string; reference: string; code_hex: string } | null;
+  apres: { nom: string; reference: string; code_hex: string } | null;
+  auteur_id: string | null;
+  auteur_nom: string;
+  auteur_role: string;
+  created_at: string;
 }
 
 export type EtapeRdVersion =
@@ -863,6 +894,8 @@ export interface TacheReceptionPiece {
   taille: string;
   source_type: 'etiquetage' | 'stock';
   type_piece: 'semi_fini' | 'fini';
+  etape_reception?: 'impression' | 'presse';
+  expediteur_role?: string | null;
   qte_prevue: number;
   qte_recue: number;
   ecart: number;

@@ -1,10 +1,31 @@
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
-import { downloadAllLogoFiles, downloadLogoFile, ImageLightbox } from './ImagePicker';
+import { useAuth } from '../lib/auth';
+import { downloadAllLogoFiles, downloadLogoFile, ImageLightbox, uploadLogoFile } from './ImagePicker';
 import { useToast } from './Toast';
 import { formatDateTime } from '../lib/format';
-import type { ConceptionLogo, DestinationLogo } from '../lib/types';
+import type { ConceptionLogo, DestinationLogo, LogoTailleQty } from '../lib/types';
+
+export const LOGO_TAILLES_RAPIDES = ['10 cm', '15 cm', '25 cm'] as const;
+
+export function formatLogoTailles(tailles?: LogoTailleQty[] | null): string {
+  if (!Array.isArray(tailles) || tailles.length === 0) return '';
+  return tailles
+    .filter((t) => t && t.taille && Number(t.quantite) > 0)
+    .map((t) => `${t.taille} × ${t.quantite}`)
+    .join(' · ');
+}
+
+export function buildTirageSummaryFromLogos(logos: ConceptionLogo[]): string {
+  const parts: string[] = [];
+  for (const l of logos) {
+    const tStr = formatLogoTailles(l.tailles_logo);
+    const seg = [l.titre || l.file_name, l.emplacement ? `(${l.emplacement})` : '', tStr].filter(Boolean).join(' — ');
+    if (seg) parts.push(seg);
+  }
+  return parts.join(' | ');
+}
 
 export function isPreviewableImage(c: Pick<ConceptionLogo, 'file_ext' | 'mime_type'>): boolean {
   const ext = (c.file_ext || '').toLowerCase();
@@ -83,7 +104,21 @@ function LogoFileTile({
             {logo.file_name} · <span className="font-mono font-semibold text-ink">{extLabel}</span>
           </div>
           {logo.emplacement && (
-            <div className="truncate text-[10px] font-medium text-brand">{logo.emplacement}</div>
+            <div className="truncate text-[10px] font-medium text-brand">📍 {logo.emplacement}</div>
+          )}
+          {Array.isArray(logo.tailles_logo) && logo.tailles_logo.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {logo.tailles_logo
+                .filter((t) => t && t.taille && Number(t.quantite) > 0)
+                .map((t, ti) => (
+                  <span
+                    key={ti}
+                    className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-900"
+                  >
+                    {t.taille} × {t.quantite}
+                  </span>
+                ))}
+            </div>
           )}
           {logo.notes && (
             <div className="line-clamp-2 text-[10px] text-gray-500">{logo.notes}</div>
@@ -301,6 +336,242 @@ export function StandaloneConceptionsLogoPanel({
           titre={zoom.titre || zoom.file_name}
           onClose={() => setZoom(null)}
         />
+      )}
+    </div>
+  );
+}
+
+const EMPLACEMENTS_LOGO_RAPIDES = ['Cœur / Poitrine', 'Dos', 'Manche G', 'Manche D', 'Col', 'Poche'];
+
+/** Permet de compléter les détails logo (fichier, emplacement, quantités par taille 10/15/25 cm ou autre) sur une commande existante. */
+export function QuickCompleteLogoBlock({
+  commandeId,
+  defaultDestination = 'impression',
+  hasExistingLogos = false,
+}: {
+  commandeId: string | null | undefined;
+  defaultDestination?: DestinationLogo;
+  hasExistingLogos?: boolean;
+}) {
+  const { session, profile, hasAnyRole } = useAuth();
+  const canEdit = hasAnyRole(['graphiste', 'commercial', 'responsable_impression', 'ordo', 'responsable']);
+  const qc = useQueryClient();
+  const toast = useToast();
+
+  const [open, setOpen] = useState(false);
+  const [emplacement, setEmplacement] = useState('Cœur / Poitrine');
+  const [notes, setNotes] = useState('');
+  const [tailles, setTailles] = useState<LogoTailleQty[]>([{ taille: '10 cm', quantite: 1 }]);
+  const [customTaille, setCustomTaille] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  if (!commandeId || !canEdit) return null;
+
+  function toggleQuickSize(sz: string) {
+    setTailles((prev) => {
+      const idx = prev.findIndex((x) => x.taille === sz);
+      if (idx >= 0) return prev.filter((_, i) => i !== idx);
+      return [...prev, { taille: sz, quantite: 1 }];
+    });
+  }
+
+  function updateQty(idx: number, qty: number) {
+    setTailles((prev) => prev.map((x, i) => (i === idx ? { ...x, quantite: Math.max(1, qty) } : x)));
+  }
+
+  function addCustomSize() {
+    const clean = customTaille.trim();
+    if (!clean) return;
+    if (!tailles.some((x) => x.taille.toLowerCase() === clean.toLowerCase())) {
+      setTailles((prev) => [...prev, { taille: clean, quantite: 1 }]);
+    }
+    setCustomTaille('');
+  }
+
+  async function handleSave() {
+    if (!commandeId) return;
+    if (!file) {
+      toast('Veuillez choisir le fichier du logo', 'err');
+      return;
+    }
+    const cleanTailles = tailles.filter((t) => t.taille.trim() && Number(t.quantite) > 0);
+    setSaving(true);
+    try {
+      const up = await uploadLogoFile(file, 'conceptions');
+      const { error } = await supabase.from('conceptions_logo').insert({
+        commande_id: commandeId,
+        titre: up.fileName.replace(/\.[^.]+$/, ''),
+        emplacement: emplacement.trim(),
+        notes: notes.trim(),
+        destination: defaultDestination,
+        file_url: up.url,
+        file_name: up.fileName,
+        file_ext: up.fileExt,
+        mime_type: up.mimeType,
+        tailles_logo: cleanTailles,
+        created_by: session?.user.id ?? null,
+        created_by_name: profile?.full_name ?? '',
+      });
+      if (error) throw new Error(error.message);
+      qc.invalidateQueries({ queryKey: ['conceptions_logo'] });
+      toast('Détails du logo enregistrés ✔', 'ok');
+      setFile(null);
+      if (fileRef.current) fileRef.current.value = '';
+      setNotes('');
+      setOpen(false);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur enregistrement logo', 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-dashed border-indigo-300 bg-indigo-50/40 p-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold text-indigo-950">
+          {hasExistingLogos ? '📎 Compléter / ajouter un logo' : '⚠ Aucun détail logo saisi — compléter maintenant'}
+        </span>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="min-h-[30px] rounded-md border border-indigo-400 bg-white px-2.5 text-[11px] font-bold text-indigo-900 hover:bg-indigo-700 hover:text-white"
+        >
+          {open ? '▴ Fermer' : '+ Compléter détails logo'}
+        </button>
+      </div>
+
+      {open && (
+        <div className="mt-2.5 flex flex-col gap-2.5 rounded-lg border border-indigo-200 bg-white p-3">
+          <div>
+            <label className="mb-1 block text-[11px] font-bold text-gray-700">Fichier du logo *</label>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".ai,.AI,.pdf,.PDF,.svg,.SVG,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.webp,.WEBP,.eps,.EPS,.psd,.PSD,image/*,application/pdf"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              className="block w-full text-xs text-gray-700 file:mr-2 file:rounded file:border-0 file:bg-ink file:px-2.5 file:py-1.5 file:text-xs file:font-bold file:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-bold text-gray-700">Emplacement</label>
+            <div className="mb-1.5 flex flex-wrap gap-1">
+              {EMPLACEMENTS_LOGO_RAPIDES.map((emp) => (
+                <button
+                  key={emp}
+                  type="button"
+                  onClick={() => setEmplacement(emp)}
+                  className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                    emplacement === emp
+                      ? 'border-brand bg-brand text-white'
+                      : 'border-gray-300 bg-white text-ink hover:border-brand'
+                  }`}
+                >
+                  {emp}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              value={emplacement}
+              onChange={(e) => setEmplacement(e.target.value)}
+              placeholder="Ex: Cœur, Dos, Manche…"
+              className="w-full rounded border border-gray-300 px-2.5 py-1.5 text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-bold text-gray-700">Quantité par taille de logo</label>
+            <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+              {LOGO_TAILLES_RAPIDES.map((sz) => {
+                const active = tailles.some((t) => t.taille === sz);
+                return (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => toggleQuickSize(sz)}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                      active
+                        ? 'border-indigo-700 bg-indigo-700 text-white'
+                        : 'border-gray-300 bg-white text-ink hover:border-indigo-500'
+                    }`}
+                  >
+                    {active ? '✔ ' : '+ '}
+                    {sz}
+                  </button>
+                );
+              })}
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  value={customTaille}
+                  onChange={(e) => setCustomTaille(e.target.value)}
+                  placeholder="Autre (ex: 30 cm)"
+                  className="w-32 rounded border border-gray-300 px-2 py-0.5 text-[11px]"
+                />
+                <button
+                  type="button"
+                  onClick={addCustomSize}
+                  className="rounded border border-gray-300 bg-surface px-2 py-0.5 text-[11px] font-bold text-ink hover:border-ink"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            {tailles.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {tailles.map((t, ti) => (
+                  <div key={ti} className="flex items-center gap-1.5 rounded border border-indigo-200 bg-indigo-50/60 px-2 py-1">
+                    <span className="font-bold text-indigo-950">{t.taille}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={t.quantite}
+                      onChange={(e) => updateQty(ti, parseInt(e.target.value, 10) || 1)}
+                      className="w-14 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-center text-xs font-bold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTailles((prev) => prev.filter((_, i) => i !== ti))}
+                      className="text-gray-400 hover:text-brand"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Note complémentaire (optionnel)"
+            className="w-full rounded border border-gray-300 px-2.5 py-1.5 text-xs"
+          />
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="rounded border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700"
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              disabled={saving || !file}
+              onClick={() => void handleSave()}
+              className="rounded bg-brand px-3.5 py-1.5 text-xs font-bold text-white hover:bg-brand-dark disabled:opacity-50"
+            >
+              {saving ? 'Enregistrement…' : '✔ Enregistrer détails logo'}
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

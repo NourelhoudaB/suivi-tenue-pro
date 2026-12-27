@@ -35,24 +35,67 @@ export function getTaskDeliveryDate(task: Pick<TacheJour, 'commandes' | 'tache_d
   return null;
 }
 
+/** Détermine si une tâche DTF/Broderie provient du circuit Stock (Priorité 2) ou de la Production après Tracé (Priorité 1). */
+export function isTaskFromStock(
+  task: Pick<TacheJour, 'circuit_perso' | 'origine_note' | 'tache_details'>,
+): boolean {
+  if (task.circuit_perso === 'stock') return true;
+  const ex = task.tache_details?.extras ?? {};
+  if (ex.produit_fini === '1' || ex.broderie_provenance === 'stock' || ex.dtf_support === 'produit_fini') {
+    return true;
+  }
+  const note = (task.origine_note ?? '').toLowerCase();
+  if (note.includes('circuit stock')) return true;
+  return false;
+}
+
+/** Retourne le rang de priorité métier : 1 = Production (après Traceur terminé), 2 = Stock. */
+export function getTaskOriginPriority(
+  task: Pick<TacheJour, 'circuit_perso' | 'origine_note' | 'tache_details'>,
+): 1 | 2 {
+  return isTaskFromStock(task) ? 2 : 1;
+}
+
+/** Libellé & style de badge pour afficher clairement l'origine et la priorité (P1 / P2). */
+export function getTaskOriginBadge(
+  task: Pick<TacheJour, 'circuit_perso' | 'origine_note' | 'tache_details'>,
+): { priority: 1 | 2; label: string; shortLabel: string; className: string } {
+  const priority = getTaskOriginPriority(task);
+  if (priority === 1) {
+    return {
+      priority: 1,
+      label: 'P1 · Production (après Tracé)',
+      shortLabel: 'P1 · Production',
+      className: 'bg-purple-100 text-purple-900 border border-purple-300',
+    };
+  }
+  return {
+    priority: 2,
+    label: 'P2 · Stock',
+    shortLabel: 'P2 · Stock',
+    className: 'bg-emerald-100 text-emerald-900 border border-emerald-300',
+  };
+}
+
 /**
- * Tri Option B pour l'Impression (DTF / Presses) :
- * 1. Urgentes d'abord (priorite === 'haute')
- * 2. Personnalisées avant Standards
- * 3. Date de livraison la plus proche (null en dernier)
- * 4. Plus récentes en premier (created_at desc)
+ * Tri unifié DTF & Broderie :
+ * 1. Priorité 1 : commandes personnalisées de production (après Traceur terminé)
+ * 2. Priorité 2 : articles envoyés par le responsable stock
+ * 3. Dans chaque priorité : urgentes d'abord (priorite === 'haute'),
+ *    puis date de livraison la plus proche (null en dernier),
+ *    puis plus récentes (created_at desc).
  */
-export function sortImpressionTasks<T extends Pick<TacheJour, 'priorite' | 'nature_production' | 'tache_details' | 'commandes' | 'created_at'>>(
-  list: T[],
-): T[] {
+export function sortPersoTasks<
+  T extends Pick<TacheJour, 'priorite' | 'circuit_perso' | 'origine_note' | 'nature_production' | 'tache_details' | 'commandes' | 'created_at'>,
+>(list: T[]): T[] {
   return [...list].sort((a, b) => {
+    const aPrio = getTaskOriginPriority(a);
+    const bPrio = getTaskOriginPriority(b);
+    if (aPrio !== bPrio) return aPrio - bPrio;
+
     const aUrg = a.priorite === 'haute' ? 0 : 1;
     const bUrg = b.priorite === 'haute' ? 0 : 1;
     if (aUrg !== bUrg) return aUrg - bUrg;
-
-    const aPerso = isTaskPersonnalisee(a) ? 0 : 1;
-    const bPerso = isTaskPersonnalisee(b) ? 0 : 1;
-    if (aPerso !== bPerso) return aPerso - bPerso;
 
     const aDel = getTaskDeliveryDate(a);
     const bDel = getTaskDeliveryDate(b);
@@ -63,6 +106,9 @@ export function sortImpressionTasks<T extends Pick<TacheJour, 'priorite' | 'natu
     return (b.created_at ?? '').localeCompare(a.created_at ?? '');
   });
 }
+
+/** Alias conservé pour l'Impression (DTF / Presses / Machine DTF). */
+export const sortImpressionTasks = sortPersoTasks;
 
 /** Détecte automatiquement le type de personnalisation d'une commande à partir de ses lignes. */
 export function detectPersoCibleFromLignes(

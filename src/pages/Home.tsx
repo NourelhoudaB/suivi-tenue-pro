@@ -614,8 +614,25 @@ export default function Home() {
             </div>
             <IconChevron width={22} height={22} />
           </Link>
-          <RowLink to="/etape/agent-impression" icon={<IconLayers />} title="Suivi Agent Impression" sub="Voir les commandes envoyées à l'Agent Impression" />
+          <RowLink to="/etape/machine-dtf" icon={<IconLayers />} title="Suivi Machine DTF" sub="Tests logo, photos et sorties de films DTF" />
+          <RowLink to="/etape/agent-impression" icon={<IconLayers />} title="Suivi Presses (1, 2, 3)" sub="Voir les commandes affectées aux presses" />
           <RowLink to="/ma-journee" icon={<IconCalendar />} title="Ma journée" sub="Liste rapide et comptes rendus" />
+        </>
+      )}
+
+      {r === 'responsable_machine_dtf' && (
+        <>
+          <Link
+            to="/etape/machine-dtf"
+            className="flex min-h-[64px] items-center justify-between rounded bg-brand px-5 py-4 text-white shadow-sm hover:bg-brand-dark"
+          >
+            <div>
+              <div className="font-serif text-lg font-bold">Responsable Machine DTF</div>
+              <div className="text-xs text-white/85">Tests logo + photos, validations et sorties des films DTF</div>
+            </div>
+            <IconChevron width={22} height={22} />
+          </Link>
+          <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Nouvelles demandes de test et détails de tirage" badge={unreadNotifs} />
         </>
       )}
 

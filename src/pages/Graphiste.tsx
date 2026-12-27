@@ -5,10 +5,10 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { hasBroderie, hasDTF } from '../lib/constants';
 import { formatDateTime, matchesOrderSearch } from '../lib/format';
-import type { Commande, ConceptionLogo, DestinationLogo } from '../lib/types';
+import type { Commande, ConceptionLogo, DestinationLogo, LogoTailleQty } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
 import { downloadLogoFile, ImageLightbox, uploadLogoFile } from '../components/ImagePicker';
-import { DESTINATION_LOGO_LABELS, isPreviewableImage } from '../components/ConceptionsLogoBlock';
+import { DESTINATION_LOGO_LABELS, isPreviewableImage, LOGO_TAILLES_RAPIDES } from '../components/ConceptionsLogoBlock';
 import { useToast } from '../components/Toast';
 
 const ACCEPTED_LOGO_FORMATS =
@@ -68,6 +68,8 @@ export default function Graphiste() {
   const [selectedCmdId, setSelectedCmdId] = useState('');
   const [destination, setDestination] = useState<DestinationLogo>('broderie');
   const [emplacement, setEmplacement] = useState('');
+  const [logoTailles, setLogoTailles] = useState<LogoTailleQty[]>([{ taille: '10 cm', quantite: 1 }]);
+  const [customLogoTaille, setCustomLogoTaille] = useState('');
   const [notes, setNotes] = useState('');
   const [showOptions, setShowOptions] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -202,10 +204,12 @@ export default function Graphiste() {
       file_name: string;
       file_ext: string;
       mime_type: string;
+      tailles_logo: LogoTailleQty[];
       created_by: string | null;
       created_by_name: string;
     }> = [];
 
+    const cleanTailles = logoTailles.filter((t) => t.taille.trim() && Number(t.quantite) > 0);
     try {
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
@@ -220,6 +224,7 @@ export default function Graphiste() {
           file_name: up.fileName,
           file_ext: up.fileExt,
           mime_type: up.mimeType,
+          tailles_logo: cleanTailles,
           created_by: session?.user.id ?? null,
           created_by_name: profile?.full_name || 'Graphiste',
         });
@@ -535,6 +540,89 @@ export default function Graphiste() {
               </div>
 
               <div className="flex flex-col gap-2 border-t border-gray-200 pt-2.5">
+                {/* Quantité par taille de logo (10 cm, 15 cm, 25 cm ou autre) */}
+                <div className="rounded-md border border-indigo-200 bg-indigo-50/50 p-2.5 text-xs">
+                  <div className="mb-1.5 text-[11px] font-bold text-indigo-950">
+                    Quantité par taille de logo (10 cm, 15 cm, 25 cm ou autre)
+                  </div>
+                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                    {LOGO_TAILLES_RAPIDES.map((sz) => {
+                      const active = logoTailles.some((t) => t.taille === sz);
+                      return (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() =>
+                            setLogoTailles((prev) =>
+                              active ? prev.filter((t) => t.taille !== sz) : [...prev, { taille: sz, quantite: 1 }],
+                            )
+                          }
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                            active
+                              ? 'border-indigo-700 bg-indigo-700 text-white'
+                              : 'border-gray-300 bg-white text-ink hover:border-indigo-500'
+                          }`}
+                        >
+                          {active ? '✔ ' : '+ '}
+                          {sz}
+                        </button>
+                      );
+                    })}
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        value={customLogoTaille}
+                        onChange={(e) => setCustomLogoTaille(e.target.value)}
+                        placeholder="Autre (ex: 30 cm)"
+                        className="w-32 rounded border border-gray-300 bg-white px-2 py-0.5 text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clean = customLogoTaille.trim();
+                          if (!clean) return;
+                          if (!logoTailles.some((t) => t.taille.toLowerCase() === clean.toLowerCase())) {
+                            setLogoTailles((prev) => [...prev, { taille: clean, quantite: 1 }]);
+                          }
+                          setCustomLogoTaille('');
+                        }}
+                        className="rounded border border-gray-300 bg-white px-2 py-0.5 text-[11px] font-bold text-ink hover:border-ink"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                  {logoTailles.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {logoTailles.map((lt, lti) => (
+                        <div key={lti} className="flex items-center gap-1.5 rounded border border-indigo-200 bg-white px-2 py-1">
+                          <span className="font-bold text-indigo-950">{lt.taille}</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={lt.quantite}
+                            onChange={(e) =>
+                              setLogoTailles((prev) =>
+                                prev.map((x, xi) =>
+                                  xi === lti ? { ...x, quantite: Math.max(1, parseInt(e.target.value, 10) || 1) } : x,
+                                ),
+                              )
+                            }
+                            className="w-14 rounded border border-gray-300 px-1.5 py-0.5 text-center text-xs font-bold"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setLogoTailles((prev) => prev.filter((_, xi) => xi !== lti))}
+                            className="text-gray-400 hover:text-brand"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 <div className="text-[11px] text-gray-600">
                   {!selectedCmdId ? (
                     <span className="font-semibold text-brand">
