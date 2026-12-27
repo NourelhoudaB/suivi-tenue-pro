@@ -633,27 +633,45 @@ function FicheImpressionCard({
                     {done ? (
                       <span className="text-xs font-bold text-green-700">Fait</span>
                     ) : isCurrent ? (
-                      <>
-                        {step.key === 'dtf_validation_logo' && (
-                          <button
+                      step.key === 'dtf_test_logo' ? (
+                        <span className="text-[11px] font-semibold text-indigo-800">
+                          {machineStatut === 'envoye_test'
+                            ? '⏳ En attente sortie test par Machine DTF'
+                            : 'Réalisé par Machine DTF'}
+                        </span>
+                      ) : step.key === 'dtf_lancement_logo' ? (
+                        <span className="text-[11px] font-semibold text-indigo-800">
+                          {machineStatut === 'tirage_envoye'
+                            ? '⏳ En attente sortie logos par Machine DTF'
+                            : 'Envoyer le tirage ci-dessous'}
+                        </span>
+                      ) : (
+                        <>
+                          {step.key === 'dtf_validation_logo' && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => setShowRefusBox((v) => !v)}
+                              className="min-h-[38px] rounded-md border border-brand bg-red-50 px-3 text-xs font-bold text-brand hover:bg-brand hover:text-white disabled:opacity-50"
+                            >
+                              ✕ Refuser
+                            </button>
+                          )}
+                          <Btn
                             type="button"
+                            variant="green"
                             disabled={saving}
-                            onClick={() => setShowRefusBox((v) => !v)}
-                            className="min-h-[38px] rounded-md border border-brand bg-red-50 px-3 text-xs font-bold text-brand hover:bg-brand hover:text-white disabled:opacity-50"
+                            onClick={() => validateStep(idx)}
+                            className="!min-h-[38px] px-3.5 text-xs font-bold"
                           >
-                            ✕ Refuser
-                          </button>
-                        )}
-                        <Btn
-                          type="button"
-                          variant="green"
-                          disabled={saving}
-                          onClick={() => validateStep(idx)}
-                          className="!min-h-[38px] px-3.5 text-xs font-bold"
-                        >
-                          {saving ? '…' : '✔ Valider'}
-                        </Btn>
-                      </>
+                            {saving
+                              ? '…'
+                              : step.key === 'dtf_validation_logo'
+                                ? '✔ Valider cette version'
+                                : '✔ Valider'}
+                          </Btn>
+                        </>
+                      )
                     ) : (
                       <span className="text-[11px]">{locked ? 'Étape précédente requise' : ''}</span>
                     )}

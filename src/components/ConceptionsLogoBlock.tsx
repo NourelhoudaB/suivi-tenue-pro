@@ -432,14 +432,16 @@ export function QuickCompleteLogoBlock({
     <div className="rounded-lg border border-dashed border-indigo-300 bg-indigo-50/40 p-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-semibold text-indigo-950">
-          {hasExistingLogos ? '📎 Compléter / ajouter un logo' : '⚠ Aucun détail logo saisi — compléter maintenant'}
+          {hasExistingLogos
+            ? '📎 Ajouter un autre emplacement / logo sur cette commande'
+            : '⚠ Aucun détail logo saisi — compléter maintenant'}
         </span>
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           className="min-h-[30px] rounded-md border border-indigo-400 bg-white px-2.5 text-[11px] font-bold text-indigo-900 hover:bg-indigo-700 hover:text-white"
         >
-          {open ? '▴ Fermer' : '+ Compléter détails logo'}
+          {open ? '▴ Fermer' : '+ Ajouter emplacement / logo'}
         </button>
       </div>
 

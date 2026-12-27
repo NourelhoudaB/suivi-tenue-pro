@@ -16,15 +16,16 @@ import {
   type FormationModuleKey,
 } from '../lib/formationData';
 import type { AppRole, Profile } from '../lib/types';
-import { Btn, Card, Input, PageTitle, Select, Spinner } from '../components/ui';
+import { Btn, Card, Input, Select, Spinner } from '../components/ui';
+import { FormationSimulator, getVideoEmbedInfo } from '../components/FormationSimulator';
 import { useToast } from '../components/Toast';
 
 type FormationTab =
+  | 'tutoriel'
   | 'fiche'
   | 'checklist'
   | 'boutons'
   | 'erreurs'
-  | 'tutoriel'
   | 'quiz'
   | 'procedures'
   | 'equipe';
@@ -55,6 +56,32 @@ interface TutorielRow {
 
 const LANG_KEY = 'stp_formation_lang';
 
+function ProgressRing({ percent }: { percent: number }) {
+  const r = 28;
+  const circ = 2 * Math.PI * r;
+  const offset = circ - (Math.min(100, Math.max(0, percent)) / 100) * circ;
+  return (
+    <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+      <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64">
+        <circle cx="32" cy="32" r={r} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="5" />
+        <circle
+          cx="32"
+          cy="32"
+          r={r}
+          fill="none"
+          stroke={percent >= 80 ? '#34d399' : '#f59e0b'}
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+          className="transition-all duration-500"
+        />
+      </svg>
+      <span className="absolute text-sm font-extrabold text-white">{percent}%</span>
+    </div>
+  );
+}
+
 export default function Formation() {
   const { session, profile, hasAnyRole } = useAuth();
   const isDirection = hasAnyRole(['admin', 'responsable', 'ordo']);
@@ -67,11 +94,15 @@ export default function Formation() {
   const [lang, setLang] = useState<FormationLang>(() =>
     localStorage.getItem(LANG_KEY) === 'tn' ? 'tn' : 'fr',
   );
-  const [activeTab, setActiveTab] = useState<FormationTab>('fiche');
+  // Par défaut on ouvre directement sur les Tutoriels & Simulateur interactif !
+  const [activeTab, setActiveTab] = useState<FormationTab>('tutoriel');
   const [speaking, setSpeaking] = useState(false);
 
-  // Interactive tutorial stepper
-  const [tutStepIdx, setTutStepIdx] = useState(0);
+  // Interactive Button Inspector
+  const [selectedBtnIdx, setSelectedBtnIdx] = useState(0);
+
+  // Interactive Mistake Flip Cards
+  const [revealedErrors, setRevealedErrors] = useState<Record<number, boolean>>({});
 
   // Interactive quiz state
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
@@ -92,7 +123,8 @@ export default function Formation() {
   }, [myRole]);
 
   useEffect(() => {
-    setTutStepIdx(0);
+    setSelectedBtnIdx(0);
+    setRevealedErrors({});
     setQuizAnswers({});
     setQuizSubmitted(false);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -123,7 +155,6 @@ export default function Formation() {
   const guide = FORMATION_GUIDES_BY_ROLE[activeRole] ?? FORMATION_GUIDES_BY_ROLE.commercial;
   const isRtl = lang === 'tn';
 
-  // 1. My progression for myRole
   const { data: myProg } = useQuery({
     queryKey: ['formation_progression', 'me', session?.user.id ?? '', myRole],
     enabled: Boolean(session?.user.id),
@@ -139,7 +170,6 @@ export default function Formation() {
     },
   });
 
-  // 2. Tutorials for activeRole
   const { data: tutoriels = [] } = useQuery({
     queryKey: ['formation_tutoriels', activeRole],
     queryFn: async () => {
@@ -153,7 +183,6 @@ export default function Formation() {
     },
   });
 
-  // 3. Direction dashboard data
   const { data: allProfiles = [], isLoading: loadingTeam } = useQuery({
     queryKey: ['formation_team_profiles'],
     enabled: isDirection && activeTab === 'equipe',
@@ -191,6 +220,12 @@ export default function Formation() {
     [guide],
   );
   const myPercent = computeFormationPercent(modulesLus, Boolean(myProg?.quiz_reussi));
+  const levelLabel =
+    myPercent >= 90 && myProg?.quiz_reussi
+      ? '🏆 Expert Tenue Pro'
+      : myPercent >= 50
+        ? '⭐ Confirmé'
+        : '🌱 En apprentissage';
 
   const saveProgression = useMutation({
     mutationFn: async (patch: Partial<ProgressionRow>) => {
@@ -220,14 +255,11 @@ export default function Formation() {
 
   function markModuleRead(mod: FormationModuleKey) {
     if (!isViewingOwnRole) return;
-    if (modulesLus.includes(mod)) {
-      toast('Module déjà validé ✔', 'ok');
-      return;
-    }
+    if (modulesLus.includes(mod)) return;
     const next = [...modulesLus, mod];
     saveProgression.mutate(
       { modules_lus: next },
-      { onSuccess: () => toast('Module marqué comme maîtrisé ✔', 'ok') },
+      { onSuccess: () => toast('Module validé ✔ (+10% progression)', 'ok') },
     );
   }
 
@@ -284,7 +316,7 @@ export default function Formation() {
           onSuccess: () =>
             toast(
               passed
-                ? `Bravo ! Test réussi avec ${score}% ✔ Formation validée`
+                ? `🏆 Bravo ! Test réussi avec ${score}% — Certificat débloqué !`
                 : `Score : ${score}% — Relisez les explications et réessayez (80% requis)`,
               passed ? 'ok' : 'info',
             ),
@@ -372,190 +404,321 @@ export default function Formation() {
     return { total: teamRows.length, autonome, enCours, aAccompagner };
   }, [teamRows]);
 
-  const tabs: { key: FormationTab; label: string; done?: boolean }[] = [
-    { key: 'fiche', label: '🎓 Ma formation', done: isViewingOwnRole && modulesLus.includes('fiche') },
-    { key: 'checklist', label: `📋 Checklist (${isViewingOwnRole ? `${todayChecklistIds.length}/${allChecklistItems.length}` : allChecklistItems.length})`, done: isViewingOwnRole && todayChecklistIds.length >= allChecklistItems.length },
-    { key: 'boutons', label: '💡 Aide boutons', done: isViewingOwnRole && modulesLus.includes('boutons') },
-    { key: 'erreurs', label: '⚠️ Erreurs', done: isViewingOwnRole && modulesLus.includes('erreurs') },
-    { key: 'tutoriel', label: '🎥 Tutoriels', done: isViewingOwnRole && modulesLus.includes('tutoriel') },
-    { key: 'quiz', label: '✅ Test validation', done: isViewingOwnRole && Boolean(myProg?.quiz_reussi) },
-    { key: 'procedures', label: '📖 Procédures', done: isViewingOwnRole && modulesLus.includes('procedures') },
-    ...(isDirection ? [{ key: 'equipe' as const, label: '📊 Suivi Équipe' }] : []),
+  const tabs: { key: FormationTab; icon: string; label: string; done?: boolean }[] = [
+    { key: 'tutoriel', icon: '🎬', label: 'Vidéo & Simulateur', done: isViewingOwnRole && modulesLus.includes('tutoriel') },
+    { key: 'fiche', icon: '🎓', label: 'Ma formation', done: isViewingOwnRole && modulesLus.includes('fiche') },
+    { key: 'checklist', icon: '📋', label: `Checklist (${isViewingOwnRole ? `${todayChecklistIds.length}/${allChecklistItems.length}` : allChecklistItems.length})`, done: isViewingOwnRole && todayChecklistIds.length >= allChecklistItems.length },
+    { key: 'boutons', icon: '💡', label: 'Aide boutons', done: isViewingOwnRole && modulesLus.includes('boutons') },
+    { key: 'erreurs', icon: '⚠️', label: 'Pièges & Erreurs', done: isViewingOwnRole && modulesLus.includes('erreurs') },
+    { key: 'quiz', icon: '🏆', label: 'Test & Certificat', done: isViewingOwnRole && Boolean(myProg?.quiz_reussi) },
+    { key: 'procedures', icon: '📖', label: 'Procédures', done: isViewingOwnRole && modulesLus.includes('procedures') },
+    ...(isDirection ? [{ key: 'equipe' as const, icon: '📊', label: 'Suivi Équipe' }] : []),
   ];
 
-  const currentTutStep = guide.tutorielEtapes[tutStepIdx] ?? guide.tutorielEtapes[0];
+  const activeButtonGuide = guide.boutons[selectedBtnIdx] ?? guide.boutons[0];
 
   return (
-    <div className="flex flex-col gap-4 pb-10">
-      <PageTitle
-        right={
-          <div className="no-print flex flex-wrap items-center gap-1.5">
-            <div className="inline-flex rounded-lg border border-gray-300 bg-white p-0.5 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => switchLang('fr')}
-                className={`rounded-md px-2.5 py-1 transition-colors ${lang === 'fr' ? 'bg-ink text-white' : 'text-gray-600 hover:text-ink'}`}
-              >
-                🇫🇷 Français
-              </button>
-              <button
-                type="button"
-                onClick={() => switchLang('tn')}
-                className={`rounded-md px-2.5 py-1 transition-colors ${lang === 'tn' ? 'bg-brand text-white' : 'text-gray-600 hover:text-ink'}`}
-              >
-                🇹🇳 تونسي
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="min-h-[34px] rounded-lg border border-gray-300 bg-white px-2.5 text-xs font-bold text-ink hover:border-brand hover:text-brand"
-            >
-              🖨 Imprimer fiche
-            </button>
-            <Link
-              to={guide.mainPath}
-              className="inline-flex min-h-[34px] items-center rounded-lg bg-brand px-3 text-xs font-bold text-white hover:bg-brand-dark"
-            >
-              Mon poste →
-            </Link>
-          </div>
-        }
-      >
-        🎓 Centre de Formation Tenue Pro
-      </PageTitle>
+    <div className="flex flex-col gap-5 pb-12">
+      {/* HERO BANNER TENUE PRO ACADEMY */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#16161d] via-[#2b141a] to-[#7a1020] p-5 text-white shadow-xl sm:p-6">
+        <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-brand/30 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-12 left-1/3 h-40 w-40 rounded-full bg-amber-400/15 blur-3xl" />
 
-      {/* Bandeau poste actif + progression + sélecteur de rôle pour Direction */}
-      <Card className="flex flex-col gap-3 border-l-4 border-l-brand p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-ink px-2 py-0.5 text-xs font-bold text-white">
-                {ROLE_LABELS[activeRole]}
-              </span>
-              <span className="rounded bg-surface px-2 py-0.5 text-[11px] font-semibold text-gray-600">
-                {guide.categorie}
-              </span>
-              {isViewingOwnRole && myProg?.quiz_reussi && (
-                <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
-                  ✔ Poste maîtrisé ({myProg.quiz_score}%)
-                </span>
+        <div className="relative flex flex-col gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              {isViewingOwnRole ? (
+                <ProgressRing percent={myPercent} />
+              ) : (
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-2xl backdrop-blur">
+                  🎓
+                </div>
               )}
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
+                    Tenue Pro Academy
+                  </span>
+                  <span className="rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-extrabold text-white">
+                    {ROLE_LABELS[activeRole]}
+                  </span>
+                  {isViewingOwnRole && (
+                    <span className="rounded-full bg-emerald-500/25 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200">
+                      {levelLabel}
+                    </span>
+                  )}
+                </div>
+                <h1 className="mt-1 font-serif text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+                  {lang === 'tn' ? 'مركز التكوين التفاعلي — Tenue Pro' : 'Centre de Formation Interactif'}
+                </h1>
+                <p
+                  className={`mt-1 max-w-2xl text-xs text-white/85 sm:text-sm ${isRtl ? 'text-right' : ''}`}
+                  dir={isRtl ? 'rtl' : 'ltr'}
+                >
+                  {tBi(guide.tagline, lang)}
+                </p>
+              </div>
             </div>
-            <p className={`mt-1.5 text-sm font-semibold text-ink ${isRtl ? 'text-right' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
-              {tBi(guide.tagline, lang)}
-            </p>
-          </div>
 
-          {isDirection && (
-            <div className="no-print flex flex-col gap-1 sm:w-64">
-              <label className="text-[10px] font-bold uppercase tracking-wide text-gray-500">
-                Prévisualiser un autre poste (Direction)
-              </label>
-              <Select
-                value={selectedRole}
-                onChange={(e) => setSelectedRole(e.target.value as AppRole)}
-                className="!min-h-[36px] bg-white text-xs font-semibold"
+            {/* Contrôles langue + Imprimer + Mon poste */}
+            <div className="no-print flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl border border-white/20 bg-black/30 p-0.5 text-xs font-bold backdrop-blur">
+                <button
+                  type="button"
+                  onClick={() => switchLang('fr')}
+                  className={`rounded-lg px-3 py-1.5 transition-all ${
+                    lang === 'fr' ? 'bg-white text-ink shadow' : 'text-white/75 hover:text-white'
+                  }`}
+                >
+                  🇫🇷 Français
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchLang('tn')}
+                  className={`rounded-lg px-3 py-1.5 transition-all ${
+                    lang === 'tn' ? 'bg-brand text-white shadow' : 'text-white/75 hover:text-white'
+                  }`}
+                >
+                  🇹🇳 تونسي
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="min-h-[36px] rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white backdrop-blur hover:bg-white/20"
               >
-                {ALL_FORMATION_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_LABELS[r]}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          )}
-        </div>
-
-        {/* Barre de progression personnelle */}
-        {isViewingOwnRole && (
-          <div className="flex flex-col gap-1.5 rounded-lg border border-gray-200 bg-surface/70 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-ink">
-                📊 Ma progression : <span className="text-brand">{myPercent}%</span>
-              </span>
-              <span className="text-[11px] text-gray-600">
-                Modules : <strong>{modulesLus.length}/{FORMATION_MODULE_KEYS.length}</strong> · Checklist du jour :{' '}
-                <strong>{todayChecklistIds.length}/{allChecklistItems.length}</strong> · Quiz :{' '}
-                <strong>{myProg?.quiz_score != null ? `${myProg.quiz_score}%` : 'Non passé'}</strong>
-              </span>
-            </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-200">
-              <div
-                className={`h-full rounded-full transition-all ${myPercent >= 80 ? 'bg-emerald-600' : 'bg-brand'}`}
-                style={{ width: `${myPercent}%` }}
-              />
+                🖨 Fiche A4
+              </button>
+              <Link
+                to={guide.mainPath}
+                className="inline-flex min-h-[36px] items-center rounded-xl bg-white px-3.5 text-xs font-extrabold text-ink shadow hover:bg-amber-50"
+              >
+                Mon poste →
+              </Link>
             </div>
           </div>
-        )}
-      </Card>
 
-      {/* Navigation des modules */}
-      <div className="no-print flex flex-wrap gap-1.5">
+          {/* Barre stats & sélecteur Direction */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-white/85">
+              <span>
+                📚 Modules : <strong className="text-white">{modulesLus.length}/{FORMATION_MODULE_KEYS.length}</strong>
+              </span>
+              <span>
+                📋 Checklist jour : <strong className="text-white">{todayChecklistIds.length}/{allChecklistItems.length}</strong>
+              </span>
+              <span>
+                🏆 Quiz :{' '}
+                <strong className={myProg?.quiz_reussi ? 'text-emerald-300' : 'text-amber-200'}>
+                  {myProg?.quiz_score != null ? `${myProg.quiz_score}%` : 'À passer'}
+                </strong>
+              </span>
+            </div>
+
+            {isDirection && (
+              <div className="no-print flex items-center gap-2">
+                <span className="text-[11px] font-bold text-white/75">Poste :</span>
+                <Select
+                  value={selectedRole}
+                  onChange={(e) => setSelectedRole(e.target.value as AppRole)}
+                  className="!min-h-[34px] border-white/25 bg-white text-xs font-bold text-ink"
+                >
+                  {ALL_FORMATION_ROLES.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* BARRE D'ONGLETS MODERNE */}
+      <div className="no-print flex gap-2 overflow-x-auto pb-1">
         {tabs.map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setActiveTab(t.key)}
-            className={`flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 text-xs font-bold transition-colors ${
+            className={`flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-all ${
               activeTab === t.key
-                ? 'border-brand bg-brand text-white shadow-sm'
-                : 'border-gray-200 bg-white text-ink hover:border-brand hover:text-brand'
+                ? 'border-brand bg-brand text-white shadow-md shadow-brand/25'
+                : 'border-gray-200 bg-white text-ink hover:border-brand/50 hover:bg-red-50/40'
             }`}
           >
+            <span className="text-sm">{t.icon}</span>
             <span>{t.label}</span>
             {t.done && (
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${activeTab === t.key ? 'bg-white/25 text-white' : 'bg-emerald-100 text-emerald-800'}`}>
-                ✔
+              <span
+                className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-extrabold ${
+                  activeTab === t.key ? 'bg-white text-emerald-700' : 'bg-emerald-500 text-white'
+                }`}
+              >
+                ✓
               </span>
             )}
           </button>
         ))}
       </div>
 
-      {/* ONGLET 1 : MA FORMATION (Script formateur + Audio + Flux) */}
-      {activeTab === 'fiche' && (
-        <div className="flex flex-col gap-4" dir={isRtl ? 'rtl' : 'ltr'}>
-          <Card className="flex flex-col gap-3 p-5">
+      {/* ONGLET 1 : VIDÉO ANIMÉE + SIMULATEUR PRATIQUE + VIDÉOS RÉELLES */}
+      {activeTab === 'tutoriel' && (
+        <div className="flex flex-col gap-5">
+          <FormationSimulator
+            guide={guide}
+            lang={lang}
+            onComplete={() => markModuleRead('tutoriel')}
+          />
+
+          {/* Vidéos réelles (YouTube / Loom / Google Drive / MP4 intégrées inline) */}
+          <Card className="flex flex-col gap-3 rounded-2xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-serif text-base font-bold text-ink">
-                {lang === 'tn' ? '🎙️ شرح الخدمة متاعك (في دقيقتين)' : '🎙️ Script du formateur (en 2 minutes)'}
+              <div>
+                <h3 className="font-serif text-base font-extrabold text-ink">
+                  🎥 Vidéos de formation terrain ({ROLE_LABELS[activeRole]}) — {tutoriels.length}
+                </h3>
+                <p className="text-xs text-gray-500">
+                  Lecteur intégré : YouTube, Loom, Google Drive ou MP4 lus directement ici.
+                </p>
+              </div>
+            </div>
+
+            {tutoriels.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-gray-300 bg-surface/50 p-4 text-center text-xs text-gray-500">
+                Aucune vidéo externe ajoutée pour ce poste — le <strong>Mini-film animé</strong> et le{' '}
+                <strong>Simulateur pratique</strong> ci-dessus sont déjà prêts !
+                {isDirection && ' Ajoutez vos vidéos filmées en atelier ci-dessous.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {tutoriels.map((v) => {
+                  const emb = getVideoEmbedInfo(v.url);
+                  return (
+                    <div key={v.id} className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+                      {emb.kind === 'iframe' ? (
+                        <iframe
+                          src={emb.src}
+                          title={v.titre}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          className="aspect-video w-full bg-black"
+                        />
+                      ) : emb.kind === 'video' ? (
+                        <video src={emb.src} controls className="aspect-video w-full bg-black" />
+                      ) : (
+                        <div className="flex aspect-video items-center justify-center bg-ink text-white">
+                          <a
+                            href={v.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-full bg-brand px-4 py-2 text-xs font-extrabold text-white hover:bg-brand-dark"
+                          >
+                            ▶ Ouvrir la vidéo
+                          </a>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between gap-2 p-3 text-xs">
+                        <div>
+                          <div className="font-bold text-ink">{v.titre}</div>
+                          {v.description && <div className="text-[11px] text-gray-500">{v.description}</div>}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {v.duree && (
+                            <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-bold text-gray-700">
+                              ⏱ {v.duree}
+                            </span>
+                          )}
+                          {isDirection && (
+                            <button
+                              type="button"
+                              disabled={deleteTutoriel.isPending}
+                              onClick={() => deleteTutoriel.mutate(v.id)}
+                              className="text-[11px] font-bold text-brand hover:underline"
+                            >
+                              Supprimer
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {isDirection && (
+              <div className="no-print mt-1 flex flex-col gap-2 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 text-xs">
+                <div className="font-extrabold text-indigo-950">
+                  + Ajouter une vidéo réelle pour {ROLE_LABELS[activeRole]} (YouTube, Drive, Loom, MP4)
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <Input value={vidTitle} onChange={(e) => setVidTitle(e.target.value)} placeholder="Titre (ex: Comment sortir un test DTF) *" className="!min-h-[36px] bg-white text-xs" />
+                  <Input value={vidUrl} onChange={(e) => setVidUrl(e.target.value)} placeholder="Lien YouTube / Drive / Loom / MP4 *" className="!min-h-[36px] bg-white text-xs" />
+                  <Input value={vidDuree} onChange={(e) => setVidDuree(e.target.value)} placeholder="Durée (ex: 1m30)" className="!min-h-[36px] bg-white text-xs" />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input value={vidDesc} onChange={(e) => setVidDesc(e.target.value)} placeholder="Ce que la vidéo montre (optionnel)" className="!min-h-[36px] flex-1 bg-white text-xs" />
+                  <Btn
+                    type="button"
+                    disabled={addTutoriel.isPending || !vidTitle.trim() || !vidUrl.trim()}
+                    onClick={() => addTutoriel.mutate()}
+                    className="!min-h-[36px] text-xs font-bold"
+                  >
+                    {addTutoriel.isPending ? 'Ajout…' : '+ Publier la vidéo'}
+                  </Btn>
+                </div>
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {/* ONGLET 2 : MA FORMATION (Script audio + Flux visuel) */}
+      {activeTab === 'fiche' && (
+        <div dir={isRtl ? 'rtl' : 'ltr'}>
+          <Card className="flex flex-col gap-4 rounded-2xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-serif text-base font-extrabold text-ink">
+                {lang === 'tn' ? '🎙️ شرح الخدمة متاعك بصوت المكوّن' : '🎙️ Explication du formateur (2 minutes)'}
               </h2>
               <button
                 type="button"
                 onClick={handleToggleSpeak}
-                className={`no-print min-h-[34px] rounded-lg border px-3 text-xs font-bold transition-colors ${
+                className={`no-print flex min-h-[38px] items-center gap-2 rounded-full px-4 text-xs font-extrabold shadow-sm transition-all ${
                   speaking
-                    ? 'border-brand bg-brand text-white'
-                    : 'border-indigo-300 bg-indigo-50 text-indigo-900 hover:bg-indigo-700 hover:text-white'
+                    ? 'bg-brand text-white ring-4 ring-brand/25'
+                    : 'bg-indigo-600 text-white hover:bg-indigo-700'
                 }`}
               >
-                {speaking ? '⏹ Arrêter audio' : '🔊 Écouter'}
+                <span>{speaking ? '⏹ Arrêter' : '🔊 Écouter le formateur'}</span>
               </button>
             </div>
-            <p className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm leading-relaxed text-ink">
-              {tBi(guide.scriptAudio, lang)}
-            </p>
 
-            {/* Flux Amont -> Mon poste -> Aval */}
+            <div className="rounded-2xl border-l-4 border-l-amber-500 bg-gradient-to-r from-amber-50 to-orange-50/40 p-4 text-sm font-medium leading-relaxed text-ink">
+              “ {tBi(guide.scriptAudio, lang)} ”
+            </div>
+
+            {/* Flux visuel 3 cartes connectées */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-gray-200 bg-surface/60 p-3.5">
-                <div className="text-[11px] font-extrabold uppercase tracking-wide text-gray-500">
-                  {lang === 'tn' ? '📥 شكون يبعثلي الخدمة' : '📥 Qui m’envoie le travail'}
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
+                <div className="text-[11px] font-extrabold uppercase tracking-wide text-blue-900">
+                  {lang === 'tn' ? '📥 شكون يبعثلي الخدمة' : '📥 1. Entrée (Amont)'}
                 </div>
-                <div className="mt-1 text-xs font-semibold text-ink">{tBi(guide.flux.amont, lang)}</div>
+                <div className="mt-1.5 text-xs font-bold text-ink">{tBi(guide.flux.amont, lang)}</div>
               </div>
-              <div className="rounded-xl border-2 border-brand bg-red-50/40 p-3.5">
+              <div className="rounded-2xl border-2 border-brand bg-red-50/60 p-4 shadow-sm">
                 <div className="text-[11px] font-extrabold uppercase tracking-wide text-brand">
-                  {lang === 'tn' ? '⭐ القاعدة الذهبية متاعي' : '⭐ Ma règle d’or'}
+                  {lang === 'tn' ? '⭐ القاعدة الذهبية متاعي' : '⭐ 2. Ma règle d’or'}
                 </div>
-                <div className="mt-1 text-xs font-bold text-ink">{tBi(guide.flux.regleOr, lang)}</div>
+                <div className="mt-1.5 text-xs font-extrabold text-ink">{tBi(guide.flux.regleOr, lang)}</div>
               </div>
-              <div className="rounded-xl border border-gray-200 bg-surface/60 p-3.5">
-                <div className="text-[11px] font-extrabold uppercase tracking-wide text-gray-500">
-                  {lang === 'tn' ? '📤 لشكون نعدّي الخدمة' : '📤 À qui je transmets'}
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
+                <div className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-900">
+                  {lang === 'tn' ? '📤 لشكون نعدّي الخدمة' : '📤 3. Sortie (Aval)'}
                 </div>
-                <div className="mt-1 text-xs font-semibold text-ink">{tBi(guide.flux.aval, lang)}</div>
+                <div className="mt-1.5 text-xs font-bold text-ink">{tBi(guide.flux.aval, lang)}</div>
               </div>
             </div>
 
@@ -566,9 +729,9 @@ export default function Formation() {
                   variant={modulesLus.includes('fiche') ? 'green' : 'primary'}
                   disabled={saveProgression.isPending}
                   onClick={() => markModuleRead('fiche')}
-                  className="!min-h-[38px] text-xs font-bold"
+                  className="!min-h-[40px] rounded-xl px-5 text-xs font-bold"
                 >
-                  {modulesLus.includes('fiche') ? '✔ Fiche métier maîtrisée' : '✔ J’ai compris mon poste'}
+                  {modulesLus.includes('fiche') ? '✔ Module maîtrisé' : '✔ J’ai compris mon poste'}
                 </Btn>
               </div>
             )}
@@ -576,475 +739,397 @@ export default function Formation() {
         </div>
       )}
 
-      {/* ONGLET 2 : CHECKLIST QUOTIDIENNE */}
+      {/* ONGLET 3 : CHECKLIST QUOTIDIENNE */}
       {activeTab === 'checklist' && (
         <div dir={isRtl ? 'rtl' : 'ltr'}>
-        <Card className="flex flex-col gap-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-serif text-base font-bold text-ink">
-                {lang === 'tn' ? '📋 قائمة المهام اليومية (تتجدّد كل صباح)' : '📋 Ma checklist quotidienne (remise à zéro chaque matin)'}
-              </h2>
-              <p className="text-xs text-gray-500">
-                {lang === 'tn' ? 'علّم على كل خطوة تكملها اليوم باش ما تنسى شيء.' : 'Cochez chaque étape réalisée aujourd’hui pour ne rien oublier.'}
-              </p>
+          <Card className="flex flex-col gap-4 rounded-2xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-serif text-base font-extrabold text-ink">
+                  {lang === 'tn' ? '📋 قائمة المهام اليومية' : '📋 Ma checklist quotidienne'}
+                </h2>
+                <p className="text-xs text-gray-500">
+                  {lang === 'tn' ? 'تتجدّد أوتوماتيكيا كل صباح.' : 'Réinitialisée automatiquement chaque matin.'}
+                </p>
+              </div>
+              {isViewingOwnRole && (
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-900">
+                  {todayChecklistIds.length} / {allChecklistItems.length} faits aujourd&apos;hui
+                </span>
+              )}
             </div>
+
+            {([
+              { title: lang === 'tn' ? '🌅 الصباح (بداية النهار)' : '🌅 Début de journée', items: guide.checklist.matin },
+              { title: lang === 'tn' ? '⚙️ أثناء الخدمة' : '⚙️ Pendant le travail', items: guide.checklist.journee },
+              { title: lang === 'tn' ? '🌙 آخر النهار' : '🌙 Fin de journée', items: guide.checklist.soir },
+            ] as const).map((grp) => (
+              <div key={grp.title} className="flex flex-col gap-2">
+                <div className="text-xs font-extrabold uppercase tracking-wide text-gray-500">{grp.title}</div>
+                {grp.items.map((item) => {
+                  const checked = isViewingOwnRole && todayChecklistIds.includes(item.id);
+                  return (
+                    <label
+                      key={item.id}
+                      className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 text-sm transition-all ${
+                        checked
+                          ? 'border-emerald-400 bg-emerald-50/70 text-emerald-950 line-through'
+                          : 'border-gray-200 bg-white text-ink hover:border-brand/60'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!isViewingOwnRole || saveProgression.isPending}
+                        onChange={() => toggleChecklistItem(item.id)}
+                        className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-600"
+                      />
+                      <span className="font-semibold">{tBi(item.label, lang)}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            ))}
+
             {isViewingOwnRole && (
-              <span className="rounded-full bg-brand/10 px-3 py-1 text-xs font-extrabold text-brand">
-                {todayChecklistIds.length} / {allChecklistItems.length} faits
-              </span>
+              <div className="no-print flex justify-end">
+                <Btn
+                  type="button"
+                  variant={modulesLus.includes('checklist') ? 'green' : 'primary'}
+                  disabled={saveProgression.isPending}
+                  onClick={() => markModuleRead('checklist')}
+                  className="!min-h-[40px] rounded-xl px-5 text-xs font-bold"
+                >
+                  {modulesLus.includes('checklist') ? '✔ Routine maîtrisée' : '✔ Valider ma routine'}
+                </Btn>
+              </div>
             )}
-          </div>
-
-          {([
-            { title: lang === 'tn' ? '🌅 بداية النهار (الصباح)' : '🌅 Début de journée (Matin)', items: guide.checklist.matin },
-            { title: lang === 'tn' ? '⚙️ أثناء الخدمة (في النهار)' : '⚙️ Pendant la journée', items: guide.checklist.journee },
-            { title: lang === 'tn' ? '🌙 آخر النهار (قبل المرواح)' : '🌙 Fin de journée', items: guide.checklist.soir },
-          ] as const).map((grp) => (
-            <div key={grp.title} className="flex flex-col gap-2">
-              <div className="text-xs font-extrabold uppercase tracking-wide text-gray-600">{grp.title}</div>
-              {grp.items.map((item) => {
-                const checked = isViewingOwnRole && todayChecklistIds.includes(item.id);
-                return (
-                  <label
-                    key={item.id}
-                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm transition-colors ${
-                      checked
-                        ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950 line-through'
-                        : 'border-gray-200 bg-white text-ink hover:border-brand'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={!isViewingOwnRole || saveProgression.isPending}
-                      onChange={() => toggleChecklistItem(item.id)}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
-                    />
-                    <span className="font-medium">{tBi(item.label, lang)}</span>
-                  </label>
-                );
-              })}
-            </div>
-          ))}
-
-          {isViewingOwnRole && (
-            <div className="no-print flex justify-end">
-              <Btn
-                type="button"
-                variant={modulesLus.includes('checklist') ? 'green' : 'primary'}
-                disabled={saveProgression.isPending}
-                onClick={() => markModuleRead('checklist')}
-                className="!min-h-[38px] text-xs font-bold"
-              >
-                {modulesLus.includes('checklist') ? '✔ Routine validée' : '✔ Valider ma routine'}
-              </Btn>
-            </div>
-          )}
-        </Card>
+          </Card>
         </div>
       )}
 
-      {/* ONGLET 3 : AIDE INTERACTIVE (Dictionnaire des boutons) */}
+      {/* ONGLET 4 : INSPECTEUR INTERACTIF DES BOUTONS */}
       {activeTab === 'boutons' && (
         <div dir={isRtl ? 'rtl' : 'ltr'}>
-        <Card className="flex flex-col gap-3 p-5">
-          <h2 className="font-serif text-base font-bold text-ink">
-            {lang === 'tn' ? '💡 تفسير كل زرّ في الشاشة متاعك' : '💡 Aide interactive : chaque bouton de mon poste expliqué'}
-          </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {guide.boutons.map((b, i) => (
-              <div key={i} className="flex flex-col gap-1.5 rounded-xl border border-gray-200 bg-surface/50 p-3.5 text-xs">
-                <div className="inline-flex w-fit items-center rounded-md bg-ink px-2.5 py-1 font-bold text-white">
-                  {b.bouton}
-                </div>
-                <div>
-                  <span className="font-bold text-gray-600">{lang === 'tn' ? 'وقتاش ننزل : ' : 'Quand cliquer : '}</span>
-                  <span className="text-ink">{tBi(b.quand, lang)}</span>
-                </div>
-                <div>
-                  <span className="font-bold text-emerald-800">{lang === 'tn' ? 'شنوة يصير : ' : 'Effet : '}</span>
-                  <span className="text-ink">{tBi(b.effet, lang)}</span>
-                </div>
-                {b.attention && (
-                  <div className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 font-semibold text-amber-950">
-                    ⚠ {tBi(b.attention, lang)}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-          {isViewingOwnRole && (
-            <div className="no-print flex justify-end pt-1">
-              <Btn
-                type="button"
-                variant={modulesLus.includes('boutons') ? 'green' : 'primary'}
-                disabled={saveProgression.isPending}
-                onClick={() => markModuleRead('boutons')}
-                className="!min-h-[38px] text-xs font-bold"
-              >
-                {modulesLus.includes('boutons') ? '✔ Boutons maîtrisés' : '✔ J’ai compris mes boutons'}
-              </Btn>
-            </div>
-          )}
-        </Card>
-        </div>
-      )}
-
-      {/* ONGLET 4 : GUIDE DES ERREURS */}
-      {activeTab === 'erreurs' && (
-        <div dir={isRtl ? 'rtl' : 'ltr'}>
-        <Card className="flex flex-col gap-3 p-5">
-          <h2 className="font-serif text-base font-bold text-ink">
-            {lang === 'tn' ? '⚠️ الأخطاء اللي لازم تتفاداهم + الحل الصحيح' : '⚠️ Guide des erreurs fréquentes → Bons réflexes'}
-          </h2>
-          <div className="flex flex-col gap-3">
-            {guide.erreurs.map((er, i) => (
-              <div key={i} className="grid grid-cols-1 gap-2 rounded-xl border border-gray-200 bg-white p-3.5 text-xs sm:grid-cols-2">
-                <div className="rounded-lg border border-red-200 bg-red-50/70 p-2.5 text-red-950">
-                  <div className="mb-1 text-[10px] font-extrabold uppercase text-brand">
-                    {lang === 'tn' ? '❌ غلطة تتكرّر' : '❌ Erreur à éviter'}
-                  </div>
-                  <div className="font-semibold">{tBi(er.erreur, lang)}</div>
-                </div>
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-emerald-950">
-                  <div className="mb-1 text-[10px] font-extrabold uppercase text-emerald-800">
-                    {lang === 'tn' ? '✔ التصرف الصحيح' : '✔ Bon réflexe'}
-                  </div>
-                  <div className="font-semibold">{tBi(er.reflexe, lang)}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-          {isViewingOwnRole && (
-            <div className="no-print flex justify-end pt-1">
-              <Btn
-                type="button"
-                variant={modulesLus.includes('erreurs') ? 'green' : 'primary'}
-                disabled={saveProgression.isPending}
-                onClick={() => markModuleRead('erreurs')}
-                className="!min-h-[38px] text-xs font-bold"
-              >
-                {modulesLus.includes('erreurs') ? '✔ Guide des erreurs validé' : '✔ J’ai retenu les bons réflexes'}
-              </Btn>
-            </div>
-          )}
-        </Card>
-        </div>
-      )}
-
-      {/* ONGLET 5 : TUTORIELS (Simulateur pas-à-pas + Vidéos) */}
-      {activeTab === 'tutoriel' && (
-        <div className="flex flex-col gap-4" dir={isRtl ? 'rtl' : 'ltr'}>
-          <Card className="flex flex-col gap-3 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-serif text-base font-bold text-ink">
-                {lang === 'tn' ? '🧭 تمرين تفاعلي خطوة بخطوة' : '🧭 Tutoriel interactif pas-à-pas'}
+          <Card className="flex flex-col gap-4 rounded-2xl p-5">
+            <div>
+              <h2 className="font-serif text-base font-extrabold text-ink">
+                {lang === 'tn' ? '💡 انزل على أي زرّ باش تعرف شنوة يعمل' : '💡 Inspecteur interactif : cliquez sur un bouton pour voir son rôle'}
               </h2>
-              <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-900">
-                Étape {tutStepIdx + 1} / {guide.tutorielEtapes.length}
-              </span>
+              <p className="text-xs text-gray-500">
+                {lang === 'tn' ? 'جرّب كل الأزرار الحقيقية متاع البوست متاعك هنا.' : 'Explorez chaque bouton réel de votre interface sans risque.'}
+              </p>
             </div>
 
-            {/* Indicateur d'étapes cliquable */}
-            <div className="flex flex-wrap gap-1.5">
-              {guide.tutorielEtapes.map((st, idx) => (
+            {/* Barre de boutons cliquables */}
+            <div className="flex flex-wrap gap-2 rounded-2xl border border-gray-200 bg-surface p-3.5">
+              {guide.boutons.map((b, i) => (
                 <button
-                  key={idx}
+                  key={i}
                   type="button"
-                  onClick={() => setTutStepIdx(idx)}
-                  className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
-                    idx === tutStepIdx
-                      ? 'bg-brand text-white'
-                      : idx < tutStepIdx
-                        ? 'bg-emerald-100 text-emerald-900'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  onClick={() => setSelectedBtnIdx(i)}
+                  className={`min-h-[40px] rounded-xl px-3.5 text-xs font-extrabold transition-all ${
+                    selectedBtnIdx === i
+                      ? 'scale-[1.03] bg-brand text-white shadow-md ring-4 ring-brand/20'
+                      : 'border border-gray-300 bg-white text-ink hover:border-brand'
                   }`}
                 >
-                  {idx < tutStepIdx ? '✔ ' : ''}
-                  {idx + 1}
+                  {b.bouton}
                 </button>
               ))}
             </div>
 
-            {currentTutStep && (
-              <div className="rounded-xl border-2 border-indigo-200 bg-indigo-50/40 p-4">
-                <div className="text-sm font-extrabold text-indigo-950">{tBi(currentTutStep.titre, lang)}</div>
-                <div className="mt-2 rounded-lg bg-white p-3 text-xs text-ink shadow-sm">
-                  <div className="text-[10px] font-bold uppercase text-gray-500">
-                    {lang === 'tn' ? '👉 شنوة تعمل :' : '👉 Action à faire :'}
-                  </div>
-                  <div className="mt-0.5 font-semibold">{tBi(currentTutStep.action, lang)}</div>
+            {/* Carte d'explication détaillée du bouton sélectionné */}
+            {activeButtonGuide && (
+              <div className="flex flex-col gap-3 rounded-2xl border-2 border-indigo-200 bg-indigo-50/40 p-4 text-xs">
+                <div className="inline-flex w-fit items-center rounded-lg bg-ink px-3 py-1.5 text-sm font-extrabold text-white">
+                  {activeButtonGuide.bouton}
                 </div>
-                <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950">
-                  <div className="text-[10px] font-bold uppercase text-emerald-800">
-                    {lang === 'tn' ? '✨ النتيجة :' : '✨ Résultat :'}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl bg-white p-3.5 shadow-sm">
+                    <div className="text-[10px] font-extrabold uppercase text-indigo-700">
+                      {lang === 'tn' ? '⏱ وقتاش ننزل عليه' : '⏱ Quand cliquer'}
+                    </div>
+                    <div className="mt-1 text-sm font-semibold text-ink">{tBi(activeButtonGuide.quand, lang)}</div>
                   </div>
-                  <div className="mt-0.5 font-semibold">{tBi(currentTutStep.resultat, lang)}</div>
+                  <div className="rounded-xl bg-white p-3.5 shadow-sm">
+                    <div className="text-[10px] font-extrabold uppercase text-emerald-700">
+                      {lang === 'tn' ? '✨ شنوة يصير' : '✨ Ce qui se passe'}
+                    </div>
+                    <div className="mt-1 text-sm font-semibold text-ink">{tBi(activeButtonGuide.effet, lang)}</div>
+                  </div>
                 </div>
+                {activeButtonGuide.attention && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 font-bold text-amber-950">
+                    ⚠ {tBi(activeButtonGuide.attention, lang)}
+                  </div>
+                )}
               </div>
             )}
 
-            <div className="no-print flex flex-wrap items-center justify-between gap-2">
-              <Btn
-                type="button"
-                variant="ghost"
-                disabled={tutStepIdx === 0}
-                onClick={() => setTutStepIdx((i) => Math.max(0, i - 1))}
-                className="!min-h-[36px] text-xs font-bold"
-              >
-                ← Précédent
-              </Btn>
-              {tutStepIdx < guide.tutorielEtapes.length - 1 ? (
+            {isViewingOwnRole && (
+              <div className="no-print flex justify-end">
                 <Btn
                   type="button"
-                  onClick={() => setTutStepIdx((i) => Math.min(guide.tutorielEtapes.length - 1, i + 1))}
-                  className="!min-h-[36px] text-xs font-bold"
+                  variant={modulesLus.includes('boutons') ? 'green' : 'primary'}
+                  disabled={saveProgression.isPending}
+                  onClick={() => markModuleRead('boutons')}
+                  className="!min-h-[40px] rounded-xl px-5 text-xs font-bold"
                 >
-                  Suivant →
+                  {modulesLus.includes('boutons') ? '✔ Boutons maîtrisés' : '✔ J’ai compris mes boutons'}
                 </Btn>
-              ) : (
-                isViewingOwnRole && (
-                  <Btn
-                    type="button"
-                    variant="green"
-                    disabled={saveProgression.isPending}
-                    onClick={() => markModuleRead('tutoriel')}
-                    className="!min-h-[36px] text-xs font-bold"
-                  >
-                    ✔ Tutoriel terminé
-                  </Btn>
-                )
-              )}
-            </div>
-          </Card>
-
-          {/* Vidéos tutoriels gérées par la Direction */}
-          <Card className="flex flex-col gap-3 p-5">
-            <h3 className="font-serif text-sm font-bold text-ink">
-              🎥 Vidéos tutoriels ({ROLE_LABELS[activeRole]}) — {tutoriels.length}
-            </h3>
-            {tutoriels.length === 0 ? (
-              <p className="text-xs text-gray-500">
-                Aucune vidéo ajoutée pour ce poste pour le moment.
-                {isDirection ? ' Vous pouvez ajouter un lien YouTube, Google Drive ou Loom ci-dessous.' : ''}
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {tutoriels.map((v) => (
-                  <div key={v.id} className="flex flex-col justify-between gap-2 rounded-xl border border-gray-200 bg-surface/50 p-3 text-xs">
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-ink">🎬 {v.titre}</span>
-                        {v.duree && <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{v.duree}</span>}
-                      </div>
-                      {v.description && <p className="mt-1 text-[11px] text-gray-600">{v.description}</p>}
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <a
-                        href={v.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[32px] items-center rounded-md bg-brand px-3 text-[11px] font-bold text-white hover:bg-brand-dark"
-                      >
-                        ▶ Regarder la vidéo
-                      </a>
-                      {isDirection && (
-                        <button
-                          type="button"
-                          disabled={deleteTutoriel.isPending}
-                          onClick={() => deleteTutoriel.mutate(v.id)}
-                          className="text-[11px] font-bold text-brand hover:underline"
-                        >
-                          Supprimer
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {isDirection && (
-              <div className="no-print mt-2 flex flex-col gap-2 rounded-xl border border-dashed border-gray-300 bg-surface/50 p-3 text-xs">
-                <div className="font-bold text-ink">+ Ajouter une vidéo tutoriel pour {ROLE_LABELS[activeRole]}</div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <Input value={vidTitle} onChange={(e) => setVidTitle(e.target.value)} placeholder="Titre (ex: Test logo DTF en 2 min) *" className="!min-h-[36px] bg-white text-xs" />
-                  <Input value={vidUrl} onChange={(e) => setVidUrl(e.target.value)} placeholder="Lien vidéo (YouTube / Drive / Loom) *" className="!min-h-[36px] bg-white text-xs" />
-                  <Input value={vidDuree} onChange={(e) => setVidDuree(e.target.value)} placeholder="Durée (ex: 2 min)" className="!min-h-[36px] bg-white text-xs" />
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input value={vidDesc} onChange={(e) => setVidDesc(e.target.value)} placeholder="Description courte (optionnel)" className="!min-h-[36px] flex-1 bg-white text-xs" />
-                  <Btn
-                    type="button"
-                    disabled={addTutoriel.isPending || !vidTitle.trim() || !vidUrl.trim()}
-                    onClick={() => addTutoriel.mutate()}
-                    className="!min-h-[36px] text-xs font-bold"
-                  >
-                    {addTutoriel.isPending ? 'Ajout…' : '+ Enregistrer vidéo'}
-                  </Btn>
-                </div>
               </div>
             )}
           </Card>
         </div>
       )}
 
-      {/* ONGLET 6 : TEST DE VALIDATION (QUIZ) */}
+      {/* ONGLET 5 : CARTES INTERACTIVES PIÈGES & ERREURS */}
+      {activeTab === 'erreurs' && (
+        <div dir={isRtl ? 'rtl' : 'ltr'}>
+          <Card className="flex flex-col gap-4 rounded-2xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-serif text-base font-extrabold text-ink">
+                  {lang === 'tn' ? '⚠️ تحدّي الأخطاء : انزل باش تشوف التصرف الصحيح' : '⚠️ Défi erreurs fréquentes : cliquez pour révéler le bon réflexe'}
+                </h2>
+                <p className="text-xs text-gray-500">
+                  {lang === 'tn' ? 'تعلّم كيفاش تتفادى الأخطاء اللي تضيع الوقت.' : 'Testez votre réflexe sur chaque piège classique de l’atelier.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const allOpen: Record<number, boolean> = {};
+                  guide.erreurs.forEach((_, idx) => {
+                    allOpen[idx] = true;
+                  });
+                  setRevealedErrors(allOpen);
+                }}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-1 text-xs font-bold text-ink hover:border-brand"
+              >
+                👁 Tout révéler
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              {guide.erreurs.map((er, i) => {
+                const isRevealed = Boolean(revealedErrors[i]);
+                return (
+                  <div key={i} className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-red-50/70 p-4">
+                      <div className="flex-1">
+                        <span className="rounded bg-brand px-2 py-0.5 text-[10px] font-extrabold uppercase text-white">
+                          ❌ {lang === 'tn' ? `خطأ #${i + 1}` : `Piège #${i + 1}`}
+                        </span>
+                        <div className="mt-1.5 text-sm font-bold text-red-950">{tBi(er.erreur, lang)}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRevealedErrors((p) => ({ ...p, [i]: !p[i] }))}
+                        className="min-h-[36px] rounded-xl bg-ink px-3.5 text-xs font-extrabold text-white hover:bg-gray-800"
+                      >
+                        {isRevealed ? '▴ Masquer' : '💡 Voir le bon réflexe'}
+                      </button>
+                    </div>
+                    {isRevealed && (
+                      <div className="border-t border-emerald-200 bg-emerald-50/80 p-4 text-sm font-bold text-emerald-950">
+                        <span className="mr-1.5 rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold uppercase text-white">
+                          ✔ Bon réflexe
+                        </span>
+                        {tBi(er.reflexe, lang)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {isViewingOwnRole && (
+              <div className="no-print flex justify-end">
+                <Btn
+                  type="button"
+                  variant={modulesLus.includes('erreurs') ? 'green' : 'primary'}
+                  disabled={saveProgression.isPending}
+                  onClick={() => markModuleRead('erreurs')}
+                  className="!min-h-[40px] rounded-xl px-5 text-xs font-bold"
+                >
+                  {modulesLus.includes('erreurs') ? '✔ Pièges maîtrisés' : '✔ J’ai retenu les bons réflexes'}
+                </Btn>
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {/* ONGLET 6 : TEST DE VALIDATION + CERTIFICAT */}
       {activeTab === 'quiz' && (
         <div dir={isRtl ? 'rtl' : 'ltr'}>
-        <Card className="flex flex-col gap-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-serif text-base font-bold text-ink">
-                {lang === 'tn' ? '✅ اختبار صغير للتأكّد من الفهم (80% للنجاح)' : '✅ Test de validation pratique (80% requis)'}
-              </h2>
-              <p className="text-xs text-gray-500">
-                {lang === 'tn' ? 'جاوب على الأسئلة العملية متاع البوست متاعك.' : 'Mises en situation réelles de votre poste.'}
-              </p>
-            </div>
-            {isViewingOwnRole && myProg?.quiz_score != null && (
-              <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${myProg.quiz_reussi ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
-                Meilleur score : {myProg.quiz_score}% {myProg.quiz_reussi ? '✔' : ''}
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-3">
-            {guide.quiz.map((q, qi) => {
-              const picked = quizAnswers[q.id];
-              return (
-                <div key={q.id} className="rounded-xl border border-gray-200 bg-surface/40 p-3.5 text-xs">
-                  <div className="font-bold text-ink">
-                    {qi + 1}. {tBi(q.question, lang)}
-                  </div>
-                  <div className="mt-2 flex flex-col gap-1.5">
-                    {q.options.map((opt, oi) => {
-                      const isSelected = picked === oi;
-                      const isCorrect = oi === q.correctIndex;
-                      let cls = 'border-gray-200 bg-white text-ink hover:border-brand';
-                      if (quizSubmitted) {
-                        if (isCorrect) cls = 'border-emerald-500 bg-emerald-50 text-emerald-950 font-bold';
-                        else if (isSelected && !isCorrect) cls = 'border-brand bg-red-50 text-brand font-bold';
-                      } else if (isSelected) {
-                        cls = 'border-brand bg-red-50/60 text-ink font-bold';
-                      }
-                      return (
-                        <button
-                          key={oi}
-                          type="button"
-                          disabled={quizSubmitted}
-                          onClick={() => setQuizAnswers((prev) => ({ ...prev, [q.id]: oi }))}
-                          className={`rounded-lg border px-3 py-2 text-left transition-colors ${cls} ${isRtl ? 'text-right' : ''}`}
-                        >
-                          {quizSubmitted && isCorrect ? '✔ ' : quizSubmitted && isSelected && !isCorrect ? '✕ ' : ''}
-                          {tBi(opt, lang)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {quizSubmitted && (
-                    <div className="mt-2 rounded border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-medium text-blue-950">
-                      💡 {tBi(q.explication, lang)}
+          <Card className="flex flex-col gap-4 rounded-2xl p-5">
+            {isViewingOwnRole && myProg?.quiz_reussi && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-emerald-400 bg-gradient-to-r from-emerald-50 to-teal-50 p-4">
+                <div className="flex items-center gap-3">
+                  <span className="text-3xl">🏆</span>
+                  <div>
+                    <div className="font-serif text-base font-extrabold text-emerald-950">
+                      Certificat de Maîtrise — {ROLE_LABELS[activeRole]}
                     </div>
-                  )}
+                    <div className="text-xs font-semibold text-emerald-800">
+                      {profile?.full_name} · Score validé : <strong>{myProg.quiz_score}%</strong>
+                      {myProg.quiz_valide_at ? ` · ${formatDateTime(myProg.quiz_valide_at)}` : ''}
+                    </div>
+                  </div>
                 </div>
-              );
-            })}
-          </div>
-
-          <div className="no-print flex flex-wrap justify-end gap-2">
-            {quizSubmitted ? (
-              <Btn
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setQuizAnswers({});
-                  setQuizSubmitted(false);
-                }}
-                className="!min-h-[38px] text-xs font-bold"
-              >
-                🔄 Refaire le test
-              </Btn>
-            ) : (
-              <Btn
-                type="button"
-                disabled={saveProgression.isPending}
-                onClick={handleSubmitQuiz}
-                className="!min-h-[40px] px-5 text-xs font-bold"
-              >
-                ✔ Valider mes réponses
-              </Btn>
+                <span className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-extrabold text-white">
+                  ✔ Validé
+                </span>
+              </div>
             )}
-          </div>
-        </Card>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-serif text-base font-extrabold text-ink">
+                  {lang === 'tn' ? '✅ اختبار الفهم العملي (80% للنجاح)' : '✅ Test de validation pratique (80% requis)'}
+                </h2>
+                <p className="text-xs text-gray-500">
+                  {Object.keys(quizAnswers).length} / {guide.quiz.length} réponses sélectionnées
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              {guide.quiz.map((q, qi) => {
+                const picked = quizAnswers[q.id];
+                return (
+                  <div key={q.id} className="rounded-2xl border border-gray-200 bg-surface/40 p-4 text-xs">
+                    <div className="text-sm font-extrabold text-ink">
+                      {qi + 1}. {tBi(q.question, lang)}
+                    </div>
+                    <div className="mt-2.5 flex flex-col gap-2">
+                      {q.options.map((opt, oi) => {
+                        const isSelected = picked === oi;
+                        const isCorrect = oi === q.correctIndex;
+                        let cls = 'border-gray-200 bg-white text-ink hover:border-brand';
+                        if (quizSubmitted) {
+                          if (isCorrect) cls = 'border-emerald-500 bg-emerald-50 text-emerald-950 font-bold';
+                          else if (isSelected && !isCorrect) cls = 'border-brand bg-red-50 text-brand font-bold';
+                        } else if (isSelected) {
+                          cls = 'border-brand bg-red-50/70 text-ink font-bold ring-2 ring-brand/20';
+                        }
+                        return (
+                          <button
+                            key={oi}
+                            type="button"
+                            disabled={quizSubmitted}
+                            onClick={() => setQuizAnswers((prev) => ({ ...prev, [q.id]: oi }))}
+                            className={`rounded-xl border-2 px-3.5 py-2.5 text-left text-xs transition-all ${cls} ${isRtl ? 'text-right' : ''}`}
+                          >
+                            {quizSubmitted && isCorrect ? '✔ ' : quizSubmitted && isSelected && !isCorrect ? '✕ ' : ''}
+                            {tBi(opt, lang)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {quizSubmitted && (
+                      <div className="mt-2.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-950">
+                        💡 {tBi(q.explication, lang)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="no-print flex justify-end">
+              {quizSubmitted ? (
+                <Btn
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setQuizAnswers({});
+                    setQuizSubmitted(false);
+                  }}
+                  className="!min-h-[40px] rounded-xl text-xs font-bold"
+                >
+                  🔄 Refaire le test
+                </Btn>
+              ) : (
+                <Btn
+                  type="button"
+                  disabled={saveProgression.isPending}
+                  onClick={handleSubmitQuiz}
+                  className="!min-h-[42px] rounded-xl px-6 text-xs font-extrabold"
+                >
+                  ✔ Valider mes réponses
+                </Btn>
+              )}
+            </div>
+          </Card>
         </div>
       )}
 
       {/* ONGLET 7 : PROCÉDURES INTERNES */}
       {activeTab === 'procedures' && (
         <div dir={isRtl ? 'rtl' : 'ltr'}>
-        <Card className="flex flex-col gap-3 p-5">
-          <h2 className="font-serif text-base font-bold text-ink">
-            {lang === 'tn' ? '📖 إجراءات الخدمة الرسمية — Tenue Pro' : '📖 Procédures internes officielles — Tenue Pro'}
-          </h2>
-          <ol className="flex flex-col gap-2">
-            {guide.procedures.map((p, i) => (
-              <li key={i} className="flex items-start gap-2.5 rounded-xl border border-gray-200 bg-surface/50 p-3 text-xs font-semibold text-ink">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink text-[11px] font-bold text-white">
-                  {i + 1}
-                </span>
-                <span className="pt-0.5 leading-relaxed">{tBi(p, lang)}</span>
-              </li>
-            ))}
-          </ol>
-          {isViewingOwnRole && (
-            <div className="no-print flex justify-end pt-1">
-              <Btn
-                type="button"
-                variant={modulesLus.includes('procedures') ? 'green' : 'primary'}
-                disabled={saveProgression.isPending}
-                onClick={() => markModuleRead('procedures')}
-                className="!min-h-[38px] text-xs font-bold"
-              >
-                {modulesLus.includes('procedures') ? '✔ Procédures lues et approuvées' : '✔ J’ai lu les procédures'}
-              </Btn>
-            </div>
-          )}
-        </Card>
+          <Card className="flex flex-col gap-3 rounded-2xl p-5">
+            <h2 className="font-serif text-base font-extrabold text-ink">
+              {lang === 'tn' ? '📖 إجراءات الخدمة الرسمية — Tenue Pro' : '📖 Procédures internes officielles — Tenue Pro'}
+            </h2>
+            <ol className="flex flex-col gap-2.5">
+              {guide.procedures.map((p, i) => (
+                <li key={i} className="flex items-start gap-3 rounded-xl border border-gray-200 bg-surface/50 p-3.5 text-xs font-semibold text-ink">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-extrabold text-white">
+                    {i + 1}
+                  </span>
+                  <span className="pt-0.5 text-sm leading-relaxed">{tBi(p, lang)}</span>
+                </li>
+              ))}
+            </ol>
+            {isViewingOwnRole && (
+              <div className="no-print flex justify-end pt-1">
+                <Btn
+                  type="button"
+                  variant={modulesLus.includes('procedures') ? 'green' : 'primary'}
+                  disabled={saveProgression.isPending}
+                  onClick={() => markModuleRead('procedures')}
+                  className="!min-h-[40px] rounded-xl px-5 text-xs font-bold"
+                >
+                  {modulesLus.includes('procedures') ? '✔ Procédures validées' : '✔ J’ai lu les procédures'}
+                </Btn>
+              </div>
+            )}
+          </Card>
         </div>
       )}
 
       {/* ONGLET 8 : TABLEAU DE BORD DIRECTION */}
       {activeTab === 'equipe' && isDirection && (
-        <Card className="flex flex-col gap-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-serif text-base font-bold text-ink">
-                📊 Tableau de bord Formation — Direction
-              </h2>
-              <p className="text-xs text-gray-500">
-                Suivez en direct qui a terminé sa formation, réussi son test et qui a besoin d&apos;accompagnement.
-              </p>
-            </div>
+        <Card className="flex flex-col gap-4 rounded-2xl p-5">
+          <div>
+            <h2 className="font-serif text-base font-extrabold text-ink">
+              📊 Tableau de bord Formation — Direction
+            </h2>
+            <p className="text-xs text-gray-500">
+              Suivez en direct qui est autonome, qui progresse et qui a besoin d&apos;accompagnement.
+            </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div className="rounded-xl border border-gray-200 bg-surface p-3 text-center">
-              <div className="text-xl font-extrabold text-ink">{teamStats.total}</div>
-              <div className="text-[11px] font-semibold text-gray-600">Comptes actifs</div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl border border-gray-200 bg-surface p-3.5 text-center">
+              <div className="text-2xl font-extrabold text-ink">{teamStats.total}</div>
+              <div className="text-[11px] font-bold text-gray-600">Comptes actifs</div>
             </div>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-center">
-              <div className="text-xl font-extrabold text-emerald-800">{teamStats.autonome}</div>
-              <div className="text-[11px] font-semibold text-emerald-900">✔ Autonomes</div>
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-center">
+              <div className="text-2xl font-extrabold text-emerald-700">{teamStats.autonome}</div>
+              <div className="text-[11px] font-bold text-emerald-900">🏆 Autonomes</div>
             </div>
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-center">
-              <div className="text-xl font-extrabold text-amber-800">{teamStats.enCours}</div>
-              <div className="text-[11px] font-semibold text-amber-900">⏳ En cours</div>
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-center">
+              <div className="text-2xl font-extrabold text-amber-700">{teamStats.enCours}</div>
+              <div className="text-[11px] font-bold text-amber-900">⏳ En cours</div>
             </div>
-            <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-center">
-              <div className="text-xl font-extrabold text-brand">{teamStats.aAccompagner}</div>
-              <div className="text-[11px] font-semibold text-red-900">⚠ À accompagner</div>
+            <div className="rounded-2xl border border-red-200 bg-red-50 p-3.5 text-center">
+              <div className="text-2xl font-extrabold text-brand">{teamStats.aAccompagner}</div>
+              <div className="text-[11px] font-bold text-red-900">⚠ À accompagner</div>
             </div>
           </div>
 
@@ -1052,7 +1137,7 @@ export default function Formation() {
             <div className="flex flex-wrap gap-1.5">
               {([
                 ['all', 'Tous'],
-                ['autonome', '✔ Autonomes'],
+                ['autonome', '🏆 Autonomes'],
                 ['en_cours', '⏳ En cours'],
                 ['a_accompagner', '⚠ À accompagner'],
               ] as const).map(([k, lbl]) => (
@@ -1060,7 +1145,7 @@ export default function Formation() {
                   key={k}
                   type="button"
                   onClick={() => setTeamFilter(k)}
-                  className={`min-h-[32px] rounded-full border px-3 text-xs font-bold ${
+                  className={`min-h-[34px] rounded-full border px-3 text-xs font-bold ${
                     teamFilter === k ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink'
                   }`}
                 >
@@ -1084,32 +1169,32 @@ export default function Formation() {
               <table className="w-full min-w-[600px] border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-gray-200 bg-surface text-left font-bold text-gray-600">
-                    <th className="px-3 py-2">Employé</th>
-                    <th className="px-3 py-2">Poste</th>
-                    <th className="px-3 py-2">Progression</th>
-                    <th className="px-3 py-2">Quiz</th>
-                    <th className="px-3 py-2">Checklist jour</th>
-                    <th className="px-3 py-2">Statut</th>
+                    <th className="px-3 py-2.5">Employé</th>
+                    <th className="px-3 py-2.5">Poste</th>
+                    <th className="px-3 py-2.5">Progression</th>
+                    <th className="px-3 py-2.5">Quiz</th>
+                    <th className="px-3 py-2.5">Checklist jour</th>
+                    <th className="px-3 py-2.5">Statut</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 bg-white">
                   {teamRows.map(({ u, pr, pct, status, todayChecks }) => (
                     <tr key={u.id} className="hover:bg-surface/40">
-                      <td className="px-3 py-2 font-bold text-ink">{u.full_name}</td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2.5 font-bold text-ink">{u.full_name}</td>
+                      <td className="px-3 py-2.5">
                         <button
                           type="button"
                           onClick={() => {
                             setSelectedRole(u.role);
-                            setActiveTab('fiche');
+                            setActiveTab('tutoriel');
                           }}
-                          className="rounded bg-surface px-2 py-0.5 font-semibold text-ink hover:bg-brand hover:text-white"
+                          className="rounded-lg bg-surface px-2.5 py-1 font-semibold text-ink hover:bg-brand hover:text-white"
                           title="Voir la formation de ce poste"
                         >
                           {ROLE_LABELS[u.role] ?? u.role}
                         </button>
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2.5">
                         <div className="flex items-center gap-2">
                           <div className="h-2 w-20 overflow-hidden rounded-full bg-gray-200">
                             <div
@@ -1120,15 +1205,15 @@ export default function Formation() {
                           <span className="font-bold">{pct}%</span>
                         </div>
                       </td>
-                      <td className="px-3 py-2 font-mono font-bold">
+                      <td className="px-3 py-2.5 font-mono font-bold">
                         {pr?.quiz_score != null ? `${pr.quiz_score}%` : '—'}
                       </td>
-                      <td className="px-3 py-2 font-semibold text-gray-700">
+                      <td className="px-3 py-2.5 font-semibold text-gray-700">
                         {todayChecks > 0 ? `✔ ${todayChecks}` : '—'}
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2.5">
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                             status === 'autonome'
                               ? 'bg-emerald-100 text-emerald-900'
                               : status === 'en_cours'
@@ -1137,7 +1222,7 @@ export default function Formation() {
                           }`}
                         >
                           {status === 'autonome'
-                            ? '✔ Autonome'
+                            ? '🏆 Autonome'
                             : status === 'en_cours'
                               ? '⏳ En cours'
                               : '⚠ Accompagnement'}

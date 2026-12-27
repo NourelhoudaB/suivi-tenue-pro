@@ -43,6 +43,24 @@ interface OrderLineDraft {
   quantite: number;
 }
 
+interface LogoEntryDraft {
+  id: string;
+  emplacement: string;
+  files: File[];
+  tailles: LogoTailleQty[];
+  customTaille: string;
+}
+
+function createEmptyLogoEntry(defaultEmplacement = 'Cœur / Poitrine'): LogoEntryDraft {
+  return {
+    id: `logo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    emplacement: defaultEmplacement,
+    files: [],
+    tailles: [{ taille: '10 cm', quantite: 1 }],
+    customTaille: '',
+  };
+}
+
 interface ArticleDraft {
   key: string;
   typeLigne: TypeLigne;
@@ -61,9 +79,7 @@ interface ArticleDraft {
   marquage: TypeMarquage;
   produitFini: boolean;
   emplacements: string[];
-  logoFiles: File[];
-  logoTailles: LogoTailleQty[];
-  logoCustomTaille: string;
+  logoEntries: LogoEntryDraft[];
   texteLogo: string;
   dimensionsLogo: string;
   notesPerso: string;
@@ -89,9 +105,7 @@ function createEmptyArticle(): ArticleDraft {
     marquage: 'DTF',
     produitFini: false,
     emplacements: ['Cœur / Poitrine'],
-    logoFiles: [],
-    logoTailles: [{ taille: '10 cm', quantite: 1 }],
-    logoCustomTaille: '',
+    logoEntries: [createEmptyLogoEntry('Cœur / Poitrine')],
     texteLogo: '',
     dimensionsLogo: '',
     notesPerso: '',
@@ -501,6 +515,12 @@ export default function NouvelleCommande() {
         const nomArticle = a.modeleNom.trim() || resolvedRef?.nom_officiel || a.descriptionPerso.trim() || 'Article personnalisé';
         const finalLines = getArticleLines(a);
         const isStandard = a.typeLigne === 'standard';
+        const mergedEmplacements = [
+          ...new Set([
+            ...a.emplacements,
+            ...a.logoEntries.map((le) => le.emplacement.trim()).filter(Boolean),
+          ]),
+        ];
         const lineSpecs: ArticleSpecs = {
           ...(a.tissu ? { tissu: a.tissu } : {}),
           ...(a.bandeFluo ? { bande_fluo: a.bandeFluo } : {}),
@@ -508,7 +528,7 @@ export default function NouvelleCommande() {
           ...(a.col ? { col: a.col } : {}),
           ...(a.fermeture ? { fermeture: a.fermeture } : {}),
           ...(a.marquage ? { marquage: a.marquage } : {}),
-          ...(a.marquage !== 'Sans marquage' && a.emplacements.length ? { emplacement: a.emplacements.join(', ') } : {}),
+          ...(a.marquage !== 'Sans marquage' && mergedEmplacements.length ? { emplacement: mergedEmplacements.join(', ') } : {}),
           ...(a.notesPerso.trim() || a.descriptionPerso.trim()
             ? { note_exceptionnelle: [a.descriptionPerso.trim(), a.notesPerso.trim()].filter(Boolean).join(' · ') }
             : {}),
@@ -572,32 +592,36 @@ export default function NouvelleCommande() {
         const totalQte = finalLines.reduce((s, l) => s + l.quantite, 0);
         const couleurs = [...new Set(finalLines.map((l) => l.couleur))].join(' / ');
 
-        // Insérer les détails logos (fichier, emplacement, quantités par taille) directement dans conceptions_logo
-        if (a.marquage !== 'Sans marquage' && a.logoFiles.length > 0) {
+        // Insérer les détails logos multi-emplacements (chaque emplacement avec ses propres fichiers & quantités par taille)
+        if (a.marquage !== 'Sans marquage') {
           const destLogo =
             hasBroderie(a.marquage) && hasDTF(a.marquage)
               ? 'tous'
               : hasBroderie(a.marquage)
                 ? 'broderie'
                 : 'impression';
-          const cleanLogoTailles = a.logoTailles.filter((t) => t.taille.trim() && Number(t.quantite) > 0);
           const logoRows = [];
-          for (const lf of a.logoFiles) {
-            const up = await uploadLogoFile(lf, `logos/${cmd.id}`);
-            logoRows.push({
-              commande_id: cmd.id,
-              titre: a.texteLogo.trim() || up.fileName.replace(/\.[^.]+$/, ''),
-              emplacement: a.emplacements.join(', '),
-              notes: a.dimensionsLogo.trim() || a.notesPerso.trim(),
-              destination: destLogo,
-              file_url: up.url,
-              file_name: up.fileName,
-              file_ext: up.fileExt,
-              mime_type: up.mimeType,
-              tailles_logo: cleanLogoTailles,
-              created_by: session?.user.id ?? null,
-              created_by_name: profile?.full_name || commName,
-            });
+          for (const entry of a.logoEntries) {
+            if (!entry.files.length) continue;
+            const cleanLogoTailles = entry.tailles.filter((t) => t.taille.trim() && Number(t.quantite) > 0);
+            const empLabel = entry.emplacement.trim() || a.emplacements.join(', ');
+            for (const lf of entry.files) {
+              const up = await uploadLogoFile(lf, `logos/${cmd.id}`);
+              logoRows.push({
+                commande_id: cmd.id,
+                titre: a.texteLogo.trim() || up.fileName.replace(/\.[^.]+$/, ''),
+                emplacement: empLabel,
+                notes: a.dimensionsLogo.trim() || a.notesPerso.trim(),
+                destination: destLogo,
+                file_url: up.url,
+                file_name: up.fileName,
+                file_ext: up.fileExt,
+                mime_type: up.mimeType,
+                tailles_logo: cleanLogoTailles,
+                created_by: session?.user.id ?? null,
+                created_by_name: profile?.full_name || commName,
+              });
+            }
           }
           if (logoRows.length > 0) {
             const { error: logoErr } = await supabase.from('conceptions_logo').insert(logoRows);
@@ -1232,146 +1256,211 @@ export default function NouvelleCommande() {
                             </div>
                           </div>
 
-                          {/* Détails du logo : fichier + quantité par taille (10 cm, 15 cm, 25 cm ou autre) */}
-                          <div className="flex flex-col gap-2 rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 text-xs">
-                            <div className="font-bold text-indigo-950">
-                              🎨 Fichier(s) logo &amp; quantités par taille (repris automatiquement en DTF / Broderie)
-                            </div>
-                            <div>
-                              <label className="mb-1 block text-[11px] font-semibold text-gray-700">
-                                Fichier(s) du logo (.AI, .PDF, .PNG, .SVG, .JPG…)
-                              </label>
-                              <input
-                                type="file"
-                                multiple
-                                accept=".ai,.AI,.pdf,.PDF,.svg,.SVG,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.webp,.WEBP,.eps,.EPS,.psd,.PSD,image/*,application/pdf"
-                                onChange={(e) => {
-                                  const files = Array.from(e.target.files ?? []);
-                                  if (files.length > 0) {
-                                    updateArticle(idx, { logoFiles: [...art.logoFiles, ...files] });
-                                  }
-                                  e.target.value = '';
-                                }}
-                                className="block w-full text-xs text-gray-700 file:mr-2 file:rounded file:border-0 file:bg-ink file:px-2.5 file:py-1.5 file:text-xs file:font-bold file:text-white"
-                              />
-                              {art.logoFiles.length > 0 && (
-                                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                  {art.logoFiles.map((lf, lfi) => (
-                                    <span
-                                      key={`${lf.name}-${lfi}`}
-                                      className="inline-flex items-center gap-1.5 rounded border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink"
-                                    >
-                                      <span>📎 {lf.name}</span>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          updateArticle(idx, {
-                                            logoFiles: art.logoFiles.filter((_, i) => i !== lfi),
-                                          })
-                                        }
-                                        className="font-bold text-brand"
-                                      >
-                                        ✕
-                                      </button>
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
+                          {/* Détails logos multi-emplacements : chaque emplacement a son fichier & ses quantités par taille */}
+                          <div className="flex flex-col gap-2.5 rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="font-bold text-indigo-950">
+                                🎨 Emplacements, fichiers logo &amp; quantités par taille ({art.logoEntries.length})
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateArticle(idx, {
+                                    logoEntries: [...art.logoEntries, createEmptyLogoEntry('Dos')],
+                                  })
+                                }
+                                className="min-h-[30px] rounded-md border border-indigo-400 bg-white px-2.5 text-[11px] font-bold text-indigo-900 hover:bg-indigo-700 hover:text-white"
+                              >
+                                + Ajouter un emplacement / logo
+                              </button>
                             </div>
 
-                            <div>
-                              <label className="mb-1 block text-[11px] font-semibold text-gray-700">
-                                Quantité par taille de logo
-                              </label>
-                              <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                                {LOGO_TAILLES_RAPIDES.map((sz) => {
-                                  const active = art.logoTailles.some((t) => t.taille === sz);
-                                  return (
-                                    <button
-                                      key={sz}
-                                      type="button"
-                                      onClick={() => {
-                                        const next = active
-                                          ? art.logoTailles.filter((t) => t.taille !== sz)
-                                          : [...art.logoTailles, { taille: sz, quantite: 1 }];
-                                        updateArticle(idx, { logoTailles: next });
-                                      }}
-                                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                                        active
-                                          ? 'border-indigo-700 bg-indigo-700 text-white'
-                                          : 'border-gray-300 bg-white text-ink hover:border-indigo-500'
-                                      }`}
-                                    >
-                                      {active ? '✔ ' : '+ '}
-                                      {sz}
-                                    </button>
-                                  );
-                                })}
-                                <div className="flex items-center gap-1">
-                                  <input
-                                    type="text"
-                                    value={art.logoCustomTaille}
-                                    onChange={(e) => updateArticle(idx, { logoCustomTaille: e.target.value })}
-                                    placeholder="Autre (ex: 30 cm)"
-                                    className="w-32 rounded border border-gray-300 bg-white px-2 py-0.5 text-[11px]"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const clean = art.logoCustomTaille.trim();
-                                      if (!clean) return;
-                                      if (!art.logoTailles.some((t) => t.taille.toLowerCase() === clean.toLowerCase())) {
-                                        updateArticle(idx, {
-                                          logoTailles: [...art.logoTailles, { taille: clean, quantite: 1 }],
-                                          logoCustomTaille: '',
-                                        });
-                                      } else {
-                                        updateArticle(idx, { logoCustomTaille: '' });
-                                      }
-                                    }}
-                                    className="rounded border border-gray-300 bg-white px-2 py-0.5 text-[11px] font-bold text-ink hover:border-ink"
-                                  >
-                                    +
-                                  </button>
-                                </div>
-                              </div>
-                              {art.logoTailles.length > 0 && (
-                                <div className="flex flex-wrap gap-2">
-                                  {art.logoTailles.map((lt, lti) => (
-                                    <div
-                                      key={lti}
-                                      className="flex items-center gap-1.5 rounded border border-indigo-200 bg-white px-2 py-1"
-                                    >
-                                      <span className="font-bold text-indigo-950">{lt.taille}</span>
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        value={lt.quantite}
-                                        onChange={(e) =>
-                                          updateArticle(idx, {
-                                            logoTailles: art.logoTailles.map((x, xi) =>
-                                              xi === lti ? { ...x, quantite: Math.max(1, parseInt(e.target.value, 10) || 1) } : x,
-                                            ),
-                                          })
-                                        }
-                                        className="w-14 rounded border border-gray-300 px-1.5 py-0.5 text-center text-xs font-bold"
-                                      />
+                            {art.logoEntries.map((entry, ei) => {
+                              const updateEntry = (patch: Partial<LogoEntryDraft>) =>
+                                updateArticle(idx, {
+                                  logoEntries: art.logoEntries.map((x, xi) => (xi === ei ? { ...x, ...patch } : x)),
+                                });
+                              return (
+                                <div key={entry.id} className="flex flex-col gap-2 rounded-lg border border-indigo-200 bg-white p-2.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-extrabold uppercase text-indigo-900">
+                                      Emplacement #{ei + 1}
+                                    </span>
+                                    {art.logoEntries.length > 1 && (
                                       <button
                                         type="button"
                                         onClick={() =>
                                           updateArticle(idx, {
-                                            logoTailles: art.logoTailles.filter((_, xi) => xi !== lti),
+                                            logoEntries: art.logoEntries.filter((_, xi) => xi !== ei),
                                           })
                                         }
-                                        className="text-gray-400 hover:text-brand"
+                                        className="text-[11px] font-bold text-brand hover:underline"
                                       >
-                                        ✕
+                                        ✕ Retirer
                                       </button>
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-wrap gap-1">
+                                    {EMPLACEMENTS.map((emp) => (
+                                      <button
+                                        key={emp}
+                                        type="button"
+                                        onClick={() => updateEntry({ emplacement: emp })}
+                                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                          entry.emplacement === emp
+                                            ? 'border-brand bg-brand text-white'
+                                            : 'border-gray-300 bg-surface text-ink hover:border-brand'
+                                        }`}
+                                      >
+                                        {emp}
+                                      </button>
+                                    ))}
+                                    <input
+                                      type="text"
+                                      value={entry.emplacement}
+                                      onChange={(e) => updateEntry({ emplacement: e.target.value })}
+                                      placeholder="Autre emplacement…"
+                                      className="w-40 rounded border border-gray-300 px-2 py-0.5 text-[11px]"
+                                    />
+                                  </div>
+
+                                  <div>
+                                    <label className="mb-1 block text-[11px] font-semibold text-gray-700">
+                                      Fichier(s) logo pour « {entry.emplacement || `Emplacement #${ei + 1}`} »
+                                    </label>
+                                    <input
+                                      type="file"
+                                      multiple
+                                      accept=".ai,.AI,.pdf,.PDF,.svg,.SVG,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.webp,.WEBP,.eps,.EPS,.psd,.PSD,image/*,application/pdf"
+                                      onChange={(e) => {
+                                        const files = Array.from(e.target.files ?? []);
+                                        if (files.length > 0) updateEntry({ files: [...entry.files, ...files] });
+                                        e.target.value = '';
+                                      }}
+                                      className="block w-full text-xs text-gray-700 file:mr-2 file:rounded file:border-0 file:bg-ink file:px-2.5 file:py-1 file:text-xs file:font-bold file:text-white"
+                                    />
+                                    {entry.files.length > 0 && (
+                                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                        {entry.files.map((lf, lfi) => (
+                                          <span
+                                            key={`${lf.name}-${lfi}`}
+                                            className="inline-flex items-center gap-1.5 rounded border border-indigo-200 bg-indigo-50/50 px-2 py-0.5 text-[11px] font-semibold text-ink"
+                                          >
+                                            <span>📎 {lf.name}</span>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                updateEntry({ files: entry.files.filter((_, i) => i !== lfi) })
+                                              }
+                                              className="font-bold text-brand"
+                                            >
+                                              ✕
+                                            </button>
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <div>
+                                    <label className="mb-1 block text-[11px] font-semibold text-gray-700">
+                                      Quantité par taille de logo
+                                    </label>
+                                    <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                                      {LOGO_TAILLES_RAPIDES.map((sz) => {
+                                        const active = entry.tailles.some((t) => t.taille === sz);
+                                        return (
+                                          <button
+                                            key={sz}
+                                            type="button"
+                                            onClick={() => {
+                                              const next = active
+                                                ? entry.tailles.filter((t) => t.taille !== sz)
+                                                : [...entry.tailles, { taille: sz, quantite: 1 }];
+                                              updateEntry({ tailles: next });
+                                            }}
+                                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                                              active
+                                                ? 'border-indigo-700 bg-indigo-700 text-white'
+                                                : 'border-gray-300 bg-white text-ink hover:border-indigo-500'
+                                            }`}
+                                          >
+                                            {active ? '✔ ' : '+ '}
+                                            {sz}
+                                          </button>
+                                        );
+                                      })}
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          type="text"
+                                          value={entry.customTaille}
+                                          onChange={(e) => updateEntry({ customTaille: e.target.value })}
+                                          placeholder="Autre (ex: 30 cm)"
+                                          className="w-32 rounded border border-gray-300 bg-white px-2 py-0.5 text-[11px]"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const clean = entry.customTaille.trim();
+                                            if (!clean) return;
+                                            if (!entry.tailles.some((t) => t.taille.toLowerCase() === clean.toLowerCase())) {
+                                              updateEntry({
+                                                tailles: [...entry.tailles, { taille: clean, quantite: 1 }],
+                                                customTaille: '',
+                                              });
+                                            } else {
+                                              updateEntry({ customTaille: '' });
+                                            }
+                                          }}
+                                          className="rounded border border-gray-300 bg-white px-2 py-0.5 text-[11px] font-bold text-ink hover:border-ink"
+                                        >
+                                          +
+                                        </button>
+                                      </div>
                                     </div>
-                                  ))}
+                                    {entry.tailles.length > 0 && (
+                                      <div className="flex flex-wrap gap-2">
+                                        {entry.tailles.map((lt, lti) => (
+                                          <div
+                                            key={lti}
+                                            className="flex items-center gap-1.5 rounded border border-indigo-200 bg-indigo-50/40 px-2 py-1"
+                                          >
+                                            <span className="font-bold text-indigo-950">{lt.taille}</span>
+                                            <input
+                                              type="number"
+                                              min={1}
+                                              value={lt.quantite}
+                                              onChange={(e) =>
+                                                updateEntry({
+                                                  tailles: entry.tailles.map((x, xi) =>
+                                                    xi === lti
+                                                      ? { ...x, quantite: Math.max(1, parseInt(e.target.value, 10) || 1) }
+                                                      : x,
+                                                  ),
+                                                })
+                                              }
+                                              className="w-14 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-center text-xs font-bold"
+                                            />
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                updateEntry({
+                                                  tailles: entry.tailles.filter((_, xi) => xi !== lti),
+                                                })
+                                              }
+                                              className="text-gray-400 hover:text-brand"
+                                            >
+                                              ✕
+                                            </button>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
                                 </div>
-                              )}
-                            </div>
+                              );
+                            })}
                           </div>
                         </>
                       )}
