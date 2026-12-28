@@ -2,13 +2,13 @@ import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { formatTailles } from '../lib/planJour';
+import { formatTailles, useCommandeImages } from '../lib/planJour';
 import { hasDTF, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
 import { getTaskDeliveryDate, getTaskOriginBadge, sortPersoTasks } from '../lib/impressionSort';
-import type { CommandeAlerteChangement, ConceptionLogo, PresseRole, TacheJour } from '../lib/types';
+import type { CommandeAlerteChangement, ConceptionLogo, PresseRole, TacheJour, TaskImage } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
-import { ImageLightbox, uploadToTaskImages } from '../components/ImagePicker';
+import { ClearArticleImages, ImageLightbox, uploadToTaskImages } from '../components/ImagePicker';
 import { HighlightedNotesBlock, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import {
   buildTirageSummaryFromLogos,
@@ -53,10 +53,12 @@ function MachineDtfTaskCard({
   task,
   conceptions,
   alertesChangement,
+  cmdImages,
 }: {
   task: TacheJour;
   conceptions: ConceptionLogo[];
   alertesChangement?: CommandeAlerteChangement[];
+  cmdImages?: TaskImage[];
 }) {
   const { profile } = useAuth();
   const qc = useQueryClient();
@@ -91,7 +93,19 @@ function MachineDtfTaskCard({
   const [sortisNote, setSortisNote] = useState(ex.dtf_logos_sortis_note ?? '');
   const [busy, setBusy] = useState(false);
   const [zoomUrl, setZoomUrl] = useState<string | null>(null);
+  const [showArticlePhotos, setShowArticlePhotos] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const articleImgs = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { source: TaskImage['source']; url: string; titre: string; produit_url: string | null }[] = [];
+    for (const im of [...(task.task_images ?? []), ...(cmdImages ?? [])]) {
+      if (!im?.url || seen.has(im.url)) continue;
+      seen.add(im.url);
+      out.push({ source: im.source, url: im.url, titre: im.titre || task.titre, produit_url: im.produit_url });
+    }
+    return out;
+  }, [task.task_images, cmdImages, task.titre]);
 
   async function notifyRoles(roles: string[], type: string, titre: string, corps: string, lien: string) {
     try {
@@ -302,6 +316,37 @@ function MachineDtfTaskCard({
       {/* Logos joints par Graphistes / Commerciaux (avec emplacements & quantités par taille) */}
       <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
 
+      {/* Images des articles de la commande */}
+      {articleImgs.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {articleImgs.slice(0, 4).map((im, i) => (
+                <button
+                  key={`${im.url}-${i}`}
+                  type="button"
+                  onClick={() => setZoomUrl(im.url)}
+                  className="h-12 w-12 overflow-hidden rounded-lg border border-gray-200 bg-surface hover:border-brand"
+                  title={im.titre}
+                >
+                  <img src={im.url} alt={im.titre} className="h-full w-full object-cover" loading="lazy" />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setShowArticlePhotos((v) => !v)}
+                className="text-[11px] font-bold text-gray-600 hover:text-brand"
+              >
+                {showArticlePhotos ? '▾ Masquer galerie' : `🖼 Photos article (${articleImgs.length})`}
+              </button>
+            </div>
+          </div>
+          {showArticlePhotos && (
+            <ClearArticleImages images={articleImgs} title={task.titre} label="Photos de l'article" compact />
+          )}
+        </div>
+      )}
+
       {/* Motif de refus si un précédent test a été refusé */}
       {machineStatut === 'refuse' && refusMotif && (
         <div className="rounded-lg border-2 border-brand bg-red-50 p-3 text-xs text-red-950">
@@ -489,9 +534,8 @@ export default function MachineDtf() {
       const ex = t.tache_details?.extras ?? {};
       const marquage = ex.type_marquage;
       if (marquage && !hasDTF(marquage)) return false;
-      // Afficher les tâches envoyées à Machine DTF ou déjà passées par Machine DTF
-      const ms = ex.dtf_machine_statut || '';
-      if (!ms) return false;
+      // Exclure les tâches déjà terminées sans passage Machine DTF
+      if (t.statut === 'termine' && ex.dtf_lancement_logo !== '1') return false;
       if (!search.trim()) return true;
       return matchesOrderSearch(search, [
         t.titre,
@@ -516,6 +560,7 @@ export default function MachineDtf() {
     [conceptions, taskCmdIds],
   );
   const { data: alertesByCmd = {} } = useAlertesChangementMap(cmdIds);
+  const { data: imagesByCmd } = useCommandeImages(cmdIds);
 
   const aTraiter = useMemo(
     () =>
@@ -523,8 +568,10 @@ export default function MachineDtf() {
         const ex = t.tache_details?.extras ?? {};
         const ms = ex.dtf_machine_statut || '';
         return (
+          t.statut !== 'termine' &&
           ex.dtf_lancement_logo !== '1' &&
-          (ms === 'envoye_test' || ms === 'refuse' || ms === 'tirage_envoye')
+          ms !== 'test_pret' &&
+          ms !== 'valide'
         );
       }),
     [dtfQueue],
@@ -628,6 +675,7 @@ export default function MachineDtf() {
               task={t}
               conceptions={conceptions}
               alertesChangement={t.commande_id ? alertesByCmd[t.commande_id] : undefined}
+              cmdImages={t.commande_id ? imagesByCmd?.[t.commande_id] : undefined}
             />
           ))}
         </div>

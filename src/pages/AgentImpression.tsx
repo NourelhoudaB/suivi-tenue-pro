@@ -56,6 +56,10 @@ function PresseTaskCard({
   const [draftPresse, setDraftPresse] = useState<PresseRole | ''>(assignedPresse);
   const [showMore, setShowMore] = useState(false);
   const [showPhotos, setShowPhotos] = useState(false);
+  const [logosRecusInput, setLogosRecusInput] = useState(
+    ex.dtf_logos_recus_presse || ex.dtf_logos_sortis_qte || (qte > 0 ? String(qte) : ''),
+  );
+  const [savingLogosRecus, setSavingLogosRecus] = useState(false);
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -115,6 +119,51 @@ function PresseTaskCard({
       toast(e instanceof Error ? e.message : 'Erreur affectation presse', 'err');
     } finally {
       setReassigning(false);
+    }
+  }
+
+  async function handleSaveLogosRecus() {
+    const qtyVal = parseInt(logosRecusInput, 10);
+    if (!Number.isFinite(qtyVal) || qtyVal < 0) {
+      toast('Indiquez une quantité valide de logos reçus', 'err');
+      return;
+    }
+    setSavingLogosRecus(true);
+    try {
+      const { error } = await supabase.from('tache_details').upsert(
+        {
+          tache_id: task.id,
+          tissu_ref: d?.tissu_ref ?? '',
+          tissu_couleur: d?.tissu_couleur ?? '',
+          tissu_dispo_m: d?.tissu_dispo_m ?? null,
+          laize_cm: d?.laize_cm ?? null,
+          nb_plis: d?.nb_plis ?? null,
+          fournisseur: d?.fournisseur ?? '',
+          longueur_matelas: d?.longueur_matelas ?? null,
+          lot: d?.lot ?? '',
+          tailles: d?.tailles ?? [],
+          quantite_prevue: d?.quantite_prevue ?? 0,
+          extras: {
+            ...ex,
+            dtf_logos_recus_presse: String(qtyVal),
+            dtf_logos_recus_at: new Date().toISOString(),
+            dtf_logos_recus_by: userName || (assignedPresse ? ROLE_LABELS[assignedPresse] : 'Presse'),
+          },
+        },
+        { onConflict: 'tache_id' },
+      );
+      if (error) throw new Error(error.message);
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      await recordLastUpdate(
+        task.commande_id,
+        task.id,
+        `${assignedPresse ? ROLE_LABELS[assignedPresse] : 'Presse'} : ${qtyVal} logo(s) DTF reçu(s)`,
+      );
+      toast(`🎟 ${qtyVal} logo(s) DTF reçu(s) enregistré(s) ✔`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur enregistrement logos reçus', 'err');
+    } finally {
+      setSavingLogosRecus(false);
     }
   }
 
@@ -328,7 +377,50 @@ function PresseTaskCard({
 
           <HighlightedNotesBlock commandeId={task.commande_id} tacheId={task.id} allowAdd={false} collapseLegacy />
 
-          <PersoExecutionPanel
+          {/* 1. Quantité de logos DTF reçus par la Presse */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/50 px-2.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="font-bold text-indigo-950">🎟 Logos DTF reçus :</span>
+              {ex.dtf_logos_sortis_qte && (
+                <span className="text-[11px] text-gray-600">Sortis Machine DTF : <strong>{ex.dtf_logos_sortis_qte}</strong></span>
+              )}
+              {ex.dtf_logos_recus_presse && (
+                <span className="rounded bg-green-100 px-1.5 py-0.5 text-[11px] font-bold text-green-800">
+                  ✔ Reçus : {ex.dtf_logos_recus_presse}
+                  {ex.dtf_logos_sortis_qte && Number(ex.dtf_logos_recus_presse) !== Number(ex.dtf_logos_sortis_qte)
+                    ? ` (Écart ${Number(ex.dtf_logos_recus_presse) - Number(ex.dtf_logos_sortis_qte)})`
+                    : ''}
+                </span>
+              )}
+            </div>
+            {!isDone && (
+              <div className="flex items-center gap-1.5">
+                <Input
+                  type="number"
+                  min={0}
+                  value={logosRecusInput}
+                  onChange={(e) => setLogosRecusInput(e.target.value)}
+                  placeholder="Qté logos"
+                  className="!min-h-[32px] w-20 bg-white text-center text-xs font-bold"
+                />
+                <button
+                  type="button"
+                  disabled={savingLogosRecus}
+                  onClick={() => void handleSaveLogosRecus()}
+                  className="min-h-[32px] rounded-md bg-indigo-700 px-2.5 text-[11px] font-bold text-white hover:bg-indigo-800 disabled:opacity-50"
+                >
+                  {savingLogosRecus ? '…' : '✔ Noter logos reçus'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Quantité de pièces à imprimer reçues + Exécution Presse */}
+          <div className="flex flex-col gap-1">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-gray-600">
+              📦 Pièces à imprimer reçues &amp; exécution
+            </div>
+            <PersoExecutionPanel
             task={task}
             userId={userId}
             userName={userName}
@@ -336,6 +428,7 @@ function PresseTaskCard({
             etapeReception="presse"
             blockStartReason={blockStartReason}
           />
+          </div>
         </div>
       )}
     </Card>

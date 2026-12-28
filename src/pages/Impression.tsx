@@ -65,11 +65,11 @@ function getImpressionCurrentStage(task: TacheJour): Exclude<ImpressionStepFilte
 
 const IMPRESSION_FILTER_OPTIONS: { v: ImpressionStepFilter; label: string }[] = [
   { v: 'all', label: 'Toutes' },
-  { v: 'a_demarrer', label: 'À démarrer' },
-  { v: 'dtf_test_logo', label: '1. Test logo' },
-  { v: 'dtf_validation_logo', label: '2. Validation' },
-  { v: 'dtf_lancement_logo', label: '3. Sortie logos' },
-  { v: 'pret_dispatch', label: '4. À affecter Presse' },
+  { v: 'a_demarrer', label: 'Attente test DTF' },
+  { v: 'dtf_test_logo', label: 'Attente test DTF' },
+  { v: 'dtf_validation_logo', label: '🧪 Test à valider' },
+  { v: 'dtf_lancement_logo', label: '⏳ Sortie logos DTF' },
+  { v: 'pret_dispatch', label: '🖨 À affecter Presse' },
   { v: 'en_presse', label: '🖨 En Presse 1/2/3' },
   { v: 'termine', label: 'Terminées' },
 ];
@@ -144,12 +144,10 @@ function FicheImpressionCard({
     setSelectedPresseDraft(assignedPresse);
   }, [assignedPresse]);
 
-  type CardStepTab = 'reception' | 'test' | 'tirage' | 'presse';
-  const defaultCardStep: CardStepTab = !stepsState.dtf_test_logo
-    ? 'test'
-    : !stepsState.dtf_validation_logo || !stepsState.dtf_lancement_logo
-      ? 'tirage'
-      : 'presse';
+  type CardStepTab = 'reception' | 'tirage' | 'presse';
+  const defaultCardStep: CardStepTab = !stepsState.dtf_validation_logo || !stepsState.dtf_lancement_logo
+    ? 'tirage'
+    : 'presse';
   const [activeCardStep, setActiveCardStep] = useState<CardStepTab>(defaultCardStep);
   const originBadge = getTaskOriginBadge(task);
   const fromStock = isTaskFromStock(task);
@@ -171,15 +169,37 @@ function FicheImpressionCard({
     }
   }
 
-  async function sendToMachineDtfForTest() {
+  /** Valide le test logo ET lance le tirage (quantités & dimensions) en une seule action vers Machine DTF. */
+  async function validateAndLaunchTirage() {
+    const detail = (tirageDraft || autoTirage || `${d?.quantite_prevue ?? ''} pcs`).trim();
     setSaving(true);
     try {
+      let hist: Array<Record<string, unknown>> = [];
+      try {
+        const parsed = ex.dtf_test_historique ? JSON.parse(ex.dtf_test_historique) : [];
+        if (Array.isArray(parsed)) hist = parsed;
+      } catch {
+        hist = [];
+      }
+      if (hist.length > 0) {
+        hist[hist.length - 1] = {
+          ...hist[hist.length - 1],
+          statut: 'valide',
+          decision_at: new Date().toISOString(),
+        };
+      }
+      const nextSteps = { ...stepsState, dtf_test_logo: true, dtf_validation_logo: true };
+      setStepsState(nextSteps);
       const nextExtras: Record<string, string> = {
         ...ex,
         dtf_support: support,
         produit_fini: support === 'produit_fini' ? '1' : '',
-        dtf_machine_statut: 'envoye_test',
+        dtf_test_logo: '1',
+        dtf_validation_logo: '1',
+        dtf_machine_statut: 'tirage_envoye',
+        dtf_tirage_detail: detail,
         dtf_refus_motif: '',
+        dtf_test_historique: JSON.stringify(hist),
         dtf_remarque: remarque.trim(),
       };
       const { error } = await supabase.from('tache_details').upsert(
@@ -207,17 +227,17 @@ function FicheImpressionCard({
       }
       await notifyRoles(
         ['responsable_machine_dtf'],
-        'dtf_demande_test',
-        `🧪 Demande Test logo DTF (${commandeRef || task.titre})`,
-        `${task.titre}${client ? ` · ${client}` : ''} — Envoyé par Responsable Impression pour test logo.`,
+        'dtf_tirage_envoye',
+        `✔ Test validé & Tirage lancé (${commandeRef || task.titre})`,
+        detail || 'Test logo validé — lancer la sortie des logos DTF.',
         '/etape/machine-dtf',
       );
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['notifications'] });
-      await recordLastUpdate(task.commande_id, task.id, 'Impression DTF : envoyé à Machine DTF pour Test logo');
-      toast('Envoyé au Responsable Machine DTF pour Test logo ✔', 'ok');
+      await recordLastUpdate(task.commande_id, task.id, `Impression DTF : test validé & tirage lancé vers Machine DTF (${detail})`);
+      toast('Test validé & tirage lancé vers Machine DTF ✔', 'ok');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erreur envoi Machine DTF', 'err');
+      toast(e instanceof Error ? e.message : 'Erreur validation et lancement tirage', 'err');
     } finally {
       setSaving(false);
     }
@@ -440,7 +460,6 @@ function FicheImpressionCard({
   const hasInstructions = Boolean(task.instructions?.trim());
   const imgCount = task.task_images?.length ?? 0;
   const canReceivePieces = fromStock || isProduitFini || task.circuit_perso === 'semi_fini' || coupeTerminee;
-  const stepTestDone = stepsState.dtf_test_logo;
   const stepTirageDone = stepsState.dtf_validation_logo && stepsState.dtf_lancement_logo;
   const stepPresseDone = Boolean(assignedPresse);
 
@@ -556,9 +575,9 @@ function FicheImpressionCard({
       <CommandeAlertesChangementBlock commandeId={task.commande_id} alertes={alertesChangement} compact />
       <CommandeClientPaletteBadge commandeId={task.commande_id} />
 
-      {/* 2. Stepper horizontal 4 étapes : 1 seule zone d'action visible à la fois */}
+      {/* 2. Stepper horizontal 3 étapes : Réception → Valider & Lancer (1 clic) → Presse */}
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-        <div className="grid grid-cols-2 border-b border-gray-200 bg-surface/60 sm:grid-cols-4">
+        <div className="grid grid-cols-3 border-b border-gray-200 bg-surface/60">
           {([
             {
               id: 'reception' as const,
@@ -567,20 +586,14 @@ function FicheImpressionCard({
               done: Boolean(ex.qte_envoyee_presse),
             },
             {
-              id: 'test' as const,
-              num: '2',
-              label: 'Test logo',
-              done: stepTestDone,
-            },
-            {
               id: 'tirage' as const,
-              num: '3',
-              label: 'Valid. & Tirage',
+              num: '2',
+              label: stepTirageDone ? 'Logos prêts' : 'Valider & Lancer',
               done: stepTirageDone,
             },
             {
               id: 'presse' as const,
-              num: '4',
+              num: '3',
               label: assignedPresse ? ROLE_LABELS[assignedPresse] : 'Presse',
               done: stepPresseDone,
             },
@@ -640,142 +653,116 @@ function FicheImpressionCard({
             </div>
           )}
 
-          {activeCardStep === 'test' && (
-            <div className="flex flex-col gap-2.5">
-              <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
-              {!isDone && (
-                <QuickCompleteLogoBlock
-                  commandeId={task.commande_id}
-                  defaultDestination="impression"
-                  hasExistingLogos={cmdLogos.length > 0}
-                />
-              )}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-surface/50 px-3 py-2">
-                <div className="font-semibold text-ink">
-                  {stepTestDone
-                    ? '✔ Version test logo sortie par Machine DTF'
-                    : machineStatut === 'envoye_test'
-                      ? '⏳ Ordre envoyé — en attente de la photo test par Machine DTF'
-                      : machineStatut === 'refuse'
-                        ? '⚠ Test précédent refusé — renvoyer un nouvel ordre à Machine DTF'
-                        : 'Donner l’ordre à Machine DTF de sortir une version test du logo'}
-                </div>
-                {!stepTestDone && !isDone && (
-                  <Btn
-                    type="button"
-                    variant="primary"
-                    disabled={saving}
-                    onClick={() => void sendToMachineDtfForTest()}
-                    className="!min-h-[34px] px-3 text-xs font-bold"
-                  >
-                    {machineStatut === 'envoye_test'
-                      ? '⏳ Renvoyer ordre'
-                      : '📤 Envoyer à Machine DTF'}
-                  </Btn>
-                )}
-              </div>
-            </div>
-          )}
-
           {activeCardStep === 'tirage' && (
             <div className="flex flex-col gap-2.5">
-              {/* Contrôle photo & validation test */}
-              {(testPhotoUrl || machineStatut === 'test_pret' || !stepsState.dtf_validation_logo) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-surface/50 p-2.5">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    {testPhotoUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setZoomTestPhoto(testPhotoUrl)}
-                        className="shrink-0 overflow-hidden rounded border border-gray-300 bg-white"
-                        title="Agrandir la photo du test logo"
-                      >
-                        <img src={testPhotoUrl} alt="Photo test logo DTF" className="h-12 w-12 object-cover" />
-                      </button>
-                    )}
-                    <div className="min-w-0">
-                      <div className="font-bold text-ink">
-                        {stepsState.dtf_validation_logo
-                          ? '✔ Version test validée'
-                          : machineStatut === 'test_pret'
-                            ? '🧪 Photo test reçue — à valider'
-                            : 'En attente de la photo test de Machine DTF'}
+              {/* Photo test reçue directement de Machine DTF + Validation & Lancement en 1 seul clic */}
+              {!stepsState.dtf_validation_logo ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-surface/50 p-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {testPhotoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setZoomTestPhoto(testPhotoUrl)}
+                          className="shrink-0 overflow-hidden rounded border border-gray-300 bg-white"
+                          title="Agrandir la photo du test logo"
+                        >
+                          <img src={testPhotoUrl} alt="Photo test logo DTF" className="h-14 w-14 object-cover" />
+                        </button>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-ink">
+                          {machineStatut === 'test_pret'
+                            ? '🧪 Test logo reçu de Machine DTF — prêt à valider & lancer'
+                            : machineStatut === 'refuse'
+                              ? '⚠ Test refusé — en attente d’un nouveau test par Machine DTF'
+                              : '⏳ Machine DTF a reçu la commande — en attente de la photo du test logo'}
+                        </div>
+                        {ex.dtf_test_note && <div className="text-[11px] text-gray-600">{ex.dtf_test_note}</div>}
                       </div>
-                      {ex.dtf_test_note && <div className="text-[11px] text-gray-600">{ex.dtf_test_note}</div>}
                     </div>
                   </div>
-                  {!stepsState.dtf_validation_logo && !isDone && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => setShowRefusBox((v) => !v)}
-                        className="min-h-[34px] rounded-md border border-brand bg-white px-2.5 text-xs font-bold text-brand hover:bg-red-50 disabled:opacity-50"
-                      >
-                        ✕ Refuser
-                      </button>
+
+                  {!isDone && (
+                    <div className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-white p-2.5">
+                      <label className="text-[11px] font-bold text-gray-700">
+                        Quantités &amp; dimensions du tirage à lancer :
+                      </label>
+                      <Input
+                        value={tirageDraft || autoTirage}
+                        onChange={(e) => setTirageDraft(e.target.value)}
+                        placeholder="Ex: Cœur 10 cm × 15 · Dos 25 cm × 15"
+                        className="!min-h-[36px] bg-white text-xs"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => setShowRefusBox((v) => !v)}
+                          className="min-h-[36px] rounded-md border border-brand bg-white px-3 text-xs font-bold text-brand hover:bg-red-50 disabled:opacity-50"
+                        >
+                          ✕ Refuser le test
+                        </button>
+                        <Btn
+                          type="button"
+                          variant="green"
+                          disabled={saving}
+                          onClick={() => void validateAndLaunchTirage()}
+                          className="!min-h-[38px] px-4 text-xs font-bold"
+                        >
+                          {saving ? 'Envoi…' : '✔ Valider le test & Lancer le tirage'}
+                        </Btn>
+                      </div>
+                    </div>
+                  )}
+
+                  {showRefusBox && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50/70 p-2">
+                      <Input
+                        value={refusMotifDraft}
+                        onChange={(e) => setRefusMotifDraft(e.target.value)}
+                        placeholder="Motif du refus (ex: couleur décalée, taille incorrecte…)"
+                        className="!min-h-[34px] flex-1 bg-white text-xs"
+                      />
                       <Btn
                         type="button"
-                        variant="green"
-                        disabled={saving}
-                        onClick={() => void validateLogoVersion()}
-                        className="!min-h-[34px] px-3 text-xs font-bold"
+                        disabled={saving || !refusMotifDraft.trim()}
+                        onClick={() => void refuseTestLogo()}
+                        className="!min-h-[34px] text-xs font-bold"
                       >
-                        ✔ Valider version
+                        Confirmer refus
                       </Btn>
                     </div>
                   )}
-                </div>
-              )}
-
-              {showRefusBox && !stepsState.dtf_validation_logo && (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50/70 p-2">
-                  <Input
-                    value={refusMotifDraft}
-                    onChange={(e) => setRefusMotifDraft(e.target.value)}
-                    placeholder="Motif du refus (ex: couleur décalée, taille incorrecte…)"
-                    className="!min-h-[34px] flex-1 bg-white text-xs"
-                  />
-                  <Btn
-                    type="button"
-                    disabled={saving || !refusMotifDraft.trim()}
-                    onClick={() => void refuseTestLogo()}
-                    className="!min-h-[34px] text-xs font-bold"
-                  >
-                    Confirmer refus
-                  </Btn>
-                </div>
-              )}
-
-              {/* Envoi quantités & dimensions du tirage à Machine DTF */}
-              {stepsState.dtf_validation_logo && !stepsState.dtf_lancement_logo && !isDone && (
-                <div className="flex flex-col gap-1.5 rounded-lg border border-gray-200 bg-surface/50 p-2.5">
-                  <div className="font-bold text-ink">
-                    {machineStatut === 'tirage_envoye'
-                      ? '⏳ Tirage envoyé — en attente de sortie des logos par Machine DTF'
-                      : 'Quantités & dimensions des logos à sortir (Machine DTF) :'}
+                </>
+              ) : !stepsState.dtf_lancement_logo ? (
+                <div className="flex flex-col gap-2 rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5 text-indigo-950">
+                  <div className="font-bold">
+                    ⏳ Test validé &amp; tirage lancé — en attente de sortie des logos par Machine DTF
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Input
-                      value={tirageDraft || autoTirage}
-                      onChange={(e) => setTirageDraft(e.target.value)}
-                      placeholder="Ex: Cœur 10 cm × 15 · Dos 25 cm × 15"
-                      className="!min-h-[34px] flex-1 bg-white text-xs"
-                    />
-                    <Btn
-                      type="button"
-                      variant="primary"
-                      disabled={saving}
-                      onClick={() => void sendTirageToMachineDtf()}
-                      className="!min-h-[34px] px-3 text-xs font-bold"
-                    >
-                      📤 Envoyer tirage
-                    </Btn>
-                  </div>
+                  {(ex.dtf_tirage_detail || autoTirage) && (
+                    <div className="text-[11px] font-medium">📋 {ex.dtf_tirage_detail || autoTirage}</div>
+                  )}
+                  {!isDone && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        value={tirageDraft || autoTirage}
+                        onChange={(e) => setTirageDraft(e.target.value)}
+                        placeholder="Modifier quantités / dimensions si besoin…"
+                        className="!min-h-[34px] flex-1 bg-white text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void sendTirageToMachineDtf()}
+                        className="min-h-[34px] rounded-md bg-indigo-700 px-3 text-xs font-bold text-white hover:bg-indigo-800 disabled:opacity-50"
+                      >
+                        ↻ Mettre à jour tirage
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
-
-              {stepsState.dtf_lancement_logo && (
+              ) : (
                 <div className="rounded-lg border border-green-200 bg-green-50/70 px-3 py-2 font-semibold text-green-900">
                   ✔ Logos DTF sortis{ex.dtf_logos_sortis_qte ? ` (${ex.dtf_logos_sortis_qte} pcs)` : ''} — prêt à affecter à une Presse.
                 </div>
@@ -883,8 +870,13 @@ function FicheImpressionCard({
                 </Btn>
               </div>
             )}
-            {activeCardStep !== 'test' && (
-              <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
+            <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
+            {!isDone && (
+              <QuickCompleteLogoBlock
+                commandeId={task.commande_id}
+                defaultDestination="impression"
+                hasExistingLogos={cmdLogos.length > 0}
+              />
             )}
             <HighlightedNotesBlock
               commandeId={task.commande_id}
