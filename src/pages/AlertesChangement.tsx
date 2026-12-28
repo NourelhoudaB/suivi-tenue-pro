@@ -6,7 +6,7 @@ import { ROLE_LABELS } from '../lib/constants';
 import { formatDateTime, matchesOrderSearch } from '../lib/format';
 import type { AppRole, CommandeAlerteChangement, TypeChangementAlerte } from '../lib/types';
 import { Btn, Card, Empty, Input, PageTitle, Spinner } from '../components/ui';
-import { uploadToTaskImages } from '../components/ImagePicker';
+import { ACCEPTED_LOGO_FORMATS, isPreviewableLogoFile, uploadLogoFile } from '../components/ImagePicker';
 import { TYPE_CHANGEMENT_LABELS } from '../components/CommandeAlertesChangementBlock';
 import { useToast } from '../components/Toast';
 
@@ -111,8 +111,12 @@ export default function AlertesChangement() {
       setImagePreview(null);
       return;
     }
-    const url = URL.createObjectURL(file);
-    setImagePreview(url);
+    if (isPreviewableLogoFile(file.name, file.type)) {
+      const url = URL.createObjectURL(file);
+      setImagePreview(url);
+    } else {
+      setImagePreview(null);
+    }
   }
 
   const sendAlerte = useMutation({
@@ -123,7 +127,8 @@ export default function AlertesChangement() {
 
       let imageUrl: string | null = null;
       if (imageFile) {
-        imageUrl = await uploadToTaskImages(imageFile, 'alertes-changement');
+        const up = await uploadLogoFile(imageFile, 'alertes-changement');
+        imageUrl = up.url;
       }
 
       const { error } = await supabase.from('commande_alertes_changement').insert({
@@ -266,19 +271,29 @@ export default function AlertesChangement() {
               />
             </div>
 
-            {/* Image facultative */}
+            {/* Fichier logo / image facultatif */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-bold text-ink">4. Image (facultatif)</label>
+              <label className="text-xs font-bold text-ink">
+                4. Fichier logo / image (facultatif){' '}
+                <span className="font-normal text-gray-500">(.ai, .pdf, .psd, .png, .jpg, .jpeg, .svg, .eps)</span>
+              </label>
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="file"
-                  accept="image/*"
+                  accept={ACCEPTED_LOGO_FORMATS}
                   onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
                   className="text-xs text-gray-700"
                 />
-                {imagePreview && (
+                {imageFile && (
                   <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-surface p-1.5">
-                    <img src={imagePreview} alt="Aperçu" className="h-12 w-12 rounded object-cover" />
+                    {imagePreview ? (
+                      <img src={imagePreview} alt="Aperçu" className="h-12 w-12 rounded object-cover" />
+                    ) : (
+                      <div className="flex h-12 w-12 items-center justify-center rounded border border-gray-200 bg-white font-mono text-[10px] font-bold text-ink">
+                        .{(imageFile.name.split('.').pop() || 'FILE').toUpperCase()}
+                      </div>
+                    )}
+                    <span className="max-w-[160px] truncate text-[11px] font-semibold text-ink">{imageFile.name}</span>
                     <button
                       type="button"
                       onClick={() => handleFileChange(null)}

@@ -6,6 +6,7 @@ import { PRESSE_ROLES, ROLE_LABELS } from '../lib/constants';
 import { formatDateTime } from '../lib/format';
 import type { AppRole, CommandeAlerteChangement, PresseRole, TypeChangementAlerte } from '../lib/types';
 import { Btn } from './ui';
+import { downloadLogoFile, isPreviewableLogoFile } from './ImagePicker';
 import { useToast } from './Toast';
 
 export const TYPE_CHANGEMENT_LABELS: Record<TypeChangementAlerte, string> = {
@@ -139,24 +140,45 @@ export function CommandeAlertesChangementBlock({
 
               <p className="whitespace-pre-wrap text-xs font-medium text-ink">{a.message}</p>
 
-              {a.image_url && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setZoomImg(a.image_url)}
-                    className="group inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-surface p-1 hover:border-brand"
-                  >
-                    <img
-                      src={a.image_url}
-                      alt="Pièce jointe alerte changement"
-                      className="h-14 w-14 rounded object-cover"
-                    />
-                    <span className="pr-2 text-[11px] font-semibold text-gray-600 group-hover:text-brand">
-                      🔍 Voir l&apos;image
-                    </span>
-                  </button>
-                </div>
-              )}
+              {a.image_url && (() => {
+                const fileName = decodeURIComponent(a.image_url.split('/').pop()?.split('?')[0] || 'fichier');
+                const ext = (fileName.includes('.') ? fileName.split('.').pop() ?? '' : '').toUpperCase() || 'FILE';
+                const canPreview = isPreviewableLogoFile(fileName);
+                return (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canPreview ? (
+                      <button
+                        type="button"
+                        onClick={() => setZoomImg(a.image_url)}
+                        className="group inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-surface p-1 hover:border-brand"
+                      >
+                        <img
+                          src={a.image_url}
+                          alt="Pièce jointe alerte changement"
+                          className="h-14 w-14 rounded object-cover"
+                        />
+                        <span className="pr-2 text-[11px] font-semibold text-gray-600 group-hover:text-brand">
+                          🔍 Voir l&apos;image
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-surface px-2.5 py-1.5">
+                        <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                          .{ext}
+                        </span>
+                        <span className="max-w-[180px] truncate text-[11px] font-semibold text-ink">{fileName}</span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void downloadLogoFile(a.image_url!, fileName)}
+                      className="inline-flex min-h-[32px] items-center rounded-md bg-ink px-2.5 py-1 text-[11px] font-bold text-white hover:bg-gray-800"
+                    >
+                      ⬇ Télécharger (.{ext})
+                    </button>
+                  </div>
+                );
+              })()}
 
               {/* Statuts "Vu" séparés : Responsable Impression + Presse en charge */}
               <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-1.5">

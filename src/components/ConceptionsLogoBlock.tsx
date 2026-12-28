@@ -2,7 +2,14 @@ import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
-import { downloadAllLogoFiles, downloadLogoFile, ImageLightbox, uploadLogoFile } from './ImagePicker';
+import {
+  ACCEPTED_LOGO_FORMATS,
+  downloadAllLogoFiles,
+  downloadLogoFile,
+  ImageLightbox,
+  isPreviewableLogoFile,
+  uploadLogoFile,
+} from './ImagePicker';
 import { useToast } from './Toast';
 import { formatDateTime } from '../lib/format';
 import type { ConceptionLogo, DestinationLogo, LogoTailleQty } from '../lib/types';
@@ -27,10 +34,8 @@ export function buildTirageSummaryFromLogos(logos: ConceptionLogo[]): string {
   return parts.join(' | ');
 }
 
-export function isPreviewableImage(c: Pick<ConceptionLogo, 'file_ext' | 'mime_type'>): boolean {
-  const ext = (c.file_ext || '').toLowerCase();
-  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)) return true;
-  return (c.mime_type || '').startsWith('image/');
+export function isPreviewableImage(c: Pick<ConceptionLogo, 'file_ext' | 'mime_type'> & { file_name?: string }): boolean {
+  return isPreviewableLogoFile(c.file_ext || c.file_name, c.mime_type);
 }
 
 export const DESTINATION_LOGO_LABELS: Record<DestinationLogo, string> = {
@@ -50,10 +55,55 @@ export function useConceptionsLogoByDestination(dest: 'broderie' | 'impression')
         .in('destination', [dest, 'tous'])
         .order('created_at', { ascending: false })
         .limit(500);
-      if (error) return [] as ConceptionLogo[];
+      if (error) {
+        console.warn('useConceptionsLogoByDestination:', error.message);
+        return [] as ConceptionLogo[];
+      }
       return (data ?? []) as unknown as ConceptionLogo[];
     },
   });
+}
+
+/** Charge les conceptions logo d'une commande donnée (ex: vue SuiviCommandes). */
+export function useConceptionsLogoByCommande(commandeId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['conceptions_logo', 'commande', commandeId ?? ''],
+    enabled: Boolean(commandeId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('conceptions_logo')
+        .select('*')
+        .eq('commande_id', commandeId!)
+        .order('created_at', { ascending: false });
+      if (error) {
+        console.warn('useConceptionsLogoByCommande:', error.message);
+        return [] as ConceptionLogo[];
+      }
+      return (data ?? []) as unknown as ConceptionLogo[];
+    },
+  });
+}
+
+/** Affiche les logos déjà enregistrés d'une commande + le formulaire d'ajout rapide. */
+export function CommandeConceptionsLogoSection({
+  commandeId,
+  defaultDestination = 'tous',
+}: {
+  commandeId: string | null | undefined;
+  defaultDestination?: DestinationLogo;
+}) {
+  const { data: logos = [] } = useConceptionsLogoByCommande(commandeId);
+  if (!commandeId) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      {logos.length > 0 && <TaskConceptionsLogo commandeId={commandeId} conceptions={logos} />}
+      <QuickCompleteLogoBlock
+        commandeId={commandeId}
+        defaultDestination={defaultDestination}
+        hasExistingLogos={logos.length > 0}
+      />
+    </div>
+  );
 }
 
 function LogoFileTile({
@@ -354,16 +404,17 @@ export function QuickCompleteLogoBlock({
   hasExistingLogos?: boolean;
 }) {
   const { session, profile, hasAnyRole } = useAuth();
-  const canEdit = hasAnyRole(['graphiste', 'commercial', 'responsable_impression', 'ordo', 'responsable']);
+  const canEdit = hasAnyRole(['graphiste', 'commercial', 'responsable_impression', 'ordo', 'responsable', 'admin']);
   const qc = useQueryClient();
   const toast = useToast();
 
   const [open, setOpen] = useState(false);
+  const [destination, setDestination] = useState<DestinationLogo>(defaultDestination);
   const [emplacement, setEmplacement] = useState('Cœur / Poitrine');
   const [notes, setNotes] = useState('');
   const [tailles, setTailles] = useState<LogoTailleQty[]>([{ taille: '10 cm', quantite: 1 }]);
   const [customTaille, setCustomTaille] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -392,32 +443,45 @@ export function QuickCompleteLogoBlock({
 
   async function handleSave() {
     if (!commandeId) return;
-    if (!file) {
-      toast('Veuillez choisir le fichier du logo', 'err');
+    if (!files.length) {
+      toast('Veuillez choisir au moins un fichier logo (.ai, .pdf, .psd, .png, .jpeg…)', 'err');
       return;
     }
     const cleanTailles = tailles.filter((t) => t.taille.trim() && Number(t.quantite) > 0);
     setSaving(true);
     try {
-      const up = await uploadLogoFile(file, 'conceptions');
-      const { error } = await supabase.from('conceptions_logo').insert({
-        commande_id: commandeId,
-        titre: up.fileName.replace(/\.[^.]+$/, ''),
-        emplacement: emplacement.trim(),
-        notes: notes.trim(),
-        destination: defaultDestination,
-        file_url: up.url,
-        file_name: up.fileName,
-        file_ext: up.fileExt,
-        mime_type: up.mimeType,
-        tailles_logo: cleanTailles,
-        created_by: session?.user.id ?? null,
-        created_by_name: profile?.full_name ?? '',
-      });
+      const rows = [];
+      for (const f of files) {
+        const up = await uploadLogoFile(f, `logos/${commandeId}`);
+        rows.push({
+          commande_id: commandeId,
+          titre: up.fileName.replace(/\.[^.]+$/, ''),
+          emplacement: emplacement.trim(),
+          notes: notes.trim(),
+          destination,
+          file_url: up.url,
+          file_name: up.fileName,
+          file_ext: up.fileExt,
+          mime_type: up.mimeType,
+          tailles_logo: cleanTailles,
+          created_by: session?.user.id ?? null,
+          created_by_name: profile?.full_name ?? '',
+        });
+      }
+      const { error } = await supabase.from('conceptions_logo').insert(rows);
       if (error) throw new Error(error.message);
+
+      const { error: notifErr } = await supabase.rpc('notifier_conceptions_logo', {
+        p_commande_id: commandeId,
+        p_destination: destination,
+        p_count: rows.length,
+      });
+      if (notifErr) console.warn('notifier_conceptions_logo:', notifErr.message);
+
       qc.invalidateQueries({ queryKey: ['conceptions_logo'] });
-      toast('Détails du logo enregistrés ✔', 'ok');
-      setFile(null);
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      toast(`${rows.length} fichier(s) logo enregistré(s) (${DESTINATION_LOGO_LABELS[destination]}) ✔`, 'ok');
+      setFiles([]);
       if (fileRef.current) fileRef.current.value = '';
       setNotes('');
       setOpen(false);
@@ -448,14 +512,64 @@ export function QuickCompleteLogoBlock({
       {open && (
         <div className="mt-2.5 flex flex-col gap-2.5 rounded-lg border border-indigo-200 bg-white p-3">
           <div>
-            <label className="mb-1 block text-[11px] font-bold text-gray-700">Fichier du logo *</label>
+            <label className="mb-1 block text-[11px] font-bold text-gray-700">
+              Fichier(s) du logo * <span className="font-normal text-gray-500">(.ai, .pdf, .psd, .png, .jpg, .jpeg, .svg, .eps)</span>
+            </label>
             <input
               ref={fileRef}
               type="file"
-              accept=".ai,.AI,.pdf,.PDF,.svg,.SVG,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.webp,.WEBP,.eps,.EPS,.psd,.PSD,image/*,application/pdf"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              multiple
+              accept={ACCEPTED_LOGO_FORMATS}
+              onChange={(e) => {
+                const picked = Array.from(e.target.files ?? []);
+                if (picked.length) setFiles((prev) => [...prev, ...picked]);
+                e.target.value = '';
+              }}
               className="block w-full text-xs text-gray-700 file:mr-2 file:rounded file:border-0 file:bg-ink file:px-2.5 file:py-1.5 file:text-xs file:font-bold file:text-white"
             />
+            {files.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {files.map((f, fi) => (
+                  <span
+                    key={`${f.name}-${fi}`}
+                    className="inline-flex items-center gap-1.5 rounded border border-indigo-200 bg-indigo-50/60 px-2 py-0.5 text-[11px] font-semibold text-ink"
+                  >
+                    <span>📎 {f.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== fi))}
+                      className="font-bold text-brand"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-bold text-gray-700">Destination</label>
+            <div className="flex flex-wrap gap-1.5">
+              {([
+                ['impression', '🖨 Impression DTF & Machine DTF'],
+                ['broderie', '🧵 Broderie & Picage'],
+                ['tous', '🧵 + 🖨 Broderie & DTF'],
+              ] as const).map(([val, lbl]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setDestination(val)}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                    destination === val
+                      ? 'border-ink bg-ink text-white'
+                      : 'border-gray-300 bg-white text-ink hover:border-ink'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>
@@ -566,11 +680,11 @@ export function QuickCompleteLogoBlock({
             </button>
             <button
               type="button"
-              disabled={saving || !file}
+              disabled={saving || files.length === 0}
               onClick={() => void handleSave()}
               className="rounded bg-brand px-3.5 py-1.5 text-xs font-bold text-white hover:bg-brand-dark disabled:opacity-50"
             >
-              {saving ? 'Enregistrement…' : '✔ Enregistrer détails logo'}
+              {saving ? 'Enregistrement…' : `✔ Enregistrer ${files.length > 1 ? `${files.length} logos` : 'détails logo'}`}
             </button>
           </div>
         </div>

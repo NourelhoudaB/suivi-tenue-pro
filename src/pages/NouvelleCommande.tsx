@@ -24,7 +24,7 @@ import {
   useArticlesReferentiel,
 } from '../lib/articleSpecs';
 import { Btn, Card, Input, PageTitle, Select } from '../components/ui';
-import ImagePicker, { uploadLogoFile, type PickedImage } from '../components/ImagePicker';
+import ImagePicker, { ACCEPTED_LOGO_FORMATS, uploadLogoFile, type PickedImage } from '../components/ImagePicker';
 import { LOGO_TAILLES_RAPIDES } from '../components/ConceptionsLogoBlock';
 import { SmartCombobox } from '../components/SmartCombobox';
 import { ArticlePicker } from '../components/ArticlePicker';
@@ -122,12 +122,17 @@ function getArticleTotal(a: ArticleDraft): number {
   return a.lines.length > 0 ? a.lines.reduce((s, l) => s + l.quantite, 0) : Math.max(1, a.qte);
 }
 
+function getArticleEmplacements(a: ArticleDraft): string[] {
+  return [...new Set(a.logoEntries.map((le) => le.emplacement.trim()).filter(Boolean))];
+}
+
 function buildArticleResume(a: ArticleDraft): string {
+  const emps = getArticleEmplacements(a);
   return [
     a.marquage,
-    a.marquage !== 'Sans marquage' && a.emplacements.length ? `Emplacement : ${a.emplacements.join(', ')}` : '',
+    a.marquage !== 'Sans marquage' && emps.length ? `Emplacement : ${emps.join(', ')}` : '',
     a.texteLogo.trim() ? `Texte/Logo : ${a.texteLogo.trim()}` : '',
-    a.dimensionsLogo.trim() ? `Dim : ${a.dimensionsLogo.trim()}` : '',
+    a.dimensionsLogo.trim() ? `Couleurs/Note : ${a.dimensionsLogo.trim()}` : '',
     a.notesPerso.trim() ? a.notesPerso.trim() : '',
   ]
     .filter(Boolean)
@@ -321,16 +326,6 @@ export default function NouvelleCommande() {
     setArticles((prev) => prev.map((a, i) => (i === idx ? { ...a, ...patch } : a)));
   }
 
-  function toggleArticleEmplacement(idx: number, emp: string) {
-    setArticles((prev) =>
-      prev.map((a, i) => {
-        if (i !== idx) return a;
-        const exists = a.emplacements.includes(emp);
-        return { ...a, emplacements: exists ? a.emplacements.filter((x) => x !== emp) : [...a.emplacements, emp] };
-      }),
-    );
-  }
-
   function addArticleLine(idx: number) {
     setArticles((prev) =>
       prev.map((a, i) => {
@@ -515,12 +510,7 @@ export default function NouvelleCommande() {
         const nomArticle = a.modeleNom.trim() || resolvedRef?.nom_officiel || a.descriptionPerso.trim() || 'Article personnalisé';
         const finalLines = getArticleLines(a);
         const isStandard = a.typeLigne === 'standard';
-        const mergedEmplacements = [
-          ...new Set([
-            ...a.emplacements,
-            ...a.logoEntries.map((le) => le.emplacement.trim()).filter(Boolean),
-          ]),
-        ];
+        const mergedEmplacements = getArticleEmplacements(a);
         const lineSpecs: ArticleSpecs = {
           ...(a.tissu ? { tissu: a.tissu } : {}),
           ...(a.bandeFluo ? { bande_fluo: a.bandeFluo } : {}),
@@ -604,7 +594,7 @@ export default function NouvelleCommande() {
           for (const entry of a.logoEntries) {
             if (!entry.files.length) continue;
             const cleanLogoTailles = entry.tailles.filter((t) => t.taille.trim() && Number(t.quantite) > 0);
-            const empLabel = entry.emplacement.trim() || a.emplacements.join(', ');
+            const empLabel = entry.emplacement.trim() || mergedEmplacements.join(', ');
             for (const lf of entry.files) {
               const up = await uploadLogoFile(lf, `logos/${cmd.id}`);
               logoRows.push({
@@ -626,6 +616,12 @@ export default function NouvelleCommande() {
           if (logoRows.length > 0) {
             const { error: logoErr } = await supabase.from('conceptions_logo').insert(logoRows);
             if (logoErr) throw logoErr;
+            const { error: notifErr } = await supabase.rpc('notifier_conceptions_logo', {
+              p_commande_id: cmd.id,
+              p_destination: destLogo,
+              p_count: logoRows.length,
+            });
+            if (notifErr) console.warn('notifier_conceptions_logo:', notifErr.message);
           }
         }
 
@@ -681,7 +677,7 @@ export default function NouvelleCommande() {
                 type_marquage: a.marquage,
                 produit_fini: canMarkStock && a.produitFini ? '1' : '',
                 broderie_provenance: canMarkStock && a.produitFini ? 'stock' : 'etiquetage',
-                emplacements: a.marquage !== 'Sans marquage' ? a.emplacements.join(', ') : '',
+                emplacements: a.marquage !== 'Sans marquage' ? mergedEmplacements.join(', ') : '',
                 texte_logo: a.texteLogo.trim(),
                 dimensions_logo: a.dimensionsLogo.trim(),
                 date_max: noteUrgence.trim() || (dateLivraison ? `Livraison ${dateLivraison.split('-').reverse().join('/')}` : ''),
@@ -1213,28 +1209,6 @@ export default function NouvelleCommande() {
 
                       {art.marquage !== 'Sans marquage' && (
                         <>
-                          <div>
-                            <div className="mb-1 text-[11px] font-semibold text-gray-600">Emplacement(s)</div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {EMPLACEMENTS.map((emp) => {
-                                const active = art.emplacements.includes(emp);
-                                return (
-                                  <button
-                                    key={emp}
-                                    type="button"
-                                    onClick={() => toggleArticleEmplacement(idx, emp)}
-                                    className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition-colors ${
-                                      active ? 'border-ink bg-ink text-white' : 'border-gray-300 bg-white text-ink hover:border-ink'
-                                    }`}
-                                  >
-                                    {active ? '✔ ' : ''}
-                                    {emp}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
                           <div className="grid gap-2.5 sm:grid-cols-2">
                             <div>
                               <label className="mb-1 block text-[11px] font-semibold text-gray-600">Texte / Nom du logo</label>
@@ -1246,9 +1220,9 @@ export default function NouvelleCommande() {
                               />
                             </div>
                             <div>
-                              <label className="mb-1 block text-[11px] font-semibold text-gray-600">Dimensions / Couleurs fil</label>
+                              <label className="mb-1 block text-[11px] font-semibold text-gray-600">Couleurs fil / remarque logo</label>
                               <Input
-                                placeholder="Ex: Dos 25cm, Or"
+                                placeholder="Ex: Fil or, fond transparent…"
                                 value={art.dimensionsLogo}
                                 onChange={(e) => updateArticle(idx, { dimensionsLogo: e.target.value })}
                                 className="w-full"
@@ -1318,7 +1292,7 @@ export default function NouvelleCommande() {
                                     ))}
                                     <input
                                       type="text"
-                                      value={entry.emplacement}
+                                      value={EMPLACEMENTS.includes(entry.emplacement) ? '' : entry.emplacement}
                                       onChange={(e) => updateEntry({ emplacement: e.target.value })}
                                       placeholder="Autre emplacement…"
                                       className="w-40 rounded border border-gray-300 px-2 py-0.5 text-[11px]"
@@ -1327,12 +1301,13 @@ export default function NouvelleCommande() {
 
                                   <div>
                                     <label className="mb-1 block text-[11px] font-semibold text-gray-700">
-                                      Fichier(s) logo pour « {entry.emplacement || `Emplacement #${ei + 1}`} »
+                                      Fichier(s) logo pour « {entry.emplacement || `Emplacement #${ei + 1}`} »{' '}
+                                      <span className="font-normal text-gray-500">(.ai, .pdf, .psd, .png, .jpg, .jpeg, .svg, .eps)</span>
                                     </label>
                                     <input
                                       type="file"
                                       multiple
-                                      accept=".ai,.AI,.pdf,.PDF,.svg,.SVG,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.webp,.WEBP,.eps,.EPS,.psd,.PSD,image/*,application/pdf"
+                                      accept={ACCEPTED_LOGO_FORMATS}
                                       onChange={(e) => {
                                         const files = Array.from(e.target.files ?? []);
                                         if (files.length > 0) updateEntry({ files: [...entry.files, ...files] });
@@ -1604,7 +1579,7 @@ export default function NouvelleCommande() {
                       a.col && `Col: ${a.col}`,
                       a.fermeture && `Fermeture: ${a.fermeture}`,
                       a.marquage,
-                      a.marquage !== 'Sans marquage' && a.emplacements.length ? a.emplacements.join(', ') : '',
+                      a.marquage !== 'Sans marquage' && getArticleEmplacements(a).length ? getArticleEmplacements(a).join(', ') : '',
                     ]
                       .filter(Boolean)
                       .join(' · ');

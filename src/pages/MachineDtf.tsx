@@ -12,6 +12,7 @@ import { ImageLightbox, uploadToTaskImages } from '../components/ImagePicker';
 import { HighlightedNotesBlock, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import {
   buildTirageSummaryFromLogos,
+  StandaloneConceptionsLogoPanel,
   TaskConceptionsLogo,
   useConceptionsLogoByDestination,
 } from '../components/ConceptionsLogoBlock';
@@ -465,6 +466,7 @@ function MachineDtfTaskCard({
 export default function MachineDtf() {
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'a_traiter' | 'en_attente' | 'termines'>('a_traiter');
+  const [showLogosPanel, setShowLogosPanel] = useState(true);
 
   const { data: rawTasks = [], isLoading } = useQuery({
     queryKey: ['taches_jour', 'machine_dtf'],
@@ -507,6 +509,11 @@ export default function MachineDtf() {
   const cmdIds = useMemo(
     () => [...new Set(dtfQueue.map((t) => t.commande_id).filter(Boolean) as string[])],
     [dtfQueue],
+  );
+  const taskCmdIds = useMemo(() => new Set(cmdIds), [cmdIds]);
+  const standaloneLogosCount = useMemo(
+    () => conceptions.filter((c) => !c.commande_id || !taskCmdIds.has(c.commande_id)).length,
+    [conceptions, taskCmdIds],
   );
   const { data: alertesByCmd = {} } = useAlertesChangementMap(cmdIds);
 
@@ -573,6 +580,33 @@ export default function MachineDtf() {
           className="!min-h-[38px] w-full text-xs sm:w-64"
         />
       </div>
+
+      {standaloneLogosCount > 0 && (
+        <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-3">
+          <button
+            type="button"
+            onClick={() => setShowLogosPanel((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 text-left text-sm font-bold text-purple-950"
+          >
+            <span>🎨 Conceptions logo DTF reçues du Graphiste</span>
+            <span className="flex items-center gap-2">
+              <span className="rounded-full bg-purple-700 px-2.5 py-0.5 text-xs font-extrabold text-white">
+                {standaloneLogosCount}
+              </span>
+              <span className="text-xs font-semibold">{showLogosPanel ? 'Masquer ▴' : 'Voir ▾'}</span>
+            </span>
+          </button>
+          {showLogosPanel && (
+            <div className="mt-3">
+              <StandaloneConceptionsLogoPanel
+                conceptions={conceptions}
+                excludeCommandeIds={taskCmdIds}
+                title="🎨 Conceptions logo DTF reçues du Graphiste"
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {isLoading ? (
         <Spinner />

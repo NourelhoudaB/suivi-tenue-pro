@@ -53,9 +53,14 @@ function PresseTaskCard({
 
   const [reassigning, setReassigning] = useState(false);
   const [showPressePicker, setShowPressePicker] = useState(false);
+  const [draftPresse, setDraftPresse] = useState<PresseRole | ''>(assignedPresse);
   const [showMore, setShowMore] = useState(false);
   const [showPhotos, setShowPhotos] = useState(false);
   const [, setTick] = useState(0);
+
+  useEffect(() => {
+    setDraftPresse(assignedPresse);
+  }, [assignedPresse]);
 
   const isRunning = task.statut === 'en_cours';
   const isDone = task.statut === 'termine';
@@ -104,9 +109,37 @@ function PresseTaskCard({
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['commande_alertes_changement'] });
       await recordLastUpdate(task.commande_id, task.id, `Responsable Impression : tâche DTF affectée à ${ROLE_LABELS[nextPresse]}`);
-      toast(`Tâche affectée à ${ROLE_LABELS[nextPresse]} ✔`, 'ok');
+      toast(`Tâche dispatchée vers ${ROLE_LABELS[nextPresse]} ✔`, 'ok');
+      setShowPressePicker(false);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur affectation presse', 'err');
+    } finally {
+      setReassigning(false);
+    }
+  }
+
+  async function handleUnassignPresse() {
+    if (!assignedPresse) return;
+    if (!window.confirm(`Retirer cette tâche de ${ROLE_LABELS[assignedPresse]} et annuler le dispatch ?`)) {
+      return;
+    }
+    setReassigning(true);
+    try {
+      const { error } = await supabase
+        .from('taches_jour')
+        .update({
+          role_cible: 'responsable_impression',
+          presse_assignee: null,
+        })
+        .eq('id', task.id);
+      if (error) throw error;
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['commande_alertes_changement'] });
+      await recordLastUpdate(task.commande_id, task.id, `Responsable Impression : retirée de ${ROLE_LABELS[assignedPresse]} (dispatch annulé)`);
+      toast(`↩ Tâche retirée de ${ROLE_LABELS[assignedPresse]} ✔`, 'ok');
+      setShowPressePicker(false);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur retrait presse', 'err');
     } finally {
       setReassigning(false);
     }
@@ -206,18 +239,41 @@ function PresseTaskCard({
         </div>
       </div>
 
-      {/* Affectation / réaffectation de presse (repliée par défaut) */}
+      {/* Affectation / réaffectation volontaire de presse (repliée par défaut) */}
       {canReassign && showPressePicker && (
-        <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5">
+        <div className="flex flex-col gap-2 rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5">
           <PresseLoadPicker
-            value={assignedPresse}
-            onChange={(p) => {
-              handleAssignPresse(p);
-              setShowPressePicker(false);
-            }}
+            value={draftPresse}
+            onChange={setDraftPresse}
             disabled={reassigning}
-            label="Choisir la Presse (charge en direct) :"
+            label="Choisir la Presse puis confirmer le dispatch :"
           />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {assignedPresse ? (
+              <button
+                type="button"
+                disabled={reassigning}
+                onClick={() => void handleUnassignPresse()}
+                className="min-h-[34px] rounded-md border border-red-300 bg-white px-2.5 text-xs font-bold text-brand hover:bg-red-50 disabled:opacity-50"
+              >
+                ↩ Retirer de {ROLE_LABELS[assignedPresse]}
+              </button>
+            ) : (
+              <span />
+            )}
+            <button
+              type="button"
+              disabled={reassigning || !draftPresse || draftPresse === assignedPresse}
+              onClick={() => draftPresse && void handleAssignPresse(draftPresse)}
+              className="min-h-[34px] rounded-md bg-brand px-3 text-xs font-bold text-white hover:bg-brand-dark disabled:opacity-50"
+            >
+              {reassigning
+                ? 'Dispatch…'
+                : draftPresse && draftPresse !== assignedPresse
+                  ? `📤 Confirmer dispatch (${ROLE_LABELS[draftPresse]})`
+                  : 'Choisissez une autre presse'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -313,7 +369,7 @@ export default function AgentImpression() {
         // Isolation stricte : la tâche apparaît uniquement chez la presse choisie
         q = q.or(`role_cible.eq.${userPresse},presse_assignee.eq.${userPresse}`);
       } else if (isLegacyAgent) {
-        q = q.in('role_cible', ['agent_impression', 'responsable_impression']);
+        q = q.eq('role_cible', 'agent_impression');
       } else {
         q = q.in('role_cible', ['presse_1', 'presse_2', 'presse_3', 'responsable_impression', 'agent_impression']);
       }

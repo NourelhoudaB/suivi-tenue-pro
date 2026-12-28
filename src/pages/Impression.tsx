@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -30,17 +30,15 @@ import { useToast } from '../components/Toast';
 type DtfSupport = 'semi_fini' | 'produit_fini';
 
 interface DtfStepDef {
-  key: 'dtf_test_logo' | 'dtf_validation_logo' | 'dtf_lancement_logo' | 'dtf_presse_semi_fini' | 'dtf_presse_produit_fini';
+  key: 'dtf_test_logo' | 'dtf_validation_logo' | 'dtf_lancement_logo';
   label: string;
 }
 
 const DTF_BASE_STEPS: DtfStepDef[] = [
-  { key: 'dtf_test_logo', label: '1. Test logo' },
-  { key: 'dtf_validation_logo', label: '2. Validation logo' },
-  { key: 'dtf_lancement_logo', label: '3. Lancement logo' },
+  { key: 'dtf_test_logo', label: '1. Ordre test logo (Machine DTF)' },
+  { key: 'dtf_validation_logo', label: '2. Voir & valider le test logo' },
+  { key: 'dtf_lancement_logo', label: '3. Valider sortie qtés & dim. (Machine DTF)' },
 ];
-const DTF_STEP_SEMI_FINI: DtfStepDef = { key: 'dtf_presse_semi_fini', label: '4. Presse logo semi-fini' };
-const DTF_STEP_PRODUIT_FINI: DtfStepDef = { key: 'dtf_presse_produit_fini', label: '5. Presse logo produit fini' };
 
 type ImpressionStepFilter =
   | 'all'
@@ -48,19 +46,21 @@ type ImpressionStepFilter =
   | 'dtf_test_logo'
   | 'dtf_validation_logo'
   | 'dtf_lancement_logo'
-  | 'dtf_presse_semi_fini'
-  | 'dtf_presse_produit_fini'
+  | 'pret_dispatch'
+  | 'en_presse'
   | 'termine';
 
 function getImpressionCurrentStage(task: TacheJour): Exclude<ImpressionStepFilter, 'all'> {
   if (task.statut === 'termine') return 'termine';
   const ex = task.tache_details?.extras ?? {};
-  const isPf = ex.dtf_support === 'produit_fini' || (!ex.dtf_support && ex.produit_fini === '1');
-  if (task.statut === 'a_faire' && ex.dtf_test_logo !== '1') return 'a_demarrer';
+  const hasPresse =
+    PRESSE_ROLES.includes(task.presse_assignee as PresseRole) ||
+    PRESSE_ROLES.includes(task.role_cible as PresseRole);
+  if (task.statut === 'a_faire' && ex.dtf_test_logo !== '1' && !hasPresse) return 'a_demarrer';
   if (ex.dtf_test_logo !== '1') return 'dtf_test_logo';
   if (ex.dtf_validation_logo !== '1') return 'dtf_validation_logo';
   if (ex.dtf_lancement_logo !== '1') return 'dtf_lancement_logo';
-  return isPf ? 'dtf_presse_produit_fini' : 'dtf_presse_semi_fini';
+  return hasPresse ? 'en_presse' : 'pret_dispatch';
 }
 
 const IMPRESSION_FILTER_OPTIONS: { v: ImpressionStepFilter; label: string }[] = [
@@ -68,9 +68,9 @@ const IMPRESSION_FILTER_OPTIONS: { v: ImpressionStepFilter; label: string }[] = 
   { v: 'a_demarrer', label: 'À démarrer' },
   { v: 'dtf_test_logo', label: '1. Test logo' },
   { v: 'dtf_validation_logo', label: '2. Validation' },
-  { v: 'dtf_lancement_logo', label: '3. Lancement' },
-  { v: 'dtf_presse_semi_fini', label: '4. Presse SF' },
-  { v: 'dtf_presse_produit_fini', label: '5. Presse PF' },
+  { v: 'dtf_lancement_logo', label: '3. Sortie logos' },
+  { v: 'pret_dispatch', label: '4. À affecter Presse' },
+  { v: 'en_presse', label: '🖨 En Presse 1/2/3' },
   { v: 'termine', label: 'Terminées' },
 ];
 
@@ -102,27 +102,23 @@ function FicheImpressionCard({
   const modele = task.modele || task.titre;
   const commandeRef = ex.commande_ref || task.commandes?.reference || '';
   const sizes = formatTailles(d?.tailles);
-  const [support, setSupport] = useState<DtfSupport>(() =>
+  const [support] = useState<DtfSupport>(() =>
     ex.dtf_support === 'produit_fini' || (!ex.dtf_support && ex.produit_fini === '1') ? 'produit_fini' : 'semi_fini',
   );
   const isProduitFini = support === 'produit_fini';
-  const activeSteps: DtfStepDef[] = [
-    ...DTF_BASE_STEPS,
-    isProduitFini ? DTF_STEP_PRODUIT_FINI : DTF_STEP_SEMI_FINI,
-  ];
+  const activeSteps: DtfStepDef[] = DTF_BASE_STEPS;
   const coupeTerminee = ex.coupe_terminee === '1' || (task.commande_id ? coupeDoneByCmd.has(task.commande_id) : false);
 
   const [stepsState, setStepsState] = useState<Record<DtfStepDef['key'], boolean>>({
     dtf_test_logo: ex.dtf_test_logo === '1',
     dtf_validation_logo: ex.dtf_validation_logo === '1',
     dtf_lancement_logo: ex.dtf_lancement_logo === '1',
-    dtf_presse_semi_fini: ex.dtf_presse_semi_fini === '1',
-    dtf_presse_produit_fini: ex.dtf_presse_produit_fini === '1',
   });
   const [remarque, setRemarque] = useState(ex.dtf_remarque ?? '');
   const [saving, setSaving] = useState(false);
   const [assigningPresse, setAssigningPresse] = useState(false);
   const [showExtras, setShowExtras] = useState(false);
+  const [showAllSteps, setShowAllSteps] = useState(false);
   const [showRefusBox, setShowRefusBox] = useState(false);
   const [refusMotifDraft, setRefusMotifDraft] = useState('');
   const [zoomTestPhoto, setZoomTestPhoto] = useState<string | null>(null);
@@ -133,11 +129,21 @@ function FicheImpressionCard({
   const autoTirage = useMemo(() => buildTirageSummaryFromLogos(cmdLogos), [cmdLogos]);
   const [tirageDraft, setTirageDraft] = useState(() => ex.dtf_tirage_detail || autoTirage || '');
 
+  useEffect(() => {
+    if (!tirageDraft && !ex.dtf_tirage_detail && autoTirage) {
+      setTirageDraft(autoTirage);
+    }
+  }, [autoTirage, ex.dtf_tirage_detail, tirageDraft]);
+
   const assignedPresse: PresseRole | '' = PRESSE_ROLES.includes(task.presse_assignee as PresseRole)
     ? (task.presse_assignee as PresseRole)
     : PRESSE_ROLES.includes(task.role_cible as PresseRole)
       ? (task.role_cible as PresseRole)
       : '';
+  const [selectedPresseDraft, setSelectedPresseDraft] = useState<PresseRole | ''>(assignedPresse);
+  useEffect(() => {
+    setSelectedPresseDraft(assignedPresse);
+  }, [assignedPresse]);
   const originBadge = getTaskOriginBadge(task);
   const fromStock = isTaskFromStock(task);
   const deliveryDate = getTaskDeliveryDate(task);
@@ -334,6 +340,13 @@ function FicheImpressionCard({
       toast('Connexion requise pour affecter à une presse', 'err');
       return;
     }
+    const logosReady = stepsState.dtf_validation_logo && stepsState.dtf_lancement_logo;
+    if (!logosReady) {
+      const ok = window.confirm(
+        `Les logos DTF ne sont pas encore sortis/validés.\nVoulez-vous quand même dispatcher cette tâche vers ${ROLE_LABELS[nextPresse]} ?`,
+      );
+      if (!ok) return;
+    }
     setAssigningPresse(true);
     try {
       // Si des pièces ont été réceptionnées par Responsable Impression (circuit Stock), transmettre la qté reçue à la presse
@@ -377,9 +390,40 @@ function FicheImpressionCard({
       qc.invalidateQueries({ queryKey: ['taches_jour'] });
       qc.invalidateQueries({ queryKey: ['commande_alertes_changement'] });
       await recordLastUpdate(task.commande_id, task.id, `Responsable Impression : affectée à ${ROLE_LABELS[nextPresse]}${impTotalRecu > 0 ? ` (${impTotalRecu} pcs)` : ''}`);
-      toast(`🖨 Tâche affectée à ${ROLE_LABELS[nextPresse]} ✔`, 'ok');
+      toast(`🖨 Tâche dispatchée vers ${ROLE_LABELS[nextPresse]} ✔`, 'ok');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Erreur affectation presse', 'err');
+    } finally {
+      setAssigningPresse(false);
+    }
+  }
+
+  async function unassignFromPresse() {
+    if (!assignedPresse) return;
+    if (!navigator.onLine) {
+      toast('Connexion requise pour retirer la tâche de la presse', 'err');
+      return;
+    }
+    if (!window.confirm(`Retirer cette tâche de ${ROLE_LABELS[assignedPresse]} et la ramener chez Responsable Impression ?`)) {
+      return;
+    }
+    setAssigningPresse(true);
+    try {
+      const { error } = await supabase
+        .from('taches_jour')
+        .update({
+          role_cible: 'responsable_impression',
+          presse_assignee: null,
+        })
+        .eq('id', task.id);
+      if (error) throw error;
+
+      qc.invalidateQueries({ queryKey: ['taches_jour'] });
+      qc.invalidateQueries({ queryKey: ['commande_alertes_changement'] });
+      await recordLastUpdate(task.commande_id, task.id, `Responsable Impression : retirée de ${ROLE_LABELS[assignedPresse]} (dispatch annulé)`);
+      toast(`↩ Tâche retirée de ${ROLE_LABELS[assignedPresse]} ✔`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erreur retrait de la presse', 'err');
     } finally {
       setAssigningPresse(false);
     }
@@ -407,8 +451,6 @@ function FicheImpressionCard({
         dtf_test_logo: nextSteps.dtf_test_logo ? '1' : '',
         dtf_validation_logo: nextSteps.dtf_validation_logo ? '1' : '',
         dtf_lancement_logo: nextSteps.dtf_lancement_logo ? '1' : '',
-        dtf_presse_semi_fini: nextSteps.dtf_presse_semi_fini ? '1' : '',
-        dtf_presse_produit_fini: nextSteps.dtf_presse_produit_fini ? '1' : '',
         dtf_remarque: remarque.trim(),
       };
       if (navigator.onLine) {
@@ -456,70 +498,68 @@ function FicheImpressionCard({
   return (
     <div
       id={`fiche-${task.id}`}
-      className={`fiche-card flex flex-col gap-3 rounded-xl bg-white p-4 shadow-sm ${
+      className={`fiche-card flex flex-col gap-2.5 rounded-xl bg-white p-3.5 shadow-sm ${
         highlightActive ? 'border-2 border-orange-400' : 'border border-gray-200'
       }`}
     >
-      {/* En-tête clair */}
+      {/* En-tête épuré : 1 seule ligne de badges essentiels */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {commandeRef && (
-              <span className="rounded-md bg-ink px-2.5 py-1 font-mono text-xs font-bold text-white">
+              <span className="rounded bg-ink px-2 py-0.5 font-mono text-[11px] font-bold text-white">
                 {commandeRef}
               </span>
             )}
             {task.priorite === 'haute' && (
-              <span className="rounded-md bg-brand px-2 py-0.5 text-[11px] font-extrabold uppercase text-white">
+              <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
                 URGENT
               </span>
             )}
-            <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${originBadge.className}`}>
-              {originBadge.label}
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${originBadge.className}`}>
+              {originBadge.shortLabel}
             </span>
-            {deliveryDate && (
-              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
-                📅 Livr. {formatDate(deliveryDate)}
+            {(deliveryDate || ex.date_max) && (
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                📅 {deliveryDate ? formatDate(deliveryDate) : ex.date_max}
               </span>
             )}
-            <span className={`rounded-md border px-2 py-0.5 text-xs font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
-              {STATUT_JOUR_LABELS[task.statut]}
-            </span>
             {isProduitFini ? (
-              <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800">
-                📦 Produit fini
+              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                📦 PF
               </span>
             ) : coupeTerminee ? (
-              <span className="rounded-md bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
-                ✂ Coupe OK → Prêt Presse
+              <span className="rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-bold text-green-800">
+                ✂ Coupe OK
               </span>
             ) : (
-              <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800">
+              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
                 ⏳ Attente Coupe
               </span>
             )}
-            {task.started_at && (
-              <span className="rounded-md bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-900">
+            {task.started_at ? (
+              <span className="rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-orange-900">
                 ⏱ {formatTaskDuration(task.started_at, task.finished_at)}
+              </span>
+            ) : (
+              <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
+                {STATUT_JOUR_LABELS[task.statut]}
               </span>
             )}
           </div>
-          <h3 className="mt-2 font-serif text-lg font-bold leading-snug text-ink">{task.titre}</h3>
+          <h3 className="mt-1.5 font-serif text-base font-bold leading-snug text-ink">{task.titre}</h3>
         </div>
         <div className="no-print shrink-0">
           <PrintFicheBtn cardId={`fiche-${task.id}`} />
         </div>
       </div>
 
-      {/* Résumé 1 ligne : Client, Tailles, Emplacements, Livraison */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-surface px-3 py-2 text-xs text-gray-800 sm:text-sm">
+      {/* Résumé compact 1 ligne */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-surface px-2.5 py-1.5 text-xs text-gray-800">
         {client && <span><span className="text-gray-500">Client :</span> <strong>{client}</strong></span>}
         {sizes && <span><span className="text-gray-500">Tailles :</span> <strong>{sizes}</strong></span>}
         {ex.emplacements && (
           <span className="font-semibold text-brand">📍 {ex.emplacements}</span>
-        )}
-        {ex.date_max && (
-          <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">📅 {ex.date_max}</span>
         )}
       </div>
 
@@ -529,73 +569,91 @@ function FicheImpressionCard({
       {/* Alertes de changement (Commerciaux / Graphistes) */}
       <CommandeAlertesChangementBlock commandeId={task.commande_id} alertes={alertesChangement} compact />
 
-      {/* Conceptions logo du Graphiste / Commercial + complément si absent */}
+      {/* Conceptions logo du Graphiste / Commercial + ajout rapide discret */}
       <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
-      <QuickCompleteLogoBlock
-        commandeId={task.commande_id}
-        defaultDestination="impression"
-        hasExistingLogos={cmdLogos.length > 0}
-      />
+      {!isDone && (cmdLogos.length > 0 || completedCount < activeSteps.length) && (
+        <QuickCompleteLogoBlock
+          commandeId={task.commande_id}
+          defaultDestination="impression"
+          hasExistingLogos={cmdLogos.length > 0}
+        />
+      )}
 
-      {/* Circuit Stock : réception des pièces par Responsable Impression avant envoi aux Presses */}
-      {(fromStock || isProduitFini) && !isDone && (
+      {/* Réception des pièces par Responsable Impression (Stock produits finis ou Étiquetage semi-finis) */}
+      {!isDone && (fromStock || isProduitFini || task.circuit_perso === 'semi_fini' || coupeTerminee) && (
         <div className="flex flex-col gap-1">
           <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-900">
-            📦 Réception pièces depuis Stock (Responsable Impression)
+            {fromStock || isProduitFini
+              ? '📦 Réception articles finis depuis Stock'
+              : '✂ Réception pièces coupées depuis Étiquetage'}
           </div>
           <PersoExecutionPanel
             task={task}
             userId={userId}
             userName="Responsable Impression"
             serviceLabel="Responsable Impression"
-            defaultSourceType="stock"
+            defaultSourceType={fromStock || isProduitFini ? 'stock' : 'etiquetage'}
             etapeReception="impression"
             receptionOnly
           />
         </div>
       )}
 
-      {/* Parcours Impression DTF : cœur du poste */}
+      {/* Parcours Coordination DTF : Test logo → Validation → Sortie qtés/dim. (Machine DTF) → Affectation Presse */}
       <div className="flex flex-col gap-2.5 rounded-xl border border-gray-200 bg-surface/60 p-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm font-bold text-brand">
-            🖨 Étapes Impression DTF ({completedCount}/{activeSteps.length})
+            🖨 Suivi Logos DTF ({completedCount}/{activeSteps.length})
           </div>
-          <div className="inline-flex rounded-lg border border-gray-300 bg-white p-0.5">
-            {([
-              ['semi_fini', 'Semi-fini (1-2-3-4)'],
-              ['produit_fini', 'Produit fini (1-2-3-5)'],
-            ] as const).map(([v, lbl]) => (
-              <button
-                key={v}
-                type="button"
-                disabled={isDone || saving}
-                onClick={() => {
-                  setSupport(v);
-                  persist(stepsState, undefined, `Parcours DTF : ${v === 'semi_fini' ? 'Sur semi-fini' : 'Sur produit fini'}`, v);
-                }}
-                className={`min-h-[32px] rounded-md px-2.5 text-[11px] font-bold transition-colors ${
-                  support === v ? 'bg-brand text-white' : 'text-ink hover:bg-surface'
-                } disabled:opacity-60`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
+          <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-gray-700 border border-gray-200">
+            {isProduitFini ? '📦 Articles finis (Stock)' : coupeTerminee ? '✂ Semi-finis (Coupe OK)' : '📐 Alerte Traceur (Coupe à venir)'}
+          </span>
         </div>
 
-        <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
           <div
             className="h-full rounded-full bg-brand transition-all"
             style={{ width: `${Math.round((completedCount / activeSteps.length) * 100)}%` }}
           />
         </div>
 
+        {/* Synthèse compacte des étapes déjà validées */}
+        {completedCount > 0 && !showAllSteps && (
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-green-200 bg-green-50/70 px-2.5 py-1.5 text-[11px] text-green-900">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-semibold">
+              {activeSteps
+                .filter((s) => stepsState[s.key])
+                .map((s) => (
+                  <span key={s.key}>✔ {s.label}</span>
+                ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAllSteps(true)}
+              className="shrink-0 font-bold text-green-800 underline"
+            >
+              Détails
+            </button>
+          </div>
+        )}
+        {completedCount > 0 && showAllSteps && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setShowAllSteps(false)}
+              className="text-[11px] font-semibold text-gray-500 underline"
+            >
+              Replier étapes validées
+            </button>
+          </div>
+        )}
+
         <div className="flex flex-col gap-1.5">
           {activeSteps.map((step, idx) => {
             const done = stepsState[step.key];
             const isCurrent = !isDone && idx === currentStepIdx;
             const locked = !done && !isCurrent;
+            if (done && !showAllSteps) return null;
             return (
               <div
                 key={step.key}
@@ -612,7 +670,6 @@ function FicheImpressionCard({
                     <span>{done ? '✔' : isCurrent ? '▶' : '🔒'}</span>
                     <span>
                       {step.label}
-                      {step.key === 'dtf_presse_semi_fini' && !isProduitFini && !coupeTerminee ? ' (après coupe)' : ''}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -761,40 +818,78 @@ function FicheImpressionCard({
           })}
         </div>
 
-        <Input
-          disabled={isDone}
-          value={remarque}
-          onChange={(e) => setRemarque(e.target.value)}
-          placeholder="Remarque impression / presse (optionnel)"
-          className="!min-h-[42px] bg-white text-xs"
-        />
+        <div className="flex items-center gap-2">
+          <Input
+            disabled={isDone}
+            value={remarque}
+            onChange={(e) => setRemarque(e.target.value)}
+            placeholder="Remarque impression / presse (optionnel)"
+            className="!min-h-[36px] flex-1 bg-white text-xs"
+          />
+          {!isDone && (
+            <Btn
+              variant="ghost"
+              disabled={saving}
+              onClick={() => persist(stepsState, undefined, 'Remarque enregistrée')}
+              className="!min-h-[36px] shrink-0 px-3 text-xs font-bold"
+            >
+              💾 Enregistrer
+            </Btn>
+          )}
+        </div>
       </div>
 
-      {!isDone && (
-        <div className="no-print flex flex-col gap-2 pt-1 sm:flex-row">
-          <Btn variant="ghost" disabled={saving} onClick={() => persist(stepsState, undefined, 'Remarque enregistrée')} className="!min-h-[48px] text-xs font-bold">
-            💾 Enregistrer
-          </Btn>
-          <Btn
-            variant="green"
-            disabled={saving || currentStepIdx !== -1}
-            onClick={() => persist(stepsState, 'termine', 'Impression DTF terminée ✔')}
-            className="!min-h-[48px] flex-1 text-sm font-bold"
-          >
-            {currentStepIdx === -1 ? '✔ Terminer Impression DTF' : `Validez les étapes (${completedCount}/${activeSteps.length})`}
-          </Btn>
+      {!isDone && assignedPresse && (
+        <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-xs font-semibold text-indigo-950">
+          🖨 En cours chez <strong>{ROLE_LABELS[assignedPresse]}</strong> — l&apos;exécution et la clôture sont réalisées par le poste Presse.
         </div>
       )}
 
-      {/* Répartition vers Presse 1, 2 ou 3 par Responsable Impression selon la charge */}
+      {/* Répartition volontaire (2 étapes) vers Presse 1, 2 ou 3 par Responsable Impression */}
       {canAssignPresse && !isDone && (
-        <div className="no-print rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5">
+        <div className="no-print flex flex-col gap-2 rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5">
           <PresseLoadPicker
-            value={assignedPresse}
-            onChange={assignToPresse}
+            value={selectedPresseDraft}
+            onChange={setSelectedPresseDraft}
             disabled={assigningPresse}
-            label="🖨 Répartir vers Presse 1, 2 ou 3 (charge en direct) :"
+            label="🖨 Répartir vers Presse 1, 2 ou 3 (sélectionnez puis validez le dispatch) :"
           />
+          {!(stepsState.dtf_validation_logo && stepsState.dtf_lancement_logo) && (
+            <div className="text-[11px] font-semibold text-amber-800">
+              ⚠ Logos DTF pas encore sortis — la presse ne pourra démarrer qu&apos;après sortie des logos.
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {assignedPresse ? (
+              <button
+                type="button"
+                disabled={assigningPresse}
+                onClick={() => void unassignFromPresse()}
+                className="min-h-[36px] rounded-md border border-red-300 bg-white px-3 text-xs font-bold text-brand hover:bg-red-50 disabled:opacity-50"
+              >
+                ↩ Retirer de {ROLE_LABELS[assignedPresse]}
+              </button>
+            ) : (
+              <span className="text-[11px] font-semibold text-gray-600">
+                Non dispatchée (visible uniquement chez Responsable Impression)
+              </span>
+            )}
+            <Btn
+              type="button"
+              variant="primary"
+              disabled={assigningPresse || !selectedPresseDraft || selectedPresseDraft === assignedPresse}
+              onClick={() => selectedPresseDraft && void assignToPresse(selectedPresseDraft)}
+              className="!min-h-[36px] px-3.5 text-xs font-bold"
+            >
+              {assigningPresse
+                ? 'Dispatch…'
+                : selectedPresseDraft && selectedPresseDraft !== assignedPresse
+                  ? `📤 Dispatcher vers ${ROLE_LABELS[selectedPresseDraft]}`
+                  : assignedPresse
+                    ? `✔ Dispatchée (${ROLE_LABELS[assignedPresse]})`
+                    : 'Choisissez une presse'}
+            </Btn>
+          </div>
         </div>
       )}
 
@@ -973,6 +1068,16 @@ function CompactImpressionRow({
                 ⚠ {unackCount} alerte{unackCount > 1 ? 's' : ''}
               </span>
             )}
+            {(() => {
+              const logoCount = task.commande_id
+                ? conceptions.filter((c) => c.commande_id === task.commande_id).length
+                : 0;
+              return logoCount > 0 ? (
+                <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900">
+                  🎨 {logoCount} logo{logoCount > 1 ? 's' : ''}
+                </span>
+              ) : null;
+            })()}
             <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
               {STATUT_JOUR_LABELS[task.statut]}
             </span>
@@ -1022,7 +1127,7 @@ export default function Impression() {
   const [searchCmd, setSearchCmd] = useState('');
   const [retardOpen, setRetardOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
-  const [showLogosPanel, setShowLogosPanel] = useState(false);
+  const [showLogosPanel, setShowLogosPanel] = useState(true);
 
   const { data: roleTasks = [], isLoading } = useTachesRoleJourOuPeriode('responsable_impression', dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: dayTasks = [] } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
@@ -1074,8 +1179,8 @@ export default function Impression() {
       dtf_test_logo: 0,
       dtf_validation_logo: 0,
       dtf_lancement_logo: 0,
-      dtf_presse_semi_fini: 0,
-      dtf_presse_produit_fini: 0,
+      pret_dispatch: 0,
+      en_presse: 0,
       termine: 0,
     };
     for (const t of dtfTasks) {
@@ -1227,9 +1332,9 @@ export default function Impression() {
               <optgroup label="Étape en cours">
                 <option value="dtf_test_logo">1. Test logo ({stageCounts.dtf_test_logo})</option>
                 <option value="dtf_validation_logo">2. Validation logo ({stageCounts.dtf_validation_logo})</option>
-                <option value="dtf_lancement_logo">3. Lancement logo ({stageCounts.dtf_lancement_logo})</option>
-                <option value="dtf_presse_semi_fini">4. Presse semi-fini ({stageCounts.dtf_presse_semi_fini})</option>
-                <option value="dtf_presse_produit_fini">5. Presse produit fini ({stageCounts.dtf_presse_produit_fini})</option>
+                <option value="dtf_lancement_logo">3. Sortie logos ({stageCounts.dtf_lancement_logo})</option>
+                <option value="pret_dispatch">4. À affecter Presse ({stageCounts.pret_dispatch})</option>
+                <option value="en_presse">🖨 En Presse 1/2/3 ({stageCounts.en_presse})</option>
               </optgroup>
             </Select>
             {stageFilter !== 'all' && (

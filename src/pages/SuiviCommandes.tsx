@@ -44,7 +44,7 @@ import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import { CommandeAlertesChangementBlock } from '../components/CommandeAlertesChangementBlock';
 import { ClientPaletteEditor } from '../components/ClientPaletteBlock';
-import { QuickCompleteLogoBlock } from '../components/ConceptionsLogoBlock';
+import { CommandeConceptionsLogoSection } from '../components/ConceptionsLogoBlock';
 import { StockReceptionsPanel } from '../components/StockReceptionsPanel';
 import { MonthlyArchiveBar, type ArchivePdfRequest } from '../components/MonthlyArchiveBar';
 import DevisCommandeModal, { type DevisSourceCommande } from '../components/DevisCommandeModal';
@@ -2946,7 +2946,7 @@ export function CommandesStatusTable({
                     <ClientPaletteEditor clientId={cmd.client_id} clientNom={cmd.clients?.nom} compact />
                   )}
                   {!compact && (
-                    <QuickCompleteLogoBlock commandeId={cmd.id} defaultDestination="tous" />
+                    <CommandeConceptionsLogoSection commandeId={cmd.id} defaultDestination="tous" />
                   )}
 
                   {/* Alertes de changement (Commerciaux / Graphistes) */}

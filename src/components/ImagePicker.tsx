@@ -11,6 +11,28 @@ import type { CatalogueProduit, SourceImage } from '../lib/types';
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const BLOCKED_UPLOAD_EXTS = new Set(['html', 'htm', 'js', 'mjs', 'cjs', 'exe', 'bat', 'cmd', 'sh', 'php', 'jsp']);
 
+/** Formats acceptés pour les fichiers logo (sans `image/*` qui force la galerie photo sur mobile/Windows et masque .ai/.psd/.pdf). */
+export const ACCEPTED_LOGO_FORMATS =
+  '.ai,.AI,.pdf,.PDF,.psd,.PSD,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.webp,.WEBP,.svg,.SVG,.eps,.EPS';
+
+const PREVIEWABLE_IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg']);
+const PREVIEWABLE_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+  'image/svg+xml',
+]);
+
+/** Indique si un fichier logo peut être affiché dans une balise <img> (exclut .psd/.ai/.pdf/.eps même si le navigateur renvoie image/x-photoshop). */
+export function isPreviewableLogoFile(fileNameOrExt?: string | null, mimeType?: string | null): boolean {
+  const raw = (fileNameOrExt || '').trim().toLowerCase();
+  const ext = raw.includes('.') ? (raw.split('.').pop() ?? '') : raw;
+  if (ext) return PREVIEWABLE_IMAGE_EXTS.has(ext);
+  return PREVIEWABLE_IMAGE_MIMES.has((mimeType || '').trim().toLowerCase());
+}
+
 export interface PickedImage {
   source: SourceImage;
   url: string;
@@ -104,9 +126,10 @@ export async function uploadLogoFile(
     jpg: 'image/jpeg',
     jpeg: 'image/jpeg',
     webp: 'image/webp',
+    gif: 'image/gif',
     psd: 'application/octet-stream',
   };
-  const contentType = file.type || mimeByExt[ext] || 'application/octet-stream';
+  const contentType = mimeByExt[ext] || file.type || 'application/octet-stream';
   const safeBase = file.name
     .replace(/\.[^.]+$/, '')
     .replace(/[^a-zA-Z0-9_-]+/g, '_')

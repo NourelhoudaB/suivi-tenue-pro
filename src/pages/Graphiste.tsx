@@ -7,12 +7,15 @@ import { hasBroderie, hasDTF } from '../lib/constants';
 import { formatDateTime, matchesOrderSearch } from '../lib/format';
 import type { Commande, ConceptionLogo, DestinationLogo, LogoTailleQty } from '../lib/types';
 import { Card, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
-import { downloadLogoFile, ImageLightbox, uploadLogoFile } from '../components/ImagePicker';
+import {
+  ACCEPTED_LOGO_FORMATS,
+  downloadLogoFile,
+  ImageLightbox,
+  isPreviewableLogoFile,
+  uploadLogoFile,
+} from '../components/ImagePicker';
 import { DESTINATION_LOGO_LABELS, isPreviewableImage, LOGO_TAILLES_RAPIDES } from '../components/ConceptionsLogoBlock';
 import { useToast } from '../components/Toast';
-
-const ACCEPTED_LOGO_FORMATS =
-  '.ai,.AI,.pdf,.PDF,.svg,.SVG,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.webp,.WEBP,.eps,.EPS,.psd,.PSD,image/*,application/pdf';
 
 const EMPLACEMENTS_RAPIDES = ['Cœur', 'Dos', 'Manche G', 'Manche D', 'Casquette'];
 
@@ -24,9 +27,7 @@ interface PendingLogoFile {
 }
 
 function isLocalPreviewable(file: File): boolean {
-  if (file.type.startsWith('image/')) return true;
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-  return ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext);
+  return isPreviewableLogoFile(file.name, file.type);
 }
 
 function formatFileSize(bytes: number): string {
@@ -466,7 +467,7 @@ export default function Graphiste() {
                     : 'Insérer vos images de conception ici ou cliquer pour parcourir'}
                 </span>
                 <span className="text-[11px] text-gray-500">
-                  AI, PDF, SVG, PNG, JPG, EPS, PSD · jusqu&apos;à 50 Mo / fichier
+                  .ai, .pdf, .psd, .png, .jpg, .jpeg, .svg, .eps, .webp · jusqu&apos;à 50 Mo / fichier
                 </span>
               </>
             )}
@@ -790,6 +791,20 @@ export default function Graphiste() {
                           {logo.emplacement && <span className="font-semibold text-ink">{logo.emplacement}</span>}
                           {logo.emplacement && logo.notes ? ' · ' : ''}
                           {logo.notes}
+                        </div>
+                      )}
+                      {Array.isArray(logo.tailles_logo) && logo.tailles_logo.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {logo.tailles_logo
+                            .filter((t) => t && t.taille && Number(t.quantite) > 0)
+                            .map((t, ti) => (
+                              <span
+                                key={ti}
+                                className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-900"
+                              >
+                                {t.taille} × {t.quantite}
+                              </span>
+                            ))}
                         </div>
                       )}
                     </div>
