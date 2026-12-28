@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { formatTailles, useCommandeImages } from '../lib/planJour';
-import { hasDTF, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LABELS } from '../lib/constants';
+import { hasDTF, ROLE_LABELS } from '../lib/constants';
 import { formatDate, formatDateTime, matchesOrderSearch } from '../lib/format';
 import { getTaskDeliveryDate, getTaskOriginBadge, sortPersoTasks } from '../lib/impressionSort';
 import type { CommandeAlerteChangement, ConceptionLogo, PresseRole, TacheJour, TaskImage } from '../lib/types';
@@ -92,6 +92,8 @@ function MachineDtfTaskCard({
   const [sortisQte, setSortisQte] = useState(ex.dtf_logos_sortis_qte || (qte > 0 ? String(qte) : ''));
   const [sortisNote, setSortisNote] = useState(ex.dtf_logos_sortis_note ?? '');
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
   const [zoomUrl, setZoomUrl] = useState<string | null>(null);
   const [showArticlePhotos, setShowArticlePhotos] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -253,265 +255,304 @@ function MachineDtfTaskCard({
   const waitingValidation = !testValidated && machineStatut === 'test_pret';
   const waitingTirageDetail = testValidated && !logosSortis && machineStatut !== 'tirage_envoye';
   const readyForTirage = testValidated && !logosSortis && machineStatut === 'tirage_envoye';
+  const titleHasClient = Boolean(client && task.titre.toLowerCase().includes(client.toLowerCase()));
+
+  const stagePill = logosSortis
+    ? { label: `✔ ${ex.dtf_logos_sortis_qte || qte || '?'} logos sortis`, cls: 'bg-green-100 text-green-800' }
+    : readyForTirage
+      ? { label: '📋 Tirage à sortir', cls: 'bg-indigo-600 text-white' }
+      : machineStatut === 'refuse'
+        ? { label: '✕ Test refusé', cls: 'bg-brand text-white' }
+        : waitingValidation
+          ? { label: '⏳ Attente validation', cls: 'bg-blue-100 text-blue-900' }
+          : { label: '🧪 Test à sortir', cls: 'bg-amber-100 text-amber-950' };
 
   return (
     <Card
-      className={`flex flex-col gap-3 border-l-4 p-4 ${
+      className={`flex flex-col gap-2.5 border-l-4 p-3 ${
         logosSortis
-          ? 'border-l-emerald-600 bg-emerald-50/20'
+          ? 'border-l-emerald-600'
           : machineStatut === 'refuse'
-            ? 'border-l-brand bg-red-50/20'
+            ? 'border-l-brand'
             : readyForTirage
               ? 'border-l-indigo-600'
               : 'border-l-amber-500'
       }`}
     >
-      {/* En-tête : Origine + Priorité + Urgence + Livraison + Statut */}
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      {/* Ligne compacte unique (cliquable pour ouvrir/refermer) */}
+      <div className="flex items-center gap-2.5">
+        {articleImgs[0]?.url ? (
+          <button
+            type="button"
+            onClick={() => setZoomUrl(articleImgs[0].url)}
+            className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-surface"
+            title="Agrandir photo article"
+          >
+            <img src={articleImgs[0].url} alt={task.titre} className="h-full w-full object-cover" loading="lazy" />
+          </button>
+        ) : (
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-200 bg-surface text-sm text-gray-400">
+            🖨
+          </div>
+        )}
+
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             {commandeRef && (
-              <span className="rounded bg-ink px-2 py-0.5 font-mono text-xs font-bold text-white">
+              <span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
                 {commandeRef}
               </span>
             )}
-            <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${originBadge.className}`}>
-              {originBadge.label}
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${stagePill.cls}`}>
+              {stagePill.label}
             </span>
-            {task.priorite === 'haute' && (
-              <span className="rounded bg-brand px-2 py-0.5 text-[11px] font-extrabold uppercase text-white">
-                🔥 Urgent
+            {task.priorite === 'haute' && !logosSortis && (
+              <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
+                URGENT
               </span>
             )}
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${originBadge.className}`}>
+              {originBadge.shortLabel}
+            </span>
             {deliveryDate && (
-              <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
-                📅 Livr. {formatDate(deliveryDate)}
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                📅 {formatDate(deliveryDate)}
               </span>
             )}
-            <span className={`rounded border px-2 py-0.5 text-[11px] font-bold ${STATUT_JOUR_CLASSES[task.statut]}`}>
-              {STATUT_JOUR_LABELS[task.statut]}
-            </span>
+            {cmdLogos.length > 0 && (
+              <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900">
+                🎨 {cmdLogos.length}
+              </span>
+            )}
             {task.presse_assignee && (
-              <span className="rounded bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-950">
+              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-900">
                 🖨 {ROLE_LABELS[task.presse_assignee as PresseRole] ?? task.presse_assignee}
               </span>
             )}
           </div>
-          <h3 className="mt-1.5 font-serif text-base font-bold text-ink">{task.titre}</h3>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-700">
-            {client && <span>Client : <strong>{client}</strong></span>}
-            {qte > 0 && <span>Qté : <strong className="text-brand">{qte} pcs</strong></span>}
-            {sizes && <span>Tailles : <strong>{sizes}</strong></span>}
-            {ex.emplacements && <span className="font-semibold text-brand">📍 {ex.emplacements}</span>}
+          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
+            <h3 className="truncate font-serif text-sm font-bold text-ink">{task.titre}</h3>
+            {!titleHasClient && client && <span className="text-[11px] font-semibold text-gray-600">{client}</span>}
+            {qte > 0 && <span className="text-[11px] font-extrabold text-brand">{qte} pcs</span>}
+            {ex.emplacements && <span className="text-[11px] font-semibold text-gray-600">📍 {ex.emplacements}</span>}
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className={`min-h-[34px] shrink-0 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+            open
+              ? 'border-ink bg-ink text-white'
+              : 'border-gray-200 bg-surface text-ink hover:border-gray-400'
+          }`}
+        >
+          {open ? '▴ Fermer' : '▸ Ouvrir'}
+        </button>
       </div>
 
-      {/* Palette de couleurs du client */}
-      <CommandeClientPaletteBadge commandeId={task.commande_id} />
-
-      {/* Alertes de changement */}
-      <CommandeAlertesChangementBlock commandeId={task.commande_id} alertes={alertesChangement} compact />
-
-      {/* Logos joints par Graphistes / Commerciaux (avec emplacements & quantités par taille) */}
-      <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
-
-      {/* Images des articles de la commande */}
-      {articleImgs.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {articleImgs.slice(0, 4).map((im, i) => (
-                <button
-                  key={`${im.url}-${i}`}
-                  type="button"
-                  onClick={() => setZoomUrl(im.url)}
-                  className="h-12 w-12 overflow-hidden rounded-lg border border-gray-200 bg-surface hover:border-brand"
-                  title={im.titre}
-                >
-                  <img src={im.url} alt={im.titre} className="h-full w-full object-cover" loading="lazy" />
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setShowArticlePhotos((v) => !v)}
-                className="text-[11px] font-bold text-gray-600 hover:text-brand"
-              >
-                {showArticlePhotos ? '▾ Masquer galerie' : `🖼 Photos article (${articleImgs.length})`}
-              </button>
+      {/* Corps détaillé (uniquement si ouvert) */}
+      {open && (
+        <div className="flex flex-col gap-2.5 border-t border-gray-100 pt-2.5">
+          {sizes && (
+            <div className="text-xs text-gray-600">
+              Tailles : <strong className="text-ink">{sizes}</strong>
             </div>
-          </div>
-          {showArticlePhotos && (
-            <ClearArticleImages images={articleImgs} title={task.titre} label="Photos de l'article" compact />
           )}
-        </div>
-      )}
 
-      {/* Motif de refus si un précédent test a été refusé */}
-      {machineStatut === 'refuse' && refusMotif && (
-        <div className="rounded-lg border-2 border-brand bg-red-50 p-3 text-xs text-red-950">
-          <div className="font-extrabold uppercase text-brand">✕ Test logo refusé par Responsable Impression</div>
-          <div className="mt-1 font-semibold">Motif : {refusMotif}</div>
-          <div className="mt-1 text-[11px] text-red-800">
-            Effectuez un nouveau test, ajoutez la nouvelle photo et renvoyez pour validation.
-          </div>
-        </div>
-      )}
+          {/* Palette client & Alertes changement */}
+          <CommandeClientPaletteBadge commandeId={task.commande_id} />
+          <CommandeAlertesChangementBlock commandeId={task.commande_id} alertes={alertesChangement} compact />
 
-      {/* ÉTAPE 1 : Test logo + photo */}
-      {needsTest && (
-        <div className="flex flex-col gap-2.5 rounded-xl border border-amber-300 bg-amber-50/50 p-3 text-xs">
-          <div className="text-sm font-bold text-amber-950">
-            1. Sortie film DTF « Test logo » &amp; Photo
-          </div>
-          <div>
-            <label className="mb-1 block text-[11px] font-bold text-gray-700">
-              Photo du test logo * (obligatoire pour validation)
-            </label>
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept="image/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0] ?? null;
-                setPhotoFile(f);
-                setPhotoPreview(f ? URL.createObjectURL(f) : null);
-              }}
-              className="block w-full text-xs text-gray-700 file:mr-2 file:rounded file:border-0 file:bg-ink file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-white"
-            />
-            {(photoPreview || testPhotoUrl) && (
-              <button
-                type="button"
-                onClick={() => setZoomUrl(photoPreview || testPhotoUrl)}
-                className="mt-2 inline-block overflow-hidden rounded-lg border border-gray-300 bg-white"
-              >
-                <img
-                  src={photoPreview || testPhotoUrl}
-                  alt="Aperçu test logo"
-                  className="h-24 w-24 object-cover"
+          {/* Logos joints (fichiers .ai, .pdf, .psd, .png, .jpeg…) */}
+          <TaskConceptionsLogo commandeId={task.commande_id} conceptions={conceptions} />
+
+          {/* Photos articles de la commande */}
+          {articleImgs.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {articleImgs.slice(0, 4).map((im, i) => (
+                  <button
+                    key={`${im.url}-${i}`}
+                    type="button"
+                    onClick={() => setZoomUrl(im.url)}
+                    className="h-12 w-12 overflow-hidden rounded-lg border border-gray-200 bg-surface hover:border-brand"
+                    title={im.titre}
+                  >
+                    <img src={im.url} alt={im.titre} className="h-full w-full object-cover" loading="lazy" />
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setShowArticlePhotos((v) => !v)}
+                  className="text-[11px] font-bold text-gray-600 hover:text-brand"
+                >
+                  {showArticlePhotos ? '▾ Masquer galerie' : `🖼 Photos article (${articleImgs.length})`}
+                </button>
+              </div>
+              {showArticlePhotos && (
+                <ClearArticleImages images={articleImgs} title={task.titre} label="Photos de l'article" compact />
+              )}
+            </div>
+          )}
+
+          {/* Motif de refus si un précédent test a été refusé */}
+          {machineStatut === 'refuse' && refusMotif && (
+            <div className="rounded-lg border border-brand bg-red-50 p-2.5 text-xs text-red-950">
+              <div className="font-bold text-brand">✕ Test refusé — Motif : {refusMotif}</div>
+            </div>
+          )}
+
+          {/* ACTION 1 : Sortir test logo + photo */}
+          {needsTest && (
+            <div className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-surface/50 p-2.5 text-xs">
+              <div className="font-bold text-ink">1. Sortie film « Test logo » &amp; Photo</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    setPhotoFile(f);
+                    setPhotoPreview(f ? URL.createObjectURL(f) : null);
+                  }}
+                  className="min-w-0 flex-1 text-xs text-gray-700 file:mr-2 file:rounded file:border-0 file:bg-ink file:px-2.5 file:py-1.5 file:text-xs file:font-bold file:text-white"
                 />
-              </button>
-            )}
-          </div>
-          <Input
-            value={testNote}
-            onChange={(e) => setTestNote(e.target.value)}
-            placeholder="Remarque sur le test logo (couleurs, réglage, film…)"
-            className="!min-h-[38px] bg-white text-xs"
-          />
-          <Btn
-            type="button"
-            variant="orange"
-            disabled={busy}
-            onClick={() => void handleSubmitTestLogo()}
-            className="!min-h-[42px] text-xs font-bold"
-          >
-            {busy ? 'Envoi en cours…' : '🧪 Noter sortie "Test logo" + alerter Resp. Impression'}
-          </Btn>
-        </div>
-      )}
+                {(photoPreview || testPhotoUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => setZoomUrl(photoPreview || testPhotoUrl)}
+                    className="overflow-hidden rounded border border-gray-300 bg-white"
+                  >
+                    <img src={photoPreview || testPhotoUrl} alt="Aperçu test" className="h-11 w-11 object-cover" />
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  value={testNote}
+                  onChange={(e) => setTestNote(e.target.value)}
+                  placeholder="Remarque test (optionnel)"
+                  className="!min-h-[34px] flex-1 bg-white text-xs"
+                />
+                <Btn
+                  type="button"
+                  variant="orange"
+                  disabled={busy}
+                  onClick={() => void handleSubmitTestLogo()}
+                  className="!min-h-[36px] shrink-0 px-3 text-xs font-bold"
+                >
+                  {busy ? 'Envoi…' : '🧪 Envoyer test + photo'}
+                </Btn>
+              </div>
+            </div>
+          )}
 
-      {/* En attente de validation par Responsable Impression */}
-      {waitingValidation && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-950">
-          <div>
-            <div className="font-bold">⏳ Test logo envoyé — en attente de validation par Responsable Impression</div>
-            {ex.dtf_test_sortie_at && (
-              <div className="text-[11px] text-blue-800">Envoyé le {formatDateTime(ex.dtf_test_sortie_at)}</div>
-            )}
-          </div>
-          {testPhotoUrl && (
+          {/* En attente de validation par Responsable Impression */}
+          {waitingValidation && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 p-2.5 text-xs text-blue-950">
+              <div>
+                <div className="font-bold">⏳ Test envoyé — en attente validation Resp. Impression</div>
+                {ex.dtf_test_sortie_at && (
+                  <div className="text-[11px] text-blue-800">{formatDateTime(ex.dtf_test_sortie_at)}</div>
+                )}
+              </div>
+              {testPhotoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setZoomUrl(testPhotoUrl)}
+                  className="overflow-hidden rounded border border-blue-300 bg-white"
+                >
+                  <img src={testPhotoUrl} alt="Photo test logo" className="h-12 w-12 object-cover" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {waitingTirageDetail && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-2.5 text-xs text-emerald-950">
+              ✔ <strong>Test validé</strong> — en attente du détail du tirage par Resp. Impression.
+            </div>
+          )}
+
+          {/* ACTION 2 : Tirage reçu → Noter logos sortis */}
+          {readyForTirage && (
+            <div className="flex flex-col gap-2 rounded-lg border border-indigo-300 bg-indigo-50/50 p-2.5 text-xs">
+              <div className="font-bold text-indigo-950">2. Tirage validé — Sortie des logos DTF</div>
+              {tirageDetail && (
+                <div className="rounded border border-indigo-200 bg-white px-2.5 py-1.5 font-semibold text-ink">
+                  📋 {tirageDetail}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  type="number"
+                  min={1}
+                  value={sortisQte}
+                  onChange={(e) => setSortisQte(e.target.value)}
+                  placeholder="Qté sortis"
+                  className="!min-h-[34px] w-24 bg-white text-center text-xs font-bold"
+                />
+                <Input
+                  value={sortisNote}
+                  onChange={(e) => setSortisNote(e.target.value)}
+                  placeholder="Remarque tirage (optionnel)"
+                  className="!min-h-[34px] flex-1 bg-white text-xs"
+                />
+                <Btn
+                  type="button"
+                  variant="green"
+                  disabled={busy}
+                  onClick={() => void handleConfirmLogosSortis()}
+                  className="!min-h-[36px] shrink-0 px-3 text-xs font-bold"
+                >
+                  {busy ? '…' : '✔ Logos sortis'}
+                </Btn>
+              </div>
+            </div>
+          )}
+
+          {/* Logos sortis confirmés */}
+          {logosSortis && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-950">
+              <div>
+                <strong>✔ {ex.dtf_logos_sortis_qte || qte || '?'} logo(s) sorti(s)</strong>
+                {ex.dtf_logos_sortis_note && <span> — {ex.dtf_logos_sortis_note}</span>}
+              </div>
+              {ex.dtf_logos_sortis_at && (
+                <span className="text-[11px] text-emerald-800">{formatDateTime(ex.dtf_logos_sortis_at)}</span>
+              )}
+            </div>
+          )}
+
+          {/* Notes commande repliées par défaut */}
+          <div className="border-t border-gray-100 pt-1.5">
             <button
               type="button"
-              onClick={() => setZoomUrl(testPhotoUrl)}
-              className="overflow-hidden rounded-lg border border-blue-300 bg-white"
+              onClick={() => setShowNotes((v) => !v)}
+              className="text-[11px] font-semibold text-gray-500 hover:text-ink"
             >
-              <img src={testPhotoUrl} alt="Photo test logo" className="h-14 w-14 object-cover" />
+              {showNotes ? '▾ Masquer notes & consignes' : '▸ Notes & consignes'}
             </button>
-          )}
-        </div>
-      )}
-
-      {/* Validé, en attente du détail du tirage */}
-      {waitingTirageDetail && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-emerald-950">
-          ✔ <strong>Test logo validé</strong> — en attente de l&apos;envoi du détail du tirage par Responsable Impression.
-        </div>
-      )}
-
-      {/* ÉTAPE 3 : Tirage envoyé → Noter les logos sortis */}
-      {readyForTirage && (
-        <div className="flex flex-col gap-2.5 rounded-xl border-2 border-indigo-400 bg-indigo-50/50 p-3 text-xs">
-          <div className="text-sm font-bold text-indigo-950">
-            3. Détail du tirage reçu — Sortie des logos DTF
-          </div>
-          {tirageDetail && (
-            <div className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-ink">
-              📋 Détail du tirage : {tirageDetail}
-            </div>
-          )}
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-[11px] font-bold text-gray-700">Nombre de logos sortis *</label>
-              <Input
-                type="number"
-                min={1}
-                value={sortisQte}
-                onChange={(e) => setSortisQte(e.target.value)}
-                placeholder="Ex: 25"
-                className="!min-h-[38px] bg-white text-xs font-bold"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] font-bold text-gray-700">Remarque tirage (optionnel)</label>
-              <Input
-                value={sortisNote}
-                onChange={(e) => setSortisNote(e.target.value)}
-                placeholder="Ex: 15× 10cm + 10× 25cm prêts…"
-                className="!min-h-[38px] bg-white text-xs"
-              />
-            </div>
-          </div>
-          <Btn
-            type="button"
-            variant="green"
-            disabled={busy}
-            onClick={() => void handleConfirmLogosSortis()}
-            className="!min-h-[42px] text-xs font-bold"
-          >
-            {busy ? 'Enregistrement…' : '✔ Noter les logos sortis & alerter Resp. Impression'}
-          </Btn>
-        </div>
-      )}
-
-      {/* Logos sortis confirmés */}
-      {logosSortis && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-950">
-          <div>
-            <strong>✔ Logos DTF sortis ({ex.dtf_logos_sortis_qte || qte || '?'} pcs)</strong>
-            {ex.dtf_logos_sortis_note && <span> — {ex.dtf_logos_sortis_note}</span>}
-            {ex.dtf_logos_sortis_at && (
-              <div className="text-[11px] text-emerald-800">Confirmé le {formatDateTime(ex.dtf_logos_sortis_at)}</div>
+            {showNotes && (
+              <div className="mt-2">
+                <HighlightedNotesBlock commandeId={task.commande_id} tacheId={task.id} legacyNote={task.instructions} collapseLegacy />
+              </div>
             )}
           </div>
-          <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
-            Prêt pour Presse
-          </span>
         </div>
       )}
 
-      {/* Notes commande */}
-      <HighlightedNotesBlock commandeId={task.commande_id} tacheId={task.id} legacyNote={task.instructions} collapseLegacy />
-
-      {zoomUrl && <ImageLightbox url={zoomUrl} titre={`Test logo ${commandeRef || task.titre}`} onClose={() => setZoomUrl(null)} />}
+      {zoomUrl && <ImageLightbox url={zoomUrl} titre={commandeRef || task.titre} onClose={() => setZoomUrl(null)} />}
     </Card>
   );
 }
 
 export default function MachineDtf() {
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'a_traiter' | 'en_attente' | 'termines'>('a_traiter');
-  const [showLogosPanel, setShowLogosPanel] = useState(true);
+  const [tab, setTab] = useState<'a_traiter' | 'en_attente' | 'logos' | 'termines'>('a_traiter');
+  const [actionFilter, setActionFilter] = useState<'all' | 'tirage' | 'test'>('all');
 
   const { data: rawTasks = [], isLoading } = useQuery({
     queryKey: ['taches_jour', 'machine_dtf'],
@@ -534,7 +575,6 @@ export default function MachineDtf() {
       const ex = t.tache_details?.extras ?? {};
       const marquage = ex.type_marquage;
       if (marquage && !hasDTF(marquage)) return false;
-      // Exclure les tâches déjà terminées sans passage Machine DTF
       if (t.statut === 'termine' && ex.dtf_lancement_logo !== '1') return false;
       if (!search.trim()) return true;
       return matchesOrderSearch(search, [
@@ -554,28 +594,45 @@ export default function MachineDtf() {
     () => [...new Set(dtfQueue.map((t) => t.commande_id).filter(Boolean) as string[])],
     [dtfQueue],
   );
-  const taskCmdIds = useMemo(() => new Set(cmdIds), [cmdIds]);
-  const standaloneLogosCount = useMemo(
-    () => conceptions.filter((c) => !c.commande_id || !taskCmdIds.has(c.commande_id)).length,
-    [conceptions, taskCmdIds],
-  );
   const { data: alertesByCmd = {} } = useAlertesChangementMap(cmdIds);
   const { data: imagesByCmd } = useCommandeImages(cmdIds);
 
-  const aTraiter = useMemo(
-    () =>
-      dtfQueue.filter((t) => {
-        const ex = t.tache_details?.extras ?? {};
-        const ms = ex.dtf_machine_statut || '';
-        return (
-          t.statut !== 'termine' &&
-          ex.dtf_lancement_logo !== '1' &&
-          ms !== 'test_pret' &&
-          ms !== 'valide'
-        );
-      }),
-    [dtfQueue],
+  // Priorité dans "À traiter" : 1) Tirage à sortir, 2) Test refusé, 3) Test à sortir
+  const aTraiterAll = useMemo(() => {
+    const list = dtfQueue.filter((t) => {
+      const ex = t.tache_details?.extras ?? {};
+      const ms = ex.dtf_machine_statut || '';
+      return (
+        t.statut !== 'termine' &&
+        ex.dtf_lancement_logo !== '1' &&
+        ms !== 'test_pret' &&
+        ms !== 'valide'
+      );
+    });
+    const rank = (t: TacheJour) => {
+      const ms = t.tache_details?.extras?.dtf_machine_statut || '';
+      if (ms === 'tirage_envoye') return 0;
+      if (ms === 'refuse') return 1;
+      return 2;
+    };
+    return [...list].sort((a, b) => rank(a) - rank(b));
+  }, [dtfQueue]);
+
+  const tirageCount = useMemo(
+    () => aTraiterAll.filter((t) => (t.tache_details?.extras?.dtf_machine_statut || '') === 'tirage_envoye').length,
+    [aTraiterAll],
   );
+  const testCount = aTraiterAll.length - tirageCount;
+
+  const aTraiter = useMemo(() => {
+    if (actionFilter === 'tirage') {
+      return aTraiterAll.filter((t) => (t.tache_details?.extras?.dtf_machine_statut || '') === 'tirage_envoye');
+    }
+    if (actionFilter === 'test') {
+      return aTraiterAll.filter((t) => (t.tache_details?.extras?.dtf_machine_statut || '') !== 'tirage_envoye');
+    }
+    return aTraiterAll;
+  }, [aTraiterAll, actionFilter]);
 
   const enAttente = useMemo(
     () =>
@@ -595,68 +652,93 @@ export default function MachineDtf() {
   const displayed = tab === 'a_traiter' ? aTraiter : tab === 'en_attente' ? enAttente : termines;
 
   return (
-    <div className="flex flex-col gap-4 pb-8">
+    <div className="flex flex-col gap-3 pb-8">
       <PageTitle>Responsable Machine DTF</PageTitle>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          {([
-            ['a_traiter', `À traiter (${aTraiter.length})`],
-            ['en_attente', `Attente Resp. Impression (${enAttente.length})`],
-            ['termines', `Logos sortis (${termines.length})`],
-          ] as const).map(([k, lbl]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setTab(k)}
-              className={`min-h-[36px] rounded-lg px-3 text-xs font-bold transition-colors ${
-                tab === k
-                  ? 'bg-brand text-white shadow-sm'
-                  : 'border border-gray-200 bg-white text-ink hover:border-brand'
-              }`}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
-        <Input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Rechercher commande, client, article…"
-          className="!min-h-[38px] w-full text-xs sm:w-64"
-        />
-      </div>
-
-      {standaloneLogosCount > 0 && (
-        <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-3">
-          <button
-            type="button"
-            onClick={() => setShowLogosPanel((v) => !v)}
-            className="flex w-full items-center justify-between gap-2 text-left text-sm font-bold text-purple-950"
-          >
-            <span>🎨 Conceptions logo DTF reçues du Graphiste</span>
-            <span className="flex items-center gap-2">
-              <span className="rounded-full bg-purple-700 px-2.5 py-0.5 text-xs font-extrabold text-white">
-                {standaloneLogosCount}
-              </span>
-              <span className="text-xs font-semibold">{showLogosPanel ? 'Masquer ▴' : 'Voir ▾'}</span>
-            </span>
-          </button>
-          {showLogosPanel && (
-            <div className="mt-3">
-              <StandaloneConceptionsLogoPanel
-                conceptions={conceptions}
-                excludeCommandeIds={taskCmdIds}
-                title="🎨 Conceptions logo DTF reçues du Graphiste"
-              />
-            </div>
+      {/* Barre d'onglets unique + recherche */}
+      <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-2.5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {([
+              { key: 'a_traiter', label: 'À traiter', count: aTraiterAll.length, activeCls: 'bg-brand text-white' },
+              { key: 'en_attente', label: 'Attente validation', count: enAttente.length, activeCls: 'bg-blue-700 text-white' },
+              { key: 'logos', label: '🎨 Logos reçus', count: conceptions.length, activeCls: 'bg-purple-700 text-white' },
+              { key: 'termines', label: 'Logos sortis', count: termines.length, activeCls: 'bg-green-700 text-white' },
+            ] as const).map((item) => {
+              const active = tab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setTab(item.key);
+                    setActionFilter('all');
+                  }}
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
+                    active
+                      ? `${item.activeCls} shadow-sm`
+                      : 'border border-gray-200 bg-surface/60 text-ink hover:border-gray-400'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      active ? 'bg-white/20 text-white' : 'bg-white text-ink'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {tab !== 'logos' && (
+            <Input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Rechercher commande, client, article…"
+              className="!min-h-[36px] w-full text-xs sm:w-64"
+            />
           )}
         </div>
-      )}
+
+        {/* Sous-filtre rapide dans À traiter */}
+        {tab === 'a_traiter' && tirageCount > 0 && testCount > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-gray-100 pt-2">
+            {([
+              ['all', `Toutes (${aTraiterAll.length})`],
+              ['tirage', `📋 Tirage à sortir (${tirageCount})`],
+              ['test', `🧪 Test à sortir (${testCount})`],
+            ] as const).map(([v, lbl]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setActionFilter(v)}
+                className={`min-h-[28px] rounded-full border px-2.5 text-[11px] font-bold transition-colors ${
+                  actionFilter === v
+                    ? 'border-ink bg-ink text-white'
+                    : 'border-gray-200 bg-white text-gray-700 hover:border-ink'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {isLoading ? (
         <Spinner />
+      ) : tab === 'logos' ? (
+        conceptions.length === 0 ? (
+          <Empty text="Aucune conception logo DTF reçue." />
+        ) : (
+          <StandaloneConceptionsLogoPanel
+            conceptions={conceptions}
+            title="🎨 Conceptions logo DTF reçues"
+          />
+        )
       ) : displayed.length === 0 ? (
         <Empty
           text={
@@ -668,7 +750,7 @@ export default function MachineDtf() {
           }
         />
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2">
           {displayed.map((t) => (
             <MachineDtfTaskCard
               key={t.id}
