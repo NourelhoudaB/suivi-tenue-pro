@@ -247,6 +247,26 @@ export default function InventaireJournalier() {
     onError: (e: Error) => toast(e.message, 'err'),
   });
 
+  const deleteLigne = useMutation({
+    mutationFn: async (params: { id: string; motif: string }) => {
+      const { error } = await supabase.rpc('supprimer_ligne_inventaire_journalier', {
+        p_inventaire_id: params.id,
+        p_motif: params.motif,
+      });
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['inventaire_journalier'] });
+      qc.invalidateQueries({ queryKey: ['inventaire_journalier_historique'] });
+      qc.invalidateQueries({ queryKey: ['produits_finis_stock'] });
+      qc.invalidateQueries({ queryKey: ['mouvements_stock'] });
+      setEditingRow(null);
+      setEditMotif('');
+      toast('Ligne erronée supprimée et tracée dans l’historique ✔', 'ok');
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
   // Lignes du jour sélectionné
   const dayRows = useMemo(
     () => allRows.filter((r) => r.date_inventaire === selectedDate),
@@ -712,7 +732,7 @@ export default function InventaireJournalier() {
                       : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
                   }`}
                 >
-                  {t.short} ({t.count})
+                  {t.short} · {t.final} pcs
                 </button>
               ))}
             </div>
@@ -1221,36 +1241,52 @@ export default function InventaireJournalier() {
               className="!min-h-[40px] w-full text-xs"
             />
 
-            <div className="flex justify-end gap-2 pt-1">
-              <Btn type="button" variant="ghost" onClick={() => setEditingRow(null)}>
-                Annuler
-              </Btn>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <Btn
                 type="button"
-                variant="green"
-                disabled={saveLigne.isPending || !editMotif.trim()}
-                onClick={() =>
-                  saveLigne.mutate({
-                    date: editingRow.date_inventaire,
-                    section: editingRow.section,
-                    article: editingRow.section === 'tep' ? editArticle : editingRow.article,
-                    couleur: editingRow.couleur,
-                    taille: editingRow.taille,
-                    stockInitial: parseInt(editInit, 10) || 0,
-                    entrees: parseInt(editEntrees, 10) || 0,
-                    sorties: parseInt(editSorties, 10) || 0,
-                    remarque: editRemarque,
-                    motif: editMotif.trim(),
-                    catalogueProduitId: editingRow.catalogue_produit_id,
-                    imageUrl: editingRow.image_url,
-                    editTepId: editingRow.section === 'tep' ? editingRow.id : null,
-                    originalArticle: editingRow.article,
-                  })
-                }
-                className="!min-h-[44px] px-4 text-xs font-extrabold"
+                variant="danger"
+                disabled={deleteLigne.isPending || saveLigne.isPending || !editMotif.trim()}
+                onClick={() => {
+                  if (!window.confirm(`Supprimer définitivement la ligne « ${editingRow.article} · ${editingRow.couleur} · T.${editingRow.taille} » ?\n(Cette suppression restera tracée dans l’historique.)`)) {
+                    return;
+                  }
+                  deleteLigne.mutate({ id: editingRow.id, motif: editMotif.trim() });
+                }}
+                className="!min-h-[42px] px-3 text-xs font-bold"
               >
-                {saveLigne.isPending ? 'Enregistrement…' : '✔ Enregistrer la correction'}
+                {deleteLigne.isPending ? 'Suppression…' : '🗑 Supprimer'}
               </Btn>
+              <div className="flex items-center gap-2">
+                <Btn type="button" variant="ghost" onClick={() => setEditingRow(null)}>
+                  Annuler
+                </Btn>
+                <Btn
+                  type="button"
+                  variant="green"
+                  disabled={saveLigne.isPending || deleteLigne.isPending || !editMotif.trim()}
+                  onClick={() =>
+                    saveLigne.mutate({
+                      date: editingRow.date_inventaire,
+                      section: editingRow.section,
+                      article: editingRow.section === 'tep' ? editArticle : editingRow.article,
+                      couleur: editingRow.couleur,
+                      taille: editingRow.taille,
+                      stockInitial: parseInt(editInit, 10) || 0,
+                      entrees: parseInt(editEntrees, 10) || 0,
+                      sorties: parseInt(editSorties, 10) || 0,
+                      remarque: editRemarque,
+                      motif: editMotif.trim(),
+                      catalogueProduitId: editingRow.catalogue_produit_id,
+                      imageUrl: editingRow.image_url,
+                      editTepId: editingRow.section === 'tep' ? editingRow.id : null,
+                      originalArticle: editingRow.article,
+                    })
+                  }
+                  className="!min-h-[44px] px-4 text-xs font-extrabold"
+                >
+                  {saveLigne.isPending ? 'Enregistrement…' : '✔ Enregistrer la correction'}
+                </Btn>
+              </div>
             </div>
           </div>
         </div>
