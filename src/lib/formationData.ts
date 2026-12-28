@@ -265,27 +265,27 @@ const IMPRESSION_GUIDE: RoleFormationGuide = {
     'تسيير قسم الـ DTF: احترام الأولوية P1 قبل P2، استلام قطع الستوك، المصادقة على test logo من ماكينة الـ DTF وتوزيع الخدمة على Presses 1/2/3.',
   ),
   scriptAudio: bi(
-    'Bonjour ! En tant que Responsable Impression, vous êtes le chef d’orchestre du DTF. Traitez toujours la Priorité 1 (Production après Tracé) avant la Priorité 2 (Stock), et les urgentes d’abord. Envoyez le test logo à la Machine DTF, contrôlez la photo, validez ou refusez avec motif, envoyez le détail du tirage puis répartissez sur Presse 1, 2 ou 3.',
-    'عسلامة! كـ Responsable Impression، إنت المنسّق الرئيسي للـ DTF. ديما ابدا بـ Priorité 1 (الإنتاج بعد الـ Traceur) قبل Priorité 2 (الستوك)، والمستعجل قبل. ابعث الـ test logo لماكينة الـ DTF، تثبّت من التصويرة، صادق ولا ارفض مع ذكر السبب، ابعث تفاصيل الطباعة ومن بعد وزّع على Presse 1 ولا 2 ولا 3.',
+    'Bonjour ! En tant que Responsable Impression, vous êtes le coordinateur du circuit DTF. Vous n’envoyez pas le test : la Machine DTF reçoit directement la commande avec le logo et les photos articles, sort le test et vous envoie la photo. Vous contrôlez cette photo, validez et lancez le tirage en un seul clic (ou refusez avec motif), réceptionnez les pièces, puis répartissez sur Presse 1, 2 ou 3.',
+    'عسلامة! كـ Responsable Impression، إنت المنسّق متاع الـ DTF. إنت ما تبعثش التيست: ماكينة الـ DTF توصلها الطلبية مباشرة باللوغو وتصاور الموديلات، تخرّج التيست وتبعثلك التصويرة. إنت تتثبّت من التصويرة، تصادق وتطلق الطباعة في نقرة وحدة (ولا ترفض مع ذكر السبب)، تستلم القطع ومن بعد توزّع على Presse 1 ولا 2 ولا 3.',
   ),
   flux: {
-    amont: bi('P1 : Traceur terminé (Production) · P2 : Responsable Stock (Produits finis) + Graphistes (Logos & Palettes)', 'P1: بعد الـ Traceur (إنتاج) · P2: مسؤول الستوك + الغرافيست (لوغو وألوان)'),
-    aval: bi('Responsable Machine DTF (Test & Tirage) → Presses 1, 2, 3', 'مسؤول ماكينة الـ DTF (تيست وطباعة) ← Presses 1 و 2 و 3'),
+    amont: bi('Machine DTF (photo du test logo reçu directement) + Étiquetage / Stock (pièces à personnaliser)', 'ماكينة الـ DTF (تصويرة الـ test logo) + الـ Étiquetage / الستوك (القطع للتخصيص)'),
+    aval: bi('Validation & lancement tirage → Machine DTF (sortie logos) → Presses 1, 2, 3', 'المصادقة وإطلاق الطباعة ← ماكينة الـ DTF (خروج اللوغوات) ← Presses 1 و 2 و 3'),
     regleOr: bi(
-      '1) P1 avant P2. 2) Toujours noter les pièces reçues du Stock (et signaler tout écart). 3) Jamais de presse avant validation + sortie des logos.',
-      '1) P1 قبل P2. 2) ديما سجّل القطع المستلمة من الستوك وبلّغ على أي نقص. 3) الـ Presse ما تبداش قبل المصادقة وخروج اللوغو.',
+      '1) P1 avant P2. 2) Vous recevez le test de Machine DTF (vous ne l’envoyez pas) et validez + lancez le tirage en 1 clic. 3) Jamais de presse avant sortie des logos.',
+      '1) P1 قبل P2. 2) إنت تستلم التيست من ماكينة الـ DTF (ما تبعثوش) وتصادق وتطلق الطباعة في نقرة وحدة. 3) الـ Presse ما تبداش قبل خروج اللوغو.',
     ),
   },
   checklist: {
     matin: [
-      { id: 'imp-m1', label: bi('Vérifier les tâches P1 · Production (urgentes & livraisons proches en haut de liste).', 'تثبّت من مهام P1 · Production (المستعجل والأقرب تسليم في أول القائمة).') },
+      { id: 'imp-m1', label: bi('Vérifier l’onglet « Tests à valider » : photos de tests logo reçues de Machine DTF (P1 avant P2).', 'تثبّت من تبويب « Tests à valider »: تصاور الـ test logo اللي وصلو من ماكينة الـ DTF (P1 قبل P2).') },
       { id: 'imp-m2', label: bi('Vérifier les Alertes de changement envoyées par les commerciaux/graphistes.', 'تثبّت من الـ Alertes de changement اللي بعثوهم التجاريين والغرافيست.') },
-      { id: 'imp-m3', label: bi('Vérifier les photos de tests logo reçues de Machine DTF en attente de validation.', 'تثبّت من تصاور الـ test logo اللي وصلو من ماكينة الـ DTF للمصادقة.') },
+      { id: 'imp-m3', label: bi('Vérifier les pièces arrivées d’Étiquetage ou du Stock à réceptionner.', 'تثبّت من القطع اللي وصلت من الـ Étiquetage ولا الستوك للاستلام.') },
     ],
     journee: [
-      { id: 'imp-j1', label: bi('Pour chaque ordre Stock (P2), noter les pièces reçues (Prévu / Reçu / Écart) avant envoi Presse.', 'لكل طلبية ستوك (P2)، سجّل القطع المستلمة (المتوقّع / المستلم / الفارق) قبل البعثان للـ Presse.') },
-      { id: 'imp-j2', label: bi('Envoyer le test logo à Machine DTF, puis valider ou refuser avec un motif précis.', 'ابعث الـ test logo لماكينة الـ DTF، وصادق ولا ارفض مع السبب الواضح.') },
-      { id: 'imp-j3', label: bi('Après validation, envoyer le détail du tirage (repris auto des logos) et répartir sur Presse 1/2/3 selon la charge.', 'بعد المصادقة، ابعث تفاصيل الطباعة ووزّع على Presse 1/2/3 حسب الضغط.') },
+      { id: 'imp-j1', label: bi('Noter les pièces reçues (Prévu / Reçu / Écart) depuis Étiquetage ou Stock avant dispatch Presse.', 'سجّل القطع المستلمة (المتوقّع / المستلم / الفارق) قبل البعثان للـ Presse.') },
+      { id: 'imp-j2', label: bi('Contrôler chaque photo de test reçue de Machine DTF : « Valider & Lancer le tirage » en 1 clic, ou « Refuser » avec motif précis.', 'تثبّت من كل تصويرة تيست وصلت من ماكينة الـ DTF: « Valider & Lancer » في نقرة وحدة، ولا « Refuser » مع السبب.') },
+      { id: 'imp-j3', label: bi('Dès que les logos sont sortis par Machine DTF, répartir sur Presse 1/2/3 selon la charge.', 'أول ما تخرج اللوغوات من ماكينة الـ DTF، وزّع على Presse 1/2/3 حسب الضغط.') },
     ],
     soir: [
       { id: 'imp-s1', label: bi('Vérifier qu’aucune tâche P1 urgente n’est bloquée en attente de validation ou d’affectation presse.', 'تأكّد اللي ما فما حتى طلبية P1 مستعجلة واقفة في انتظار مصادقة ولا توزيع على الـ Presse.') },
@@ -293,29 +293,24 @@ const IMPRESSION_GUIDE: RoleFormationGuide = {
   },
   boutons: [
     {
-      bouton: '📥 Réception pièces Stock (Tout reçu / Partielle & Écart)',
-      quand: bi('Quand Responsable Stock livre des pièces produits finis.', 'وقت مسؤول الستوك يبعثلك قطع produit fini.'),
-      effet: bi('Calcule Prévu / Reçu / Écart, transmet la quantité reçue à la presse et alerte le Stock en cas d’écart.', 'يحسب المتوقّع والمستلم والفارق، يبعث الكمية للـ Presse وينبّه الستوك إذا فما نقص.'),
+      bouton: '📥 Réception pièces (Tout reçu / Partielle & Écart)',
+      quand: bi('Quand Étiquetage (P1) ou Responsable Stock (P2) remet les pièces à imprimer.', 'وقت الـ Étiquetage ولا مسؤول الستوك يسلّمك القطع للطباعة.'),
+      effet: bi('Calcule Prévu / Reçu / Écart, transmet la quantité reçue à la presse et alerte le poste amont en cas d’écart.', 'يحسب المتوقّع والمستلم والفارق، يبعث الكمية للـ Presse وينبّه إذا فما نقص.'),
     },
     {
-      bouton: '📤 Envoyer à Machine DTF',
-      quand: bi('À l’étape 1 (Test logo) pour demander la sortie du film test.', 'في المرحلة 1 (Test logo) باش تطلب فيلم التيست.'),
-      effet: bi('Envoie la commande, les logos et la palette client à dtf@tenuepro.tn avec notification.', 'يبعث الطلبية، اللوغو وألوان الحريف لماكينة الـ DTF مع تنبيه.'),
+      bouton: '✔ Valider le test & Lancer le tirage',
+      quand: bi('Après réception et contrôle de la photo du test logo envoyée par Machine DTF.', 'بعد استلام والتثبّت من تصويرة التيست اللي بعثتها ماكينة الـ DTF.'),
+      effet: bi('Valide le test ET envoie en une seule fois les quantités/dimensions à Machine DTF pour lancer la sortie des logos.', 'يصادق على التيست ويبعث في نفس النقرة الكميات والمقاسات لماكينة الـ DTF باش تطبع اللوغوات.'),
     },
     {
-      bouton: '✔ Valider / ✕ Refuser (étape 2)',
-      quand: bi('Après avoir contrôlé la photo du test envoyée par Machine DTF.', 'بعد ما تتثبّت من تصويرة التيست اللي بعثتها ماكينة الـ DTF.'),
-      effet: bi('Valider débloque l’étape 3 ; Refuser (avec motif obligatoire) renvoie un nouveau test à Machine DTF.', 'المصادقة تفتح المرحلة 3؛ والرفض (مع السبب) يرجّعها لماكينة الـ DTF لتيست جديد.'),
+      bouton: '✕ Refuser (avec motif obligatoire)',
+      quand: bi('Si la photo du test reçu de Machine DTF présente une erreur de couleur, taille ou rendu.', 'إذا تصويرة التيست فيها غلطة لون، مقاس ولا جودة.'),
+      effet: bi('Alerte immédiatement Machine DTF avec votre motif pour sortir un nouveau test corrigé.', 'ينبّه ماكينة الـ DTF فورا بالسبب باش تعاود التيست.'),
     },
     {
-      bouton: '📤 Envoyer tirage (étape 3)',
-      quand: bi('Juste après validation du test logo.', 'مباشرة بعد المصادقة على الـ test logo.'),
-      effet: bi('Envoie les quantités par taille (10/15/25 cm) reprises auto vers Machine DTF.', 'يبعث تفاصيل الكميات حسب المقاس لماكينة الـ DTF.'),
-    },
-    {
-      bouton: '🖨 Affecter Presse 1 / 2 / 3',
-      quand: bi('Pour répartir ou réaffecter une tâche selon la charge en direct des 3 presses.', 'باش توزّع ولا تحوّل مهمة حسب ضغط كل Presse في الوقت الحقيقي.'),
-      effet: bi('Envoie la tâche sur la presse choisie (même si déjà en cours en cas de réaffectation).', 'يحوّل المهمة للـ Presse المختارة حتى لو بدات الخدمة.'),
+      bouton: '🖨 Affecter Presse 1 / 2 / 3 (ou ↩ Retirer)',
+      quand: bi('Pour répartir volontairement une tâche sur Presse 1, 2 ou 3 selon la charge en direct.', 'باش توزّع ولا تحوّل مهمة لـ Presse 1 ولا 2 ولا 3 حسب الضغط في الوقت الحقيقي.'),
+      effet: bi('Envoie la tâche sur la presse choisie (aucune commande ne passe en presse sans votre dispatch).', 'يبعث المهمة للـ Presse المختارة (حتى طلبية ما تتعدّى للـ Presse من غير توزيعك).'),
     },
   ],
   erreurs: [
@@ -334,24 +329,24 @@ const IMPRESSION_GUIDE: RoleFormationGuide = {
   ],
   tutorielEtapes: [
     {
-      titre: bi('1. Vérifier priorité, palette & logos', '1. تثبّت من الأولوية، الألوان واللوغو'),
-      action: bi('Ouvrez la première fiche P1 en haut de liste, vérifiez les badges P1/Urgent, la palette client et les logos.', 'افتح أول بطاقة P1، تثبّت من الأولوية، ألوان الحريف وملفات اللوغو.'),
-      resultat: bi('Si un détail logo manque sur une ancienne commande, complétez-le via « + Compléter détails logo ».', 'إذا ناقص تفاصيل لوغو في طلبية قديمة، كمّلها من « + Compléter détails logo ».'),
+      titre: bi('1. Réceptionner les pièces (Étiquetage / Stock)', '1. استلام القطع (Étiquetage / ستوك)'),
+      action: bi('Ouvrez la fiche P1 ou P2 et enregistrez les pièces reçues (Tout reçu ou Partielle / Écart).', 'افتح البطاقة وسجّل القطع المستلمة (الكل ولا جزء مع الفارق).'),
+      resultat: bi('La quantité exacte est tracée et tout écart alerte immédiatement le poste amont.', 'الكمية الصحيحة تتسجّل وأي نقص يبلّغ فورا.'),
     },
     {
-      titre: bi('2. Lancer le test sur Machine DTF', '2. ابعث التيست لماكينة الـ DTF'),
-      action: bi('Cliquez « 📤 Envoyer à Machine DTF ». Attendez la notification de sortie du test avec photo.', 'انزل « 📤 Envoyer à Machine DTF » واستنّى التنبيه مع التصويرة.'),
-      resultat: bi('La photo apparaît directement dans l’étape 2 (cliquable en grand).', 'التصويرة تظهر مباشرة في المرحلة 2 وتنجم تكبّرها.'),
+      titre: bi('2. Recevoir la photo du test logo de Machine DTF', '2. استلام تصويرة الـ test logo من ماكينة الـ DTF'),
+      action: bi('Machine DTF reçoit la commande directement et vous envoie la photo du test logo. Cliquez la photo pour la contrôler en grand.', 'ماكينة الـ DTF تاخو الطلبية مباشرة وتبعثلك تصويرة التيست. انزل على التصويرة باش تتثبّت منها.'),
+      resultat: bi('Vous vérifiez les couleurs, dimensions et qualité sans avoir eu à envoyer le test.', 'تتثبّت من الألوان والمقاسات والجودة مباشرة.'),
     },
     {
-      titre: bi('3. Valider (ou Refuser) puis envoyer le tirage', '3. صادق (ولا ارفض) وابعث تفاصيل الطباعة'),
-      action: bi('Validez le test puis cliquez « 📤 Envoyer tirage » (déjà pré-rempli avec 10/15/25 cm).', 'صادق على التيست وانزل « 📤 Envoyer tirage » (معمر أوتوماتيكيا بالمقاسات).'),
-      resultat: bi('Machine DTF sort tous les logos et débloque automatiquement les Presses.', 'ماكينة الـ DTF تخرّج اللوغوات وتفتح الخدمة للـ Presses أوتوماتيكيا.'),
+      titre: bi('3. Valider & Lancer le tirage en 1 clic (ou Refuser)', '3. صادق وأطلق الطباعة في نقرة وحدة (ولا ارفض)'),
+      action: bi('Vérifiez le détail des quantités/tailles pré-rempli et cliquez « ✔ Valider le test & Lancer le tirage » (ou « ✕ Refuser » avec motif).', 'تثبّت من الكميات والمقاسات وانزل « ✔ Valider le test & Lancer le tirage » (ولا « ✕ Refuser » بالسبب).'),
+      resultat: bi('Machine DTF imprime tous les logos et confirme leur sortie.', 'ماكينة الـ DTF تطبع اللوغوات الكل وتأكّد خروجهم.'),
     },
     {
-      titre: bi('4. Réception Stock (si P2) & affectation Presse', '4. استلام الستوك (إذا P2) وتوزيع الـ Presse'),
-      action: bi('Notez les pièces reçues du Stock, puis choisissez Presse 1, 2 ou 3 selon la charge.', 'سجّل القطع المستلمة من الستوك واختار Presse 1 ولا 2 ولا 3 حسب الضغط.'),
-      resultat: bi('La presse reçoit la quantité exacte et démarre dès que les logos sont sortis.', 'الـ Presse تاخو الكمية الصحيحة وتبدا أول ما اللوغو يخرج.'),
+      titre: bi('4. Répartir sur Presse 1, 2 ou 3', '4. توزيع على Presse 1 ولا 2 ولا 3'),
+      action: bi('Choisissez la presse la plus libre puis cliquez « Affecter ».', 'اختار الـ Presse الأقل ضغط وانزل « Affecter ».'),
+      resultat: bi('La presse note les pièces et logos DTF reçus puis démarre le pressage.', 'الـ Presse تسجّل القطع واللوغوات المستلمة وتبدا الخدمة.'),
     },
   ],
   procedures: [
@@ -427,15 +422,15 @@ const MACHINE_DTF_GUIDE: RoleFormationGuide = {
     'تخريج فيلم الـ DTF « test logo » مع تصويرة، التصليح إذا ترفض، ومن بعد طباعة كامل الكمية وتنبيه مسؤول الـ Impression.',
   ),
   scriptAudio: bi(
-    'Bonjour ! Sur votre poste Responsable Machine DTF, vous travaillez en 2 temps clairs : d’abord vous sortez le film test logo avec une photo nette en vérifiant la palette couleurs du client, puis après validation et réception du détail du tirage, vous sortez les logos finaux pour débloquer les presses.',
-    'عسلامة! في بوست Responsable Machine DTF، خدمتك على مرحلتين واضحين: اللولة تخرّج فيلم test logo وتبعث تصويرة واضحة بعد ما تتثبّت من ألوان الحريف، والثانية بعد المصادقة ووصول تفاصيل الطباعة تخرّج اللوغوات الكل باش تفتح الخدمة للـ Presses.',
+    'Bonjour ! Sur votre poste Responsable Machine DTF, vous recevez directement chaque nouvelle commande DTF avec son fichier logo (.AI, .PDF, .PSD, .PNG…), les photos des articles et la palette client — sans attendre d’ordre du Responsable Impression. Vous sortez immédiatement le film test logo + photo pour validation ; dès que Responsable Impression valide et lance le tirage, vous sortez tous les logos finaux pour les Presses.',
+    'عسلامة! في بوست Responsable Machine DTF، توصلك مباشرة كل طلبية DTF جديدة بملف اللوغو (.AI, .PDF, .PSD, .PNG…)، تصاور الموديلات وألوان الحريف — من غير ما تستنّى أمر من مسؤول الـ Impression. تخرّج مباشرة فيلم test logo مع تصويرة للمصادقة؛ وأول ما يصادق مسؤول الـ Impression ويطلق الطباعة، تخرّج اللوغوات الكل للـ Presses.',
   ),
   flux: {
-    amont: bi('Responsable Impression (demande de test puis détail du tirage) + Graphistes/Commerciaux (logos & palette)', 'مسؤول الـ Impression (طلب التيست ومن بعد تفاصيل الطباعة) + الغرافيست (اللوغو والألوان)'),
-    aval: bi('Responsable Impression (validation photo) → Presses 1/2/3 (débloquées après sortie logos)', 'مسؤول الـ Impression ← Presses 1/2/3 (تتفتح الخدمة بعد خروج اللوغو)'),
+    amont: bi('Commerciaux & Graphistes (réception directe du logo + photos articles & palette) · puis Responsable Impression (validation & lancement tirage)', 'التجاريين والغرافيست (استلام مباشر للوغو وتصاور الموديلات والألوان) · ثم مسؤول الـ Impression (المصادقة وإطلاق الطباعة)'),
+    aval: bi('Responsable Impression (reçoit votre photo test pour valider & lancer) → Presses 1/2/3 (débloquées après sortie logos)', 'مسؤول الـ Impression (يستلم تصويرة التيست للمصادقة والإطلاق) ← Presses 1/2/3 (بعد خروج اللوغوات)'),
     regleOr: bi(
-      'Jamais de tirage complet avant la validation du test logo par Responsable Impression, et toujours vérifier la palette client.',
-      'ما تطبعش كامل الكمية قبل ما يصادق مسؤول الـ Impression على الـ test logo، وديما تثبّت من ألوان الحريف.',
+      'Sortir le test logo dès réception du fichier logo, mais ne jamais lancer le tirage complet avant la validation & lancement par Responsable Impression.',
+      'خرّج الـ test logo أول ما يوصلك ملف اللوغو، أما ما تطبعش كامل الكمية قبل ما يصادق ويطلق مسؤول الـ Impression.',
     ),
   },
   checklist: {

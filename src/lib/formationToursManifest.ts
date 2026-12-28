@@ -83,10 +83,10 @@ export const FORMATION_REAL_TOURS: Partial<Record<AppRole, FormationTourSlide[]>
     {
       "image": "/formation-tours/responsable_impression/step-2.jpg",
       "route": "/etape/impression",
-      "titleFr": "2. File DTF triée P1 (Production) → P2 (Stock)",
-      "titleTn": "2. قائمة الـ DTF مرتّبة P1 (إنتاج) قبل P2 (ستوك)",
-      "captionFr": "Ouvrez les fiches P1 en premier : réception Stock, envoi test Machine DTF, validation photo, envoi tirage et répartition Presse 1/2/3.",
-      "captionTn": "ابدا بـ P1 اللول: استلام الستوك، إرسال التيست، المصادقة على التصويرة وتوزيع الـ Presses."
+      "titleFr": "2. Réception pièces, Validation Test DTF & Répartition Presse",
+      "titleTn": "2. استلام القطع، المصادقة على التيست وتوزيع الـ Presses",
+      "captionFr": "Traitez P1 avant P2 : recevez la photo du test envoyé par Machine DTF, validez & lancez le tirage en 1 clic, puis répartissez sur Presse 1/2/3.",
+      "captionTn": "ابدا بـ P1 قبل P2: استلم تصويرة التيست من ماكينة الـ DTF، صادق وأطلق الطباعة في نقرة وحدة ومن بعد وزّع على Presse 1/2/3."
     },
     {
       "image": "/formation-tours/responsable_impression/step-3.jpg",
@@ -103,16 +103,16 @@ export const FORMATION_REAL_TOURS: Partial<Record<AppRole, FormationTourSlide[]>
       "route": "/",
       "titleFr": "1. Accueil Responsable Machine DTF",
       "titleTn": "1. الصفحة الرئيسية لمسؤول ماكينة الـ DTF",
-      "captionFr": "Accédez à votre file Machine DTF et à vos alertes (nouveaux tests, refus ou détails de tirage).",
-      "captionTn": "ادخل لقائمة ماكينة الـ DTF والتنبيهات (تيست جديد، رفض ولا تفاصيل طباعة)."
+      "captionFr": "Vous recevez directement les commandes DTF (logos + photos articles) pour sortir le test logo puis le tirage validé.",
+      "captionTn": "توصلك مباشرة طلبيات الـ DTF (اللوغو وتصاور الموديلات) باش تخرّج التيست ومن بعد الطباعة المصادق عليها."
     },
     {
       "image": "/formation-tours/responsable_machine_dtf/step-2.jpg",
       "route": "/etape/machine-dtf",
-      "titleFr": "2. File Machine DTF (À traiter / Attente / Logos sortis)",
-      "titleTn": "2. ملفات ماكينة الـ DTF (للتنفيذ / انتظار / خرجو)",
-      "captionFr": "Consultez logos & palette client, sortez le test + photo, puis confirmez les logos sortis pour débloquer les Presses.",
-      "captionTn": "شوف اللوغو وألوان الحريف، خرّج التيست مع تصويرة ومن بعد أكّد خروج اللوغوات."
+      "titleFr": "2. File Machine DTF : Test logo + photo → Tirage final",
+      "titleTn": "2. ملفات ماكينة الـ DTF: تيست + تصويرة ← الطباعة النهائية",
+      "captionFr": "Dès réception du logo, sortez le test + photo vers Resp. Impression ; dès validation & lancement, sortez tous les logos pour les Presses.",
+      "captionTn": "أول ما يوصلك اللوغو، خرّج التيست مع تصويرة لمسؤول الـ Impression؛ وبعد المصادقة والإطلاق خرّج اللوغوات الكل للـ Presses."
     }
   ],
   "presse_1": [

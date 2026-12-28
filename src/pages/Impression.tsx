@@ -35,9 +35,9 @@ interface DtfStepDef {
 }
 
 const DTF_BASE_STEPS: DtfStepDef[] = [
-  { key: 'dtf_test_logo', label: '1. Ordre test logo (Machine DTF)' },
-  { key: 'dtf_validation_logo', label: '2. Voir & valider le test logo' },
-  { key: 'dtf_lancement_logo', label: '3. Valider sortie qtés & dim. (Machine DTF)' },
+  { key: 'dtf_test_logo', label: '1. Test logo reçu (Machine DTF)' },
+  { key: 'dtf_validation_logo', label: '2. Valider & lancer le tirage' },
+  { key: 'dtf_lancement_logo', label: '3. Logos sortis (Machine DTF)' },
 ];
 
 type ImpressionStepFilter =

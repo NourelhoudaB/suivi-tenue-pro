@@ -612,7 +612,7 @@ export default function Home() {
           >
             <div>
               <div className="font-serif text-lg font-bold">Responsable Impression (DTF)</div>
-              <div className="text-xs text-white/85">Test logo, validation, lancement & presse DTF</div>
+              <div className="text-xs text-white/85">Réception pièces, validation tests DTF (1 clic) &amp; répartition Presses 1/2/3</div>
             </div>
             <IconChevron width={22} height={22} />
           </Link>
@@ -630,7 +630,7 @@ export default function Home() {
           >
             <div>
               <div className="font-serif text-lg font-bold">Responsable Machine DTF</div>
-              <div className="text-xs text-white/85">Tests logo + photos, validations et sorties des films DTF</div>
+              <div className="text-xs text-white/85">Réception directe commandes : test logo + photo &amp; sortie des films DTF</div>
             </div>
             <IconChevron width={22} height={22} />
           </Link>
