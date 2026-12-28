@@ -10,7 +10,7 @@ import { hasDTF, PRESSE_ROLES, ROLE_LABELS, STATUT_JOUR_CLASSES, STATUT_JOUR_LAB
 import { formatDate, formatDateTime, formatTaskDuration, matchesOrderSearch } from '../lib/format';
 import { getTaskDeliveryDate, getTaskOriginBadge, isTaskFromStock, sortImpressionTasks } from '../lib/impressionSort';
 import type { CommandeAlerteChangement, ConceptionLogo, PresseRole, TacheJour } from '../lib/types';
-import { Btn, Empty, Input, PageTitle, Select, Spinner } from '../components/ui';
+import { Btn, Empty, Input, PageTitle, Spinner } from '../components/ui';
 import { FicheCommandeCard, PrintFicheBtn } from '../components/FicheTenuePro';
 import { HighlightedNotesBlock, LastUpdateBadge, recordLastUpdate } from '../components/CommandeNotesAndUpdate';
 import {
@@ -1119,15 +1119,15 @@ function CompactImpressionRow({
   );
 }
 
+type ImpressionTab = 'actifs' | 'retard' | 'logos' | 'terminees';
+
 export default function Impression() {
   const { session, hasAnyRole } = useAuth();
   const canAssignPresse = hasAnyRole(['responsable_impression']);
   const dp = useDateOrPeriodState();
+  const [tab, setTab] = useState<ImpressionTab>('actifs');
   const [stageFilter, setStageFilter] = useState<ImpressionStepFilter>('all');
   const [searchCmd, setSearchCmd] = useState('');
-  const [retardOpen, setRetardOpen] = useState(false);
-  const [doneOpen, setDoneOpen] = useState(false);
-  const [showLogosPanel, setShowLogosPanel] = useState(true);
 
   const { data: roleTasks = [], isLoading } = useTachesRoleJourOuPeriode('responsable_impression', dp.mode, dp.date, dp.dateFrom, dp.dateTo);
   const { data: dayTasks = [] } = useTachesJourOuPeriode(dp.mode, dp.date, dp.dateFrom, dp.dateTo);
@@ -1157,11 +1157,6 @@ export default function Impression() {
     [dtfTasks],
   );
   const { data: alertesByCmd = {} } = useAlertesChangementMap([...taskCmdIds]);
-  const standaloneLogosCount = useMemo(
-    () => conceptions.filter((c) => !c.commande_id || !taskCmdIds.has(c.commande_id)).length,
-    [conceptions, taskCmdIds],
-  );
-
   const coupeDoneByCmd = useMemo(
     () =>
       new Set(
@@ -1172,43 +1167,9 @@ export default function Impression() {
     [dayTasks],
   );
 
-  const stageCounts = useMemo(() => {
-    const counts: Record<ImpressionStepFilter, number> = {
-      all: dtfTasks.length,
-      a_demarrer: 0,
-      dtf_test_logo: 0,
-      dtf_validation_logo: 0,
-      dtf_lancement_logo: 0,
-      pret_dispatch: 0,
-      en_presse: 0,
-      termine: 0,
-    };
-    for (const t of dtfTasks) {
-      counts[getImpressionCurrentStage(t)] += 1;
-    }
-    return counts;
-  }, [dtfTasks]);
-
-  const filteredTasks = useMemo(
-    () => (stageFilter === 'all' ? dtfTasks : dtfTasks.filter((t) => getImpressionCurrentStage(t) === stageFilter)),
-    [dtfTasks, stageFilter],
-  );
-
   const today = todayDateStr();
-  const allGrouped = useMemo(
-    () =>
-      groupMatelassageTasks(dtfTasks, {
-        mode: dp.mode,
-        date: dp.date,
-        dateFrom: dp.dateFrom,
-        dateTo: dp.dateTo,
-        today,
-      }),
-    [dtfTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo, today],
-  );
-
   const grouped = useMemo(() => {
-    const raw = groupMatelassageTasks(filteredTasks, {
+    const raw = groupMatelassageTasks(dtfTasks, {
       mode: dp.mode,
       date: dp.date,
       dateFrom: dp.dateFrom,
@@ -1216,42 +1177,30 @@ export default function Impression() {
       today,
     });
     return {
-      enCours: sortImpressionTasks(raw.enCours),
-      aFaireAujourdhui: sortImpressionTasks(raw.aFaireAujourdhui),
+      actifs: sortImpressionTasks([...raw.enCours, ...raw.aFaireAujourdhui]),
       enRetard: sortImpressionTasks(raw.enRetard),
       terminees: raw.terminees,
     };
-  }, [filteredTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo, today]);
+  }, [dtfTasks, dp.mode, dp.date, dp.dateFrom, dp.dateTo, today]);
 
   const activeStageOptions = useMemo(() => {
     const counts = new Map<ImpressionStepFilter, number>();
-    for (const t of allGrouped.enCours) {
+    for (const t of grouped.actifs) {
       const st = getImpressionCurrentStage(t);
       counts.set(st, (counts.get(st) ?? 0) + 1);
     }
     return IMPRESSION_FILTER_OPTIONS.filter(
-      (opt) => opt.v !== 'all' && opt.v !== 'a_demarrer' && opt.v !== 'termine' && (counts.get(opt.v) ?? 0) > 0,
+      (opt) => opt.v !== 'all' && opt.v !== 'termine' && (counts.get(opt.v) ?? 0) > 0,
     ).map((opt) => ({ ...opt, count: counts.get(opt.v) ?? 0 }));
-  }, [allGrouped.enCours]);
+  }, [grouped.actifs]);
 
-  function handleSelectFilter(next: ImpressionStepFilter) {
-    setStageFilter(next);
-    if (next === 'a_demarrer') setRetardOpen(true);
-    if (next === 'termine') setDoneOpen(true);
-  }
-
-  const isViewingToday =
-    (dp.mode === 'jour' && dp.date === today) ||
-    (dp.mode === 'periode' && today >= dp.dateFrom && today <= dp.dateTo);
-  const todoTitle = isViewingToday
-    ? "À faire aujourd'hui"
-    : dp.mode === 'jour'
-      ? `À faire le ${formatDate(dp.date)}`
-      : 'À faire sur la période';
-  const doneTitle = isViewingToday ? "Terminées aujourd'hui" : 'Terminées';
+  const displayedActifs = useMemo(
+    () => (stageFilter === 'all' ? grouped.actifs : grouped.actifs.filter((t) => getImpressionCurrentStage(t) === stageFilter)),
+    [grouped.actifs, stageFilter],
+  );
 
   return (
-    <div className="flex flex-col gap-4 pb-8">
+    <div className="flex flex-col gap-3 pb-8">
       <PageTitle
         right={
           <DateOrPeriodPicker
@@ -1269,291 +1218,151 @@ export default function Impression() {
         Impression (DTF)
       </PageTitle>
 
-      {/* Synthèse rapide + Recherche + Filtre organisé par état/étape */}
-      <div className="flex flex-col gap-2.5 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <button
-            type="button"
-            onClick={() => handleSelectFilter('all')}
-            className="rounded-lg border border-orange-200 bg-orange-50/70 px-3 py-2 text-left transition hover:bg-orange-100/70"
-          >
-            <div className="text-[11px] font-semibold text-orange-800">En cours</div>
-            <div className="text-xl font-extrabold text-orange-950">{allGrouped.enCours.length}</div>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectFilter('a_demarrer')}
-            className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-left transition hover:bg-blue-100/70"
-          >
-            <div className="text-[11px] font-semibold text-blue-800">À faire</div>
-            <div className="text-xl font-extrabold text-blue-950">{allGrouped.aFaireAujourdhui.length}</div>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setStageFilter('all');
-              setRetardOpen((v) => !v);
-            }}
-            className="rounded-lg border border-red-200 bg-red-50/70 px-3 py-2 text-left transition hover:bg-red-100/70"
-          >
-            <div className="text-[11px] font-semibold text-red-800">En retard</div>
-            <div className="text-xl font-extrabold text-red-950">{allGrouped.enRetard.length}</div>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectFilter('termine')}
-            className="rounded-lg border border-green-200 bg-green-50/70 px-3 py-2 text-left transition hover:bg-green-100/70"
-          >
-            <div className="text-[11px] font-semibold text-green-800">Terminées</div>
-            <div className="text-xl font-extrabold text-green-950">{allGrouped.terminees.length}</div>
-          </button>
+      {/* Barre d'onglets unique + recherche */}
+      <div className="flex flex-col gap-2.5 rounded-xl border border-gray-200 bg-white p-2.5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {([
+              { key: 'actifs', label: 'À traiter', count: grouped.actifs.length, activeCls: 'bg-brand text-white' },
+              { key: 'retard', label: 'En retard', count: grouped.enRetard.length, activeCls: 'bg-red-700 text-white' },
+              { key: 'logos', label: '🎨 Logos reçus', count: conceptions.length, activeCls: 'bg-purple-700 text-white' },
+              { key: 'terminees', label: 'Terminées', count: grouped.terminees.length, activeCls: 'bg-green-700 text-white' },
+            ] as const).map((item) => {
+              const active = tab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setTab(item.key);
+                    setStageFilter('all');
+                  }}
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
+                    active
+                      ? `${item.activeCls} shadow-sm`
+                      : 'border border-gray-200 bg-surface/60 text-ink hover:border-gray-400'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      active ? 'bg-white/20 text-white' : 'bg-white text-ink'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {tab !== 'logos' && (
+            <Input
+              type="search"
+              placeholder="Rechercher N° commande, client, article…"
+              value={searchCmd}
+              onChange={(e) => setSearchCmd(e.target.value)}
+              className="!min-h-[36px] w-full text-xs sm:w-64"
+            />
+          )}
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Input
-            type="search"
-            placeholder="Rechercher N° commande, client, article, emplacement…"
-            value={searchCmd}
-            onChange={(e) => setSearchCmd(e.target.value)}
-            className="!min-h-[42px] flex-1 text-sm"
-          />
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Select
-              aria-label="Filtrer par état ou étape"
-              value={stageFilter}
-              onChange={(e) => handleSelectFilter(e.target.value as ImpressionStepFilter)}
-              className="!min-h-[42px] bg-surface text-xs font-bold text-ink sm:min-w-[230px]"
+        {/* Sous-filtres par étape uniquement sur l'onglet À traiter */}
+        {tab === 'actifs' && activeStageOptions.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-gray-100 pt-2">
+            <button
+              type="button"
+              onClick={() => setStageFilter('all')}
+              className={`min-h-[28px] rounded-full border px-2.5 text-[11px] font-bold transition-colors ${
+                stageFilter === 'all'
+                  ? 'border-ink bg-ink text-white'
+                  : 'border-gray-200 bg-white text-gray-700 hover:border-ink'
+              }`}
             >
-              <option value="all">Tous les états ({stageCounts.all})</option>
-              <optgroup label="Statut">
-                <option value="a_demarrer">À démarrer ({stageCounts.a_demarrer})</option>
-                <option value="termine">Terminées ({stageCounts.termine})</option>
-              </optgroup>
-              <optgroup label="Étape en cours">
-                <option value="dtf_test_logo">1. Test logo ({stageCounts.dtf_test_logo})</option>
-                <option value="dtf_validation_logo">2. Validation logo ({stageCounts.dtf_validation_logo})</option>
-                <option value="dtf_lancement_logo">3. Sortie logos ({stageCounts.dtf_lancement_logo})</option>
-                <option value="pret_dispatch">4. À affecter Presse ({stageCounts.pret_dispatch})</option>
-                <option value="en_presse">🖨 En Presse 1/2/3 ({stageCounts.en_presse})</option>
-              </optgroup>
-            </Select>
-            {stageFilter !== 'all' && (
+              Toutes ({grouped.actifs.length})
+            </button>
+            {activeStageOptions.map((opt) => (
               <button
+                key={opt.v}
                 type="button"
-                onClick={() => setStageFilter('all')}
-                className="min-h-[42px] rounded-md border border-gray-300 bg-white px-2.5 text-xs font-bold text-gray-600 hover:border-brand hover:text-brand"
-                title="Réinitialiser le filtre"
+                onClick={() => setStageFilter(opt.v)}
+                className={`min-h-[28px] rounded-full border px-2.5 text-[11px] font-bold transition-colors ${
+                  stageFilter === opt.v
+                    ? 'border-brand bg-brand text-white'
+                    : 'border-gray-200 bg-white text-gray-700 hover:border-brand'
+                }`}
               >
-                ✕
+                {opt.label} ({opt.count})
               </button>
-            )}
+            ))}
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Conceptions logo Graphiste (repliées par défaut) */}
-      {standaloneLogosCount > 0 && (
-        <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-3">
-          <button
-            type="button"
-            onClick={() => setShowLogosPanel((v) => !v)}
-            className="flex w-full items-center justify-between gap-2 text-left text-sm font-bold text-purple-950"
-          >
-            <span>🎨 Conceptions logo Impression DTF reçues du Graphiste</span>
-            <span className="flex items-center gap-2">
-              <span className="rounded-full bg-purple-700 px-2.5 py-0.5 text-xs font-extrabold text-white">
-                {standaloneLogosCount}
-              </span>
-              <span className="text-xs font-semibold">{showLogosPanel ? 'Masquer ▴' : 'Voir ▾'}</span>
-            </span>
-          </button>
-          {showLogosPanel && (
-            <div className="mt-3">
-              <StandaloneConceptionsLogoPanel
-                conceptions={conceptions}
-                excludeCommandeIds={taskCmdIds}
-                title="🎨 Conceptions logo Impression DTF reçues du Graphiste"
-              />
-            </div>
-          )}
-        </div>
-      )}
-
+      {/* Contenu unique selon l'onglet actif */}
       {isLoading ? (
         <Spinner />
+      ) : tab === 'logos' ? (
+        conceptions.length === 0 ? (
+          <Empty text="Aucune conception logo DTF reçue du Graphiste." />
+        ) : (
+          <StandaloneConceptionsLogoPanel
+            conceptions={conceptions}
+            title="🎨 Conceptions logo Impression DTF reçues"
+          />
+        )
+      ) : tab === 'actifs' ? (
+        displayedActifs.length === 0 ? (
+          <Empty text="Aucune commande DTF à traiter pour cette date." />
+        ) : (
+          <div className="flex flex-col gap-2">
+            {displayedActifs.map((t) => (
+              <CompactImpressionRow
+                key={t.id}
+                task={t}
+                userId={session?.user.id ?? ''}
+                coupeDoneByCmd={coupeDoneByCmd}
+                conceptions={conceptions}
+                alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
+                canAssignPresse={canAssignPresse}
+              />
+            ))}
+          </div>
+        )
+      ) : tab === 'retard' ? (
+        grouped.enRetard.length === 0 ? (
+          <Empty text="Aucune commande DTF en retard." />
+        ) : (
+          <div className="flex flex-col gap-2">
+            {grouped.enRetard.map((t) => (
+              <CompactImpressionRow
+                key={t.id}
+                task={t}
+                userId={session?.user.id ?? ''}
+                coupeDoneByCmd={coupeDoneByCmd}
+                conceptions={conceptions}
+                alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
+                canAssignPresse={canAssignPresse}
+                showPlannedDate
+              />
+            ))}
+          </div>
+        )
+      ) : grouped.terminees.length === 0 ? (
+        <Empty text="Aucune commande terminée pour cette date." />
       ) : (
-        <div className="flex flex-col gap-5">
-          {/* 1. EN COURS : suivi direct des étapes + raccourcis d'étapes actives */}
-          {(stageFilter === 'all' || (stageFilter !== 'a_demarrer' && stageFilter !== 'termine')) && (
-            <section
-              aria-label="En cours"
-              className="rounded-2xl border-2 border-orange-300 bg-orange-50/70 p-3 sm:p-4"
-            >
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <h2 className="font-serif text-lg font-extrabold text-orange-950">
-                    ▶ En cours — Suivi des étapes
-                  </h2>
-                  <span className="rounded-full bg-orange-600 px-3 py-0.5 text-sm font-extrabold text-white">
-                    {grouped.enCours.length}
-                  </span>
-                </div>
-
-                {activeStageOptions.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Raccourcis étapes en cours">
-                    <button
-                      type="button"
-                      onClick={() => setStageFilter('all')}
-                      className={`min-h-[32px] rounded-full border px-2.5 text-xs font-bold transition-colors ${
-                        stageFilter === 'all'
-                          ? 'border-orange-700 bg-orange-700 text-white'
-                          : 'border-orange-300 bg-white text-orange-950 hover:bg-orange-100'
-                      }`}
-                    >
-                      Toutes ({allGrouped.enCours.length})
-                    </button>
-                    {activeStageOptions.map((opt) => (
-                      <button
-                        key={opt.v}
-                        type="button"
-                        onClick={() => setStageFilter(opt.v)}
-                        className={`min-h-[32px] rounded-full border px-2.5 text-xs font-bold transition-colors ${
-                          stageFilter === opt.v
-                            ? 'border-brand bg-brand text-white'
-                            : 'border-orange-300 bg-white text-orange-950 hover:bg-orange-100'
-                        }`}
-                      >
-                        {opt.label} ({opt.count})
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {grouped.enCours.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-orange-300 bg-white/80 px-4 py-3 text-sm text-orange-900">
-                  Aucune tâche d&apos;impression en cours dans ce filtre.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {grouped.enCours.map((t) => (
-                    <CompactImpressionRow
-                      key={t.id}
-                      task={t}
-                      userId={session?.user.id ?? ''}
-                      coupeDoneByCmd={coupeDoneByCmd}
-                      conceptions={conceptions}
-                      alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
-                      canAssignPresse={canAssignPresse}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* 2. À FAIRE AUJOURD'HUI : cartes compactes */}
-          <section aria-label={todoTitle} className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-serif text-lg font-extrabold text-ink">{todoTitle}</h2>
-              <span className="rounded-full bg-ink px-3 py-0.5 text-sm font-extrabold text-white">
-                {grouped.aFaireAujourdhui.length}
-              </span>
-            </div>
-            {grouped.aFaireAujourdhui.length === 0 ? (
-              <Empty text="Aucune commande DTF à démarrer pour cette date." />
-            ) : (
-              <div className="flex flex-col gap-3">
-                {grouped.aFaireAujourdhui.map((t) => (
-                  <CompactImpressionRow
-                    key={t.id}
-                    task={t}
-                    userId={session?.user.id ?? ''}
-                    coupeDoneByCmd={coupeDoneByCmd}
-                    conceptions={conceptions}
-                    alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
-                    canAssignPresse={canAssignPresse}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* 3. EN RETARD (replié par défaut) */}
-          <section aria-label="En retard" className="rounded-2xl border border-red-200 bg-red-50/40">
-            <button
-              type="button"
-              onClick={() => setRetardOpen((v) => !v)}
-              aria-expanded={retardOpen}
-              className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="text-lg font-bold text-brand">{retardOpen ? '▾' : '▸'}</span>
-                <span className="font-serif text-lg font-extrabold text-ink">En retard</span>
-                <span className={`rounded-full px-3 py-0.5 text-sm font-extrabold ${grouped.enRetard.length > 0 ? 'bg-brand text-white' : 'bg-gray-200 text-gray-600'}`}>
-                  {grouped.enRetard.length}
-                </span>
-              </div>
-              <span className="text-xs font-semibold text-gray-500">{retardOpen ? 'Masquer' : 'Afficher'}</span>
-            </button>
-            {retardOpen && (
-              <div className="flex flex-col gap-3 border-t border-red-200/70 p-3 sm:p-4">
-                {grouped.enRetard.length === 0 ? (
-                  <p className="text-sm text-gray-500">Aucune commande en retard.</p>
-                ) : (
-                  grouped.enRetard.map((t) => (
-                    <CompactImpressionRow
-                      key={t.id}
-                      task={t}
-                      userId={session?.user.id ?? ''}
-                      coupeDoneByCmd={coupeDoneByCmd}
-                      conceptions={conceptions}
-                      alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
-                      canAssignPresse={canAssignPresse}
-                      showPlannedDate
-                    />
-                  ))
-                )}
-              </div>
-            )}
-          </section>
-
-          {/* 4. TERMINÉES AUJOURD'HUI (replié par défaut) */}
-          <section aria-label={doneTitle} className="rounded-2xl border border-green-200 bg-green-50/40">
-            <button
-              type="button"
-              onClick={() => setDoneOpen((v) => !v)}
-              aria-expanded={doneOpen}
-              className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="text-lg font-bold text-green-700">{doneOpen ? '▾' : '▸'}</span>
-                <span className="font-serif text-lg font-extrabold text-ink">{doneTitle}</span>
-                <span className={`rounded-full px-3 py-0.5 text-sm font-extrabold ${grouped.terminees.length > 0 ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-600'}`}>
-                  {grouped.terminees.length}
-                </span>
-              </div>
-              <span className="text-xs font-semibold text-gray-500">{doneOpen ? 'Masquer' : 'Afficher'}</span>
-            </button>
-            {doneOpen && (
-              <div className="flex flex-col gap-3 border-t border-green-200/70 p-3 sm:p-4">
-                {grouped.terminees.length === 0 ? (
-                  <p className="text-sm text-gray-500">Aucune commande terminée.</p>
-                ) : (
-                  grouped.terminees.map((t) => (
-                    <CompactImpressionRow
-                      key={t.id}
-                      task={t}
-                      userId={session?.user.id ?? ''}
-                      coupeDoneByCmd={coupeDoneByCmd}
-                      conceptions={conceptions}
-                      alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
-                      canAssignPresse={canAssignPresse}
-                    />
-                  ))
-                )}
-              </div>
-            )}
-          </section>
+        <div className="flex flex-col gap-2">
+          {grouped.terminees.map((t) => (
+            <CompactImpressionRow
+              key={t.id}
+              task={t}
+              userId={session?.user.id ?? ''}
+              coupeDoneByCmd={coupeDoneByCmd}
+              conceptions={conceptions}
+              alertesChangement={t.commande_id ? (alertesByCmd[t.commande_id] ?? []) : []}
+              canAssignPresse={canAssignPresse}
+            />
+          ))}
         </div>
       )}
     </div>
