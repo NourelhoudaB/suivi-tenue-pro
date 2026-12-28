@@ -41,6 +41,10 @@ export default function InventaireJournalier() {
   const [selectedDate, setSelectedDate] = useState(() => todayDateStr());
   const [searchCat, setSearchCat] = useState('');
   const [searchTep, setSearchTep] = useState('');
+  const [tepFilterArticle, setTepFilterArticle] = useState<'all' | string>('all');
+  const [tepFilterCouleur, setTepFilterCouleur] = useState<'all' | string>('all');
+  const [tepFilterTaille, setTepFilterTaille] = useState<'all' | string>('all');
+  const [tepHideZero, setTepHideZero] = useState(false);
 
   // Formulaire saisie Référentiel / Catalogue Tenue Pro
   const [pickedCat, setPickedCat] = useState<ArticleReferentiel | null>(null);
@@ -252,14 +256,38 @@ export default function InventaireJournalier() {
     () => dayRows.filter((r) => r.section === 'catalogue'),
     [dayRows],
   );
+  const allDayTepRows = useMemo(
+    () => dayRows.filter((r) => r.section === 'tep'),
+    [dayRows],
+  );
+  const tepCouleurOptions = useMemo(
+    () => [...new Set(allDayTepRows.map((r) => r.couleur.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')),
+    [allDayTepRows],
+  );
+  const tepTailleOptions = useMemo(
+    () => [...new Set(allDayTepRows.map((r) => r.taille.trim()).filter(Boolean))].sort((a, b) => {
+      const ia = TAILLES_STANDARD.indexOf(a);
+      const ib = TAILLES_STANDARD.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b, 'fr');
+    }),
+    [allDayTepRows],
+  );
   const dayTepRows = useMemo(() => {
     const q = searchTep.trim().toLowerCase();
-    return dayRows.filter((r) => {
-      if (r.section !== 'tep') return false;
+    return allDayTepRows.filter((r) => {
+      if (tepFilterArticle !== 'all' && r.article.trim().toLowerCase() !== tepFilterArticle.toLowerCase()) return false;
+      if (tepFilterCouleur !== 'all' && r.couleur.trim().toLowerCase() !== tepFilterCouleur.toLowerCase()) return false;
+      if (tepFilterTaille !== 'all' && r.taille.trim().toLowerCase() !== tepFilterTaille.toLowerCase()) return false;
+      if (tepHideZero && r.stock_final <= 0) return false;
       if (!q) return true;
       return `${r.article} ${r.couleur} ${r.taille} ${r.auteur_nom} ${r.remarque}`.toLowerCase().includes(q);
     });
-  }, [dayRows, searchTep]);
+  }, [allDayTepRows, tepFilterArticle, tepFilterCouleur, tepFilterTaille, tepHideZero, searchTep]);
+  const hasTepFilters =
+    tepFilterArticle !== 'all' || tepFilterCouleur !== 'all' || tepFilterTaille !== 'all' || tepHideZero || !!searchTep.trim();
 
   // Totaux par article TEP (Polo ML, Polo MC, Sweatshirt)
   const tepTotalsByArticle = useMemo(() => {
@@ -651,31 +679,48 @@ export default function InventaireJournalier() {
       {/* ONGLET 2 : PARTIE SÉPARÉE "TEP" (Polos ML, Polos MC, Sweatshirts — par article, couleur et taille + total par article) */}
       {tab === 'tep' && (
         <div className="flex flex-col gap-4">
-          {/* Totaux par article TEP */}
+          {/* Totaux par article TEP (cliquables pour filtrer) */}
           <div className="grid gap-2.5 sm:grid-cols-3">
-            {tepTotalsByArticle.map((t) => (
-              <Card key={t.key} className="flex flex-col gap-1.5 border-l-4 border-brand p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 font-serif text-sm font-bold text-ink">
-                    <span className="rounded bg-brand/10 px-1.5 py-0.5 font-sans text-[10px] font-extrabold text-brand">
-                      {t.short}
-                    </span>
-                    <span>{t.label}</span>
-                  </span>
-                  <span className="rounded-full bg-ink px-2.5 py-0.5 text-xs font-extrabold text-white">
-                    {t.final} pcs
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2 text-[11px] text-gray-600">
-                  <span>Init : <strong>{t.initial}</strong></span>
-                  <span className="text-green-800">Entrées : <strong>+{t.entrees}</strong></span>
-                  <span className="text-brand">Sorties : <strong>−{t.sorties}</strong></span>
-                </div>
-                <div className="text-[10px] text-gray-400">
-                  {t.count} ligne{t.count > 1 ? 's' : ''} (couleur × taille) ce jour
-                </div>
-              </Card>
-            ))}
+            {tepTotalsByArticle.map((t) => {
+              const selected = tepFilterArticle === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setTepFilterArticle((prev) => (prev === t.key ? 'all' : t.key))}
+                  className="text-left"
+                >
+                  <Card
+                    className={`flex flex-col gap-1.5 border-l-4 p-3 transition-all ${
+                      selected
+                        ? 'border-brand ring-2 ring-brand/30'
+                        : 'border-brand/60 hover:border-brand'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-serif text-sm font-bold text-ink">
+                        <span className="rounded bg-brand/10 px-1.5 py-0.5 font-sans text-[10px] font-extrabold text-brand">
+                          {t.short}
+                        </span>
+                        <span>{t.label}</span>
+                      </span>
+                      <span className="rounded-full bg-ink px-2.5 py-0.5 text-xs font-extrabold text-white">
+                        {t.final} pcs
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-[11px] text-gray-600">
+                      <span>Init : <strong>{t.initial}</strong></span>
+                      <span className="text-green-800">Entrées : <strong>+{t.entrees}</strong></span>
+                      <span className="text-brand">Sorties : <strong>−{t.sorties}</strong></span>
+                    </div>
+                    <div className="text-[10px] text-gray-400">
+                      {t.count} ligne{t.count > 1 ? 's' : ''} (couleur × taille) ce jour
+                      {selected ? ' · Filtre actif' : ''}
+                    </div>
+                  </Card>
+                </button>
+              );
+            })}
           </div>
 
           {canEdit && (
@@ -811,17 +856,98 @@ export default function InventaireJournalier() {
             </Card>
           )}
 
-          <Input
-            type="search"
-            placeholder="Filtrer les lignes TEP par article, couleur, taille…"
-            value={searchTep}
-            onChange={(e) => setSearchTep(e.target.value)}
-            className="!min-h-[40px] text-xs"
-          />
+          {/* Barre de filtres TEP */}
+          <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTepFilterArticle('all')}
+                  className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                    tepFilterArticle === 'all'
+                      ? 'border-ink bg-ink text-white'
+                      : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+                  }`}
+                >
+                  Tous ({allDayTepRows.length})
+                </button>
+                {tepTotalsByArticle.map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setTepFilterArticle((prev) => (prev === t.key ? 'all' : t.key))}
+                    className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                      tepFilterArticle === t.key
+                        ? 'border-brand bg-brand text-white'
+                        : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+                    }`}
+                  >
+                    {t.short} ({t.count})
+                  </button>
+                ))}
+              </div>
+
+              {hasTepFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTepFilterArticle('all');
+                    setTepFilterCouleur('all');
+                    setTepFilterTaille('all');
+                    setTepHideZero(false);
+                    setSearchTep('');
+                  }}
+                  className="text-xs font-semibold text-brand hover:underline"
+                >
+                  Réinitialiser
+                </button>
+              )}
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-4">
+              <Input
+                type="search"
+                placeholder="Rechercher couleur, taille, note…"
+                value={searchTep}
+                onChange={(e) => setSearchTep(e.target.value)}
+                className="!min-h-[38px] text-xs sm:col-span-2"
+              />
+              <Select
+                value={tepFilterCouleur}
+                onChange={(e) => setTepFilterCouleur(e.target.value)}
+                className="!min-h-[38px] text-xs"
+              >
+                <option value="all">Toutes les couleurs</option>
+                {tepCouleurOptions.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </Select>
+              <Select
+                value={tepFilterTaille}
+                onChange={(e) => setTepFilterTaille(e.target.value)}
+                className="!min-h-[38px] text-xs"
+              >
+                <option value="all">Toutes les tailles</option>
+                {tepTailleOptions.map((s) => (
+                  <option key={s} value={s}>Taille {s}</option>
+                ))}
+              </Select>
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-gray-600">
+              <input
+                type="checkbox"
+                checked={tepHideZero}
+                onChange={(e) => setTepHideZero(e.target.checked)}
+                className="rounded border-gray-300 accent-brand"
+              />
+              <span>Masquer les lignes à stock final = 0</span>
+            </label>
+          </div>
 
           <div className="flex flex-col gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-              Détail TEP du {formatDate(selectedDate)} ({dayTepRows.length})
+              Détail TEP du {formatDate(selectedDate)} ({dayTepRows.length}{hasTepFilters ? ` / ${allDayTepRows.length}` : ''})
             </h3>
             {loadingInv ? (
               <Spinner />
