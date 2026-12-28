@@ -18,9 +18,9 @@ import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { useToast } from '../components/Toast';
 
 const TEP_ARTICLES = [
-  { key: 'Polo manches longues', label: 'Polo manches longues', icon: '👕' },
-  { key: 'Polo manches courtes', label: 'Polo manches courtes', icon: '👔' },
-  { key: 'T-shirt', label: 'T-shirt', icon: '👕' },
+  { key: 'Polo manches longues', short: 'PL', label: 'Polo manches longues', icon: '👕' },
+  { key: 'Polo manches courtes', short: 'PM', label: 'Polo manches courtes', icon: '👔' },
+  { key: 'T-shirt', short: 'T-shirt', label: 'T-shirt', icon: '👕' },
 ] as const;
 
 const COULEURS_STANDARD = [
@@ -62,6 +62,7 @@ export default function InventaireJournalier() {
 
   // Correction tracée d'une ligne existante
   const [editingRow, setEditingRow] = useState<InventaireJournalierRow | null>(null);
+  const [editArticle, setEditArticle] = useState('');
   const [editInit, setEditInit] = useState('0');
   const [editEntrees, setEditEntrees] = useState('0');
   const [editSorties, setEditSorties] = useState('0');
@@ -185,7 +186,27 @@ export default function InventaireJournalier() {
       motif?: string;
       catalogueProduitId?: string | null;
       imageUrl?: string;
+      editTepId?: string | null;
+      originalArticle?: string;
     }) => {
+      if (
+        params.editTepId &&
+        params.section === 'tep' &&
+        params.originalArticle &&
+        params.article !== params.originalArticle
+      ) {
+        const { error } = await supabase.rpc('corriger_ligne_inventaire_tep', {
+          p_inventaire_id: params.editTepId,
+          p_new_article: params.article,
+          p_stock_initial: params.stockInitial,
+          p_entrees: params.entrees,
+          p_sorties: params.sorties,
+          p_remarque: params.remarque,
+          p_motif: params.motif ?? '',
+        });
+        if (error) throw new Error(error.message);
+        return;
+      }
       const { error } = await supabase.rpc('enregistrer_inventaire_journalier', {
         p_date: params.date,
         p_section: params.section,
@@ -306,6 +327,7 @@ export default function InventaireJournalier() {
 
   function openEditModal(row: InventaireJournalierRow) {
     setEditingRow(row);
+    setEditArticle(row.article);
     setEditInit(String(row.stock_initial));
     setEditEntrees(String(row.entrees));
     setEditSorties(String(row.sorties));
@@ -941,6 +963,41 @@ export default function InventaireJournalier() {
               </button>
             </div>
 
+            {editingRow.section === 'tep' && (
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-gray-700">
+                  Type d&apos;article TEP (PL / PM / T-shirt)
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {TEP_ARTICLES.map((t) => {
+                    const active = editArticle === t.key;
+                    return (
+                      <button
+                        key={t.key}
+                        type="button"
+                        onClick={() => setEditArticle(t.key)}
+                        className={`flex flex-col items-center justify-center rounded-lg border px-2 py-2 text-center transition-colors ${
+                          active
+                            ? 'border-brand bg-brand text-white'
+                            : 'border-gray-200 bg-white text-ink hover:border-gray-400'
+                        }`}
+                      >
+                        <span className="text-xs font-extrabold">{t.short}</span>
+                        <span className={`text-[10px] leading-tight ${active ? 'text-white/90' : 'text-gray-500'}`}>
+                          {t.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {editArticle !== editingRow.article && (
+                  <p className="mt-1 text-[11px] font-semibold text-amber-800">
+                    Changement : {editingRow.article} → {editArticle} (stock transféré automatiquement)
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="grid gap-2.5 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-bold text-gray-700">Stock initial</label>
@@ -993,7 +1050,7 @@ export default function InventaireJournalier() {
                   saveLigne.mutate({
                     date: editingRow.date_inventaire,
                     section: editingRow.section,
-                    article: editingRow.article,
+                    article: editingRow.section === 'tep' ? editArticle : editingRow.article,
                     couleur: editingRow.couleur,
                     taille: editingRow.taille,
                     stockInitial: parseInt(editInit, 10) || 0,
@@ -1003,6 +1060,8 @@ export default function InventaireJournalier() {
                     motif: editMotif.trim(),
                     catalogueProduitId: editingRow.catalogue_produit_id,
                     imageUrl: editingRow.image_url,
+                    editTepId: editingRow.section === 'tep' ? editingRow.id : null,
+                    originalArticle: editingRow.article,
                   })
                 }
                 className="!min-h-[44px] px-4 text-xs font-extrabold"
