@@ -44,7 +44,7 @@ export default function InventaireJournalier() {
   const [tepFilterArticle, setTepFilterArticle] = useState<'all' | string>('all');
   const [tepFilterCouleur, setTepFilterCouleur] = useState<'all' | string>('all');
   const [tepFilterTaille, setTepFilterTaille] = useState<'all' | string>('all');
-  const [tepHideZero, setTepHideZero] = useState(false);
+  const [tepHideZero, setTepHideZero] = useState(true);
 
   // Formulaire saisie Référentiel / Catalogue Tenue Pro
   const [pickedCat, setPickedCat] = useState<ArticleReferentiel | null>(null);
@@ -307,7 +307,7 @@ export default function InventaireJournalier() {
     });
   }, [allDayTepRows, tepFilterArticle, tepFilterCouleur, tepFilterTaille, tepHideZero, searchTep]);
   const hasTepFilters =
-    tepFilterArticle !== 'all' || tepFilterCouleur !== 'all' || tepFilterTaille !== 'all' || tepHideZero || !!searchTep.trim();
+    tepFilterArticle !== 'all' || tepFilterCouleur !== 'all' || tepFilterTaille !== 'all' || !tepHideZero || !!searchTep.trim();
 
   // Totaux par article TEP (Polo ML, Polo MC, Sweatshirt)
   const tepTotalsByArticle = useMemo(() => {
@@ -743,7 +743,7 @@ export default function InventaireJournalier() {
                   setTepFilterArticle('all');
                   setTepFilterCouleur('all');
                   setTepFilterTaille('all');
-                  setTepHideZero(false);
+                  setTepHideZero(true);
                   setSearchTep('');
                 }}
                 className="text-xs font-semibold text-brand hover:underline"
@@ -968,7 +968,7 @@ export default function InventaireJournalier() {
                     setTepFilterArticle('all');
                     setTepFilterCouleur('all');
                     setTepFilterTaille('all');
-                    setTepHideZero(false);
+                    setTepHideZero(true);
                     setSearchTep('');
                   }}
                   className="text-xs font-semibold text-brand hover:underline"
@@ -1011,11 +1011,11 @@ export default function InventaireJournalier() {
             <label className="flex cursor-pointer items-center gap-1.5 text-xs text-gray-600">
               <input
                 type="checkbox"
-                checked={tepHideZero}
-                onChange={(e) => setTepHideZero(e.target.checked)}
+                checked={!tepHideZero}
+                onChange={(e) => setTepHideZero(!e.target.checked)}
                 className="rounded border-gray-300 accent-brand"
               />
-              <span>Masquer les lignes à stock final = 0</span>
+              <span>Afficher aussi les lignes à stock = 0</span>
             </label>
           </div>
 
