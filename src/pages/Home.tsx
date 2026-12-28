@@ -201,6 +201,7 @@ export default function Home() {
           </Link>
           <Section title="Commandes & Messagerie">
             <RowLink to="/alertes-changement" icon={<IconBell />} title="Alerte de changement commande" sub="Signaler un changement (logo, conception, quantité, couleur) à l'Impression & Presse" />
+            <RowLink to="/sav-client" icon={<IconReport />} title="SAV Client & Retours" sub="Enregistrer et suivre les retours, échanges et incidents clients" />
             <RowLink to="/echanges-commandes" icon={<IconBell />} title="Échanges Ordo / Manager (par commande)" sub="Messages et notes directs sur vos commandes" badge={unreadEchanges} />
             <RowLink to="/nouvelle-commande" icon={<IconUpload />} title="Nouvelle commande" sub="Créer et enregistrer une nouvelle commande" />
             <RowLink to="/clients" icon={<IconUsers />} title="Clients & Téléphones" sub="Téléphone principal, secours, hors service & anti-doublon" />
@@ -467,8 +468,14 @@ export default function Home() {
             <RowLink
               to="/reclamations"
               icon={<IconReport />}
-              title="Réclamations sous-traitant"
-              sub="Pièces manquantes, vérification restes et suivi"
+              title="Réclamations Atelier / Sous-traitants"
+              sub="Pièces manquantes, vérification restes et suivi sous-traitant"
+            />
+            <RowLink
+              to="/sav-client"
+              icon={<IconBell />}
+              title="SAV Client & Retours"
+              sub="Réclamations clients, retours, échanges et décisions"
             />
             <RowLink
               to="/alertes"
@@ -533,11 +540,11 @@ export default function Home() {
 
           <Section title="Suivi commandes">
             <RowLink to="/alertes-changement" icon={<IconBell />} title="Alerte de changement commande" sub="Signaler un changement (logo, conception, quantité, couleur) à l'Impression & Presse" />
+            <RowLink to="/sav-client" icon={<IconReport />} title="SAV Client & Retours" sub="Enregistrer et suivre les retours, échanges et incidents clients" />
             <RowLink to="/echanges-commandes" icon={<IconBell />} title="Échanges Ordo / Manager (par commande)" sub="Messages et notes directs sur vos commandes" badge={unreadEchanges} />
             <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi des commandes" sub="Consulter, modifier ou supprimer les commandes non livrées" />
             <RowLink to="/clients" icon={<IconUsers />} title="Clients & Téléphones" sub="Téléphone principal, secours, hors service & anti-doublon" />
             <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier" sub="Lignes restantes en temps réel" badge={toShip.data} />
-            <RowLink to="/import" icon={<IconUpload />} title="Importer CSV / Excel" sub="Importer le sheet commercial" />
           </Section>
 
           <Section title="Consultation stocks & inventaire">
@@ -588,7 +595,8 @@ export default function Home() {
 
           <Section title="1 · Suivi & Livraison">
             <RowLink to="/suivi-commandes" icon={<IconChart />} title="Suivi de toutes les commandes" sub="État en direct, étapes et branches Broderie / DTF jusqu'à livraison" badge={stockKpis.data?.commandesEnCours} />
-            <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier / Livraison" sub="Valider les lignes prêtes et suivre les livraisons en retard" badge={toShip.data} />
+            <RowLink to="/a-expedier" icon={<IconTruck />} title="À expédier / Livraison" sub="Valider les lignes prêtes, colisage & suivi livraisons en retard" badge={toShip.data} />
+            <RowLink to="/sav-client" icon={<IconReport />} title="SAV Client & Retours" sub="Retours clients, manquants livraison et échanges" />
           </Section>
 
           <Section title="2 · Stock & Réservations">

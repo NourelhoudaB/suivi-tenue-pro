@@ -56,6 +56,36 @@ interface TutorielRow {
 
 const LANG_KEY = 'stp_formation_lang';
 
+const ROLE_MANUAL_PDF: Record<AppRole, string> = {
+  admin: '/manuels-formation/01-Direction-Generale.pdf',
+  responsable: '/manuels-formation/01-Direction-Generale.pdf',
+  finance: '/manuels-formation/01-Direction-Generale.pdf',
+  ordo: '/manuels-formation/02-Responsable-de-Production.pdf',
+  rd: '/manuels-formation/03-Styliste-et-Modeliste.pdf',
+  modeliste: '/manuels-formation/03-Styliste-et-Modeliste.pdf',
+  traceur: '/manuels-formation/03-Styliste-et-Modeliste.pdf',
+  magasin: '/manuels-formation/04-Responsable-Stock-Matiere-Premiere.pdf',
+  matelassage: '/manuels-formation/05-Matelassage.pdf',
+  coupe: '/manuels-formation/06-Coupe.pdf',
+  etiquetage: '/manuels-formation/07-Ticketage.pdf',
+  semi_fini: '/manuels-formation/08-Responsable-Stock-Semi-Fini.pdf',
+  chef_chaine_1: '/manuels-formation/09-Chef-Atelier.pdf',
+  chef_chaine_2: '/manuels-formation/09-Chef-Atelier.pdf',
+  responsable_rd_express: '/manuels-formation/09-Chef-Atelier.pdf',
+  finition: '/manuels-formation/10-Controle-Qualite.pdf',
+  responsable_impression: '/manuels-formation/11-Responsable-Impression.pdf',
+  responsable_machine_dtf: '/manuels-formation/12-Operateur-DTF.pdf',
+  responsable_picage: '/manuels-formation/13-Operateur-Broderie.pdf',
+  responsable_broderie: '/manuels-formation/13-Operateur-Broderie.pdf',
+  presse_1: '/manuels-formation/14-Presseur.pdf',
+  presse_2: '/manuels-formation/14-Presseur.pdf',
+  presse_3: '/manuels-formation/14-Presseur.pdf',
+  agent_impression: '/manuels-formation/14-Presseur.pdf',
+  responsable_stock: '/manuels-formation/15-Responsable-Stock-Produits-Finis.pdf',
+  commercial: '/manuels-formation/17-Service-Commercial.pdf',
+  graphiste: '/manuels-formation/17-Service-Commercial.pdf',
+};
+
 function ProgressRing({ percent }: { percent: number }) {
   const r = 26;
   const circ = 2 * Math.PI * r;
@@ -439,6 +469,24 @@ export default function Formation() {
                   <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold text-white">
                     {ROLE_LABELS[activeRole]}
                   </span>
+                  <a
+                    href={ROLE_MANUAL_PDF[activeRole] ?? '/manuels-formation/00-Synthese-Globale-TenuePro.pdf'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-white px-2.5 py-0.5 text-[11px] font-bold text-brand transition-colors hover:bg-brand hover:text-white"
+                  >
+                    📄 Manuel A4 (PDF)
+                  </a>
+                  {(isDirection || hasAnyRole(['finance'])) && (
+                    <a
+                      href="/manuels-formation/00-Synthese-Globale-TenuePro.pdf"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-[11px] font-bold text-ink transition-colors hover:bg-ink hover:text-white"
+                    >
+                      📘 Synthèse &amp; RACI (PDF)
+                    </a>
+                  )}
                   {isViewingOwnRole && (
                     <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
                       {levelLabel}

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { updateRow } from '../lib/offline';
 import { Empty, Input, PageTitle, Seg, Spinner } from '../components/ui';
@@ -45,6 +45,15 @@ interface DeliveredRow {
   commandes?: { reference: string; clients?: { nom: string } | null } | null;
 }
 
+interface ColisageInfo {
+  id: string;
+  colisage_nb_cartons: number | null;
+  colisage_transporteur: string | null;
+  colisage_tracking: string | null;
+  colisage_verifie: boolean;
+  colisage_note: string | null;
+}
+
 type StatusFilter = 'all' | 'retard' | 'pret' | 'non_pret';
 
 /** Liste live des lignes non expédiées, segmentée clairement par commande + annulation des livraisons récentes. */
@@ -61,6 +70,14 @@ export default function AExpedier() {
   const [undoBusy, setUndoBusy] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [expandAll, setExpandAll] = useState(false);
+
+  // Modale Colisage / Préparation commande
+  const [colisageCmd, setColisageCmd] = useState<{ id: string; ref: string; client: string } | null>(null);
+  const [cCartons, setCCartons] = useState('1');
+  const [cTransporteur, setCTransporteur] = useState('');
+  const [cTracking, setCTracking] = useState('');
+  const [cVerifie, setCVerifie] = useState(false);
+  const [cNote, setCNote] = useState('');
 
   function toggleCmd(cmdId: string) {
     setExpandedIds((prev) => {
@@ -100,6 +117,53 @@ export default function AExpedier() {
 
   const allCmdIds = useMemo(() => [...new Set(data.map((r) => r.commande_id))], [data]);
   const { data: imagesByCmd = {} } = useCommandeImages(allCmdIds);
+
+  const { data: colisageByCmd = {} } = useQuery({
+    queryKey: ['a_expedier', 'colisage', allCmdIds.join(',')],
+    enabled: allCmdIds.length > 0,
+    queryFn: async () => {
+      const { data: rows, error } = await supabase
+        .from('commandes')
+        .select('id, colisage_nb_cartons, colisage_transporteur, colisage_tracking, colisage_verifie, colisage_note')
+        .in('id', allCmdIds);
+      if (error) return {} as Record<string, ColisageInfo>;
+      const map: Record<string, ColisageInfo> = {};
+      for (const r of (rows ?? []) as ColisageInfo[]) map[r.id] = r;
+      return map;
+    },
+  });
+
+  const saveColisageMut = useMutation({
+    mutationFn: async () => {
+      if (!colisageCmd) return;
+      const nb = parseInt(cCartons, 10);
+      const { error } = await supabase.rpc('maj_colisage_commande', {
+        p_commande_id: colisageCmd.id,
+        p_nb_cartons: Number.isFinite(nb) && nb > 0 ? nb : null,
+        p_transporteur: cTransporteur.trim(),
+        p_tracking: cTracking.trim(),
+        p_verifie: cVerifie,
+        p_note: cNote.trim(),
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast('Colisage enregistré ✔', 'ok');
+      setColisageCmd(null);
+      qc.invalidateQueries({ queryKey: ['a_expedier', 'colisage'] });
+    },
+    onError: (e: Error) => toast(e.message, 'err'),
+  });
+
+  function openColisageModal(cmdId: string, ref: string, client: string) {
+    const cur = colisageByCmd[cmdId];
+    setColisageCmd({ id: cmdId, ref, client });
+    setCCartons(cur?.colisage_nb_cartons ? String(cur.colisage_nb_cartons) : '1');
+    setCTransporteur(cur?.colisage_transporteur ?? '');
+    setCTracking(cur?.colisage_tracking ?? '');
+    setCVerifie(Boolean(cur?.colisage_verifie));
+    setCNote(cur?.colisage_note ?? '');
+  }
 
   const kpis = useMemo(() => {
     const cmdSet = new Set<string>();
@@ -582,6 +646,19 @@ export default function AExpedier() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => openColisageModal(cmdId, first.reference, first.client)}
+                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 text-xs font-bold transition-colors ${
+                        colisageByCmd[cmdId]?.colisage_verifie
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                          : 'border-gray-300 bg-white text-ink hover:border-brand hover:text-brand'
+                      }`}
+                    >
+                      {colisageByCmd[cmdId]?.colisage_verifie
+                        ? `✔ Colisage OK${colisageByCmd[cmdId]?.colisage_nb_cartons ? ` (${colisageByCmd[cmdId].colisage_nb_cartons} ctn)` : ''}`
+                        : '📦 Colisage'}
+                    </button>
+                    <button
+                      type="button"
                       disabled={pdfBusy === `${cmdId}-commande`}
                       onClick={() => handlePdf(ls, 'commande')}
                       className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-ink px-3.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-gray-800 disabled:opacity-50"
@@ -598,6 +675,17 @@ export default function AExpedier() {
                     </button>
                   </div>
                 </div>
+
+                {/* Résumé colisage si renseigné */}
+                {(colisageByCmd[cmdId]?.colisage_transporteur || colisageByCmd[cmdId]?.colisage_tracking || colisageByCmd[cmdId]?.colisage_note) && (
+                  <div className="flex flex-wrap items-center gap-2 border-b border-emerald-200 bg-emerald-50/50 px-4 py-2 text-xs text-emerald-950">
+                    <span className="font-bold">📦 Colisage :</span>
+                    {colisageByCmd[cmdId]?.colisage_nb_cartons && <span>{colisageByCmd[cmdId].colisage_nb_cartons} carton(s)</span>}
+                    {colisageByCmd[cmdId]?.colisage_transporteur && <span>· {colisageByCmd[cmdId].colisage_transporteur}</span>}
+                    {colisageByCmd[cmdId]?.colisage_tracking && <span className="font-mono font-bold">· #{colisageByCmd[cmdId].colisage_tracking}</span>}
+                    {colisageByCmd[cmdId]?.colisage_note && <span className="text-gray-600">· {colisageByCmd[cmdId].colisage_note}</span>}
+                  </div>
+                )}
 
                 {/* Notes commande si présentes (très visibles) */}
                 {first.commande_notes && first.commande_notes.trim() && (
@@ -667,6 +755,111 @@ export default function AExpedier() {
               </article>
             );
           })}
+        </div>
+      )}
+
+      {/* MODALE COLISAGE / PRÉPARATION DE COMMANDE */}
+      {colisageCmd && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setColisageCmd(null)}
+        >
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between border-b border-gray-100 pb-3">
+              <div>
+                <h2 className="font-serif text-base font-bold text-ink">📦 Préparation &amp; Colisage</h2>
+                <p className="text-xs text-gray-500">{colisageCmd.ref} · {colisageCmd.client}</p>
+              </div>
+              <button type="button" onClick={() => setColisageCmd(null)} className="rounded p-1 text-gray-400 hover:text-ink">✕</button>
+            </div>
+            <form
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                saveColisageMut.mutate();
+              }}
+              className="mt-4 flex flex-col gap-3"
+            >
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/50 px-3 py-2.5 text-xs font-semibold text-emerald-950">
+                <input
+                  type="checkbox"
+                  checked={cVerifie}
+                  onChange={(e) => setCVerifie(e.target.checked)}
+                  className="h-4 w-4 rounded border-emerald-400 accent-emerald-600"
+                />
+                <span>Contenu vérifié (articles, couleurs, tailles et quantités conformes)</span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1 text-xs font-medium text-gray-700">
+                  <span>Nombre de cartons</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={cCartons}
+                    onChange={(e) => setCCartons(e.target.value)}
+                    className="rounded-lg border border-gray-300 px-2.5 py-2 text-xs text-ink"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs font-medium text-gray-700">
+                  <span>Transporteur</span>
+                  <input
+                    type="text"
+                    list="transporteurs-list"
+                    value={cTransporteur}
+                    onChange={(e) => setCTransporteur(e.target.value)}
+                    placeholder="Ex : Livreur Tenue Pro, Aramex…"
+                    className="rounded-lg border border-gray-300 px-2.5 py-2 text-xs text-ink"
+                  />
+                  <datalist id="transporteurs-list">
+                    <option value="Livreur Tenue Pro" />
+                    <option value="Enlèvement sur place" />
+                    <option value="Aramex" />
+                    <option value="First Delivery" />
+                    <option value="Rapid Poste" />
+                  </datalist>
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-1 text-xs font-medium text-gray-700">
+                <span>N° de suivi / Tracking (optionnel)</span>
+                <input
+                  type="text"
+                  value={cTracking}
+                  onChange={(e) => setCTracking(e.target.value)}
+                  placeholder="Ex : TN-984512"
+                  className="rounded-lg border border-gray-300 px-3 py-2 font-mono text-xs text-ink"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs font-medium text-gray-700">
+                <span>Note colisage (optionnel)</span>
+                <input
+                  type="text"
+                  value={cNote}
+                  onChange={(e) => setCNote(e.target.value)}
+                  placeholder="Ex : Fragile, appeler avant livraison…"
+                  className="rounded-lg border border-gray-300 px-3 py-2 text-xs text-ink"
+                />
+              </label>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setColisageCmd(null)}
+                  className="rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={saveColisageMut.isPending}
+                  className="rounded-lg bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand-dark disabled:opacity-50"
+                >
+                  {saveColisageMut.isPending ? 'Enregistrement…' : '✔ Enregistrer le colisage'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

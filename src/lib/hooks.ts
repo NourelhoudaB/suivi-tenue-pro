@@ -46,6 +46,7 @@ const MAP: Record<string, string[]> = {
   commandes_devis: ['commandes_devis', 'dashboard'],
   referentiel_matieres_premieres: ['referentiel_matieres_premieres'],
   inventaire_magasin_mp: ['inventaire_magasin_mp', 'inventaire_magasin_mp_historique', 'referentiel_matieres_premieres'],
+  sav_client_tickets: ['sav_client_tickets'],
   profiles: ['profiles'],
 };
 

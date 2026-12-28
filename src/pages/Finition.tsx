@@ -1012,23 +1012,12 @@ export default function Finition() {
                           </Btn>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Input
-                            type="number"
-                            min={1}
-                            value={dr.stockExpedie}
-                            onChange={(e) => setDraftField(row.id, row, 'stockExpedie', e.target.value)}
-                            placeholder="Qté expédiée"
-                            className="!min-h-[34px] w-24 bg-white text-xs font-bold"
-                          />
-                          <Btn
-                            type="button"
-                            variant="ghost"
-                            disabled={stockAction.isPending}
-                            onClick={() => stockAction.mutate({ row, mode: 'expedier' })}
-                            className="!min-h-[34px] border-emerald-500 bg-white text-xs font-bold text-emerald-900"
+                          <Link
+                            to="/a-expedier"
+                            className="inline-flex min-h-[34px] items-center rounded-lg border border-emerald-400 bg-white px-3 text-xs font-bold text-emerald-900 hover:bg-emerald-600 hover:text-white"
                           >
-                            🚚 Sortir Expédition
-                          </Btn>
+                            🚚 Valider livraison dans « À expédier » →
+                          </Link>
                         </div>
                       </div>
                     )}

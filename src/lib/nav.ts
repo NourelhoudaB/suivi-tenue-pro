@@ -61,6 +61,7 @@ export const ROUTE_ROLES: Record<string, AppRole[]> = {
   reservations: ['responsable', 'ordo', 'responsable_stock', 'commercial', 'graphiste', 'admin'],
   inventaireJournalier: ['responsable_stock', 'commercial', 'ordo', 'responsable', 'admin'],
   inventaireMagasin: ['magasin', 'ordo', 'responsable', 'admin', 'finance', 'traceur'],
+  savClient: ['commercial', 'graphiste', 'responsable_stock', 'ordo', 'responsable', 'admin', 'finition'],
   referentielArticles: ['ordo', 'responsable', 'admin'],
   clients: ['commercial', 'graphiste', 'ordo', 'responsable', 'admin'],
   rapportErreurs: ['ordo', 'responsable', 'admin'],

@@ -317,7 +317,7 @@ export default function Reclamations() {
           )
         }
       >
-        Réclamations
+        Réclamations Atelier / Sous-traitants
       </PageTitle>
 
       {/* Onglets simples */}
