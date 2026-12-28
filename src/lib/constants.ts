@@ -91,6 +91,7 @@ export const SERVICE_ACHAT_LABELS: Record<ServiceAchat, string> = {
   etiquetage: 'Étiquetage',
   chaine: 'Chaîne',
   finition: 'Contrôle',
+  magasin: 'Magasin (Matières Premières)',
   autre: 'Autre service',
 };
 

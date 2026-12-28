@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -12,15 +12,19 @@ import { useToast } from '../components/Toast';
 export function roleToDefaultService(role?: AppRole | null): ServiceAchat {
   switch (role) {
     case 'traceur':
+    case 'modeliste':
       return 'traceur';
     case 'matelassage':
       return 'matelassage';
     case 'coupe':
       return 'coupe';
+    case 'magasin':
+      return 'magasin';
     case 'responsable_broderie':
     case 'responsable_picage':
       return 'broderie';
     case 'responsable_impression':
+    case 'responsable_machine_dtf':
     case 'agent_impression':
     case 'presse_1':
     case 'presse_2':
@@ -32,15 +36,18 @@ export function roleToDefaultService(role?: AppRole | null): ServiceAchat {
     case 'chef_chaine_1':
     case 'chef_chaine_2':
     case 'responsable_rd_express':
+    case 'rd':
       return 'chaine';
     case 'finition':
+    case 'responsable_stock':
       return 'finition';
     default:
-      return 'traceur';
+      return 'autre';
   }
 }
 
 const CATALOG_SERVICES: Exclude<ServiceAchat, 'autre'>[] = [
+  'magasin',
   'traceur',
   'matelassage',
   'coupe',
@@ -74,10 +81,19 @@ export default function DemandesAchat() {
   const canValidate = hasAnyRole(['admin', 'responsable', 'finance']);
   const canOrder = hasAnyRole(['admin', 'ordo', 'finance']);
   const canEditCatalog = hasAnyRole(['admin', 'finance']);
-  const canPickAnyService = hasAnyRole(['admin', 'responsable', 'ordo', 'finance', 'magasin', 'responsable_stock', 'modeliste', 'rd', 'commercial', 'graphiste']);
+  // Seuls Admin / Responsable / Ordo / Finance peuvent choisir n'importe quel service ; chaque compte opérationnel a sa propre part.
+  const canPickAnyService = hasAnyRole(['admin', 'responsable', 'ordo', 'finance']);
 
   const [tab, setTab] = useState<'demander' | 'suivi' | 'catalogue'>('demander');
   const [service, setService] = useState<ServiceAchat>(() => roleToDefaultService(profile?.role));
+
+  useEffect(() => {
+    if (!profile?.role) return;
+    if (!canPickAnyService) {
+      setService(roleToDefaultService(profile.role));
+      setCheckedItems({});
+    }
+  }, [profile?.role, canPickAnyService]);
   const [checkedItems, setCheckedItems] = useState<Record<string, { qte: string; unite: string }>>({});
   const [autreActif, setAutreActif] = useState(false);
   const [autreArticle, setAutreArticle] = useState('');
