@@ -676,9 +676,63 @@ export default function InventaireJournalier() {
         </div>
       )}
 
-      {/* ONGLET 2 : PARTIE SÉPARÉE "TEP" (Polos ML, Polos MC, Sweatshirts — par article, couleur et taille + total par article) */}
+      {/* ONGLET 2 : PARTIE SÉPARÉE "TEP" (PML, PMC, T-shirt — par article, couleur et taille + total par article) */}
       {tab === 'tep' && (
         <div className="flex flex-col gap-4">
+          {/* Filtres rapides PML / PMC / T-shirt dès le début */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-gray-400">Filtre :</span>
+              <button
+                type="button"
+                onClick={() => setTepFilterArticle('all')}
+                className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                  tepFilterArticle === 'all'
+                    ? 'border-ink bg-ink text-white'
+                    : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+                }`}
+              >
+                Tous ({allDayTepRows.length})
+              </button>
+              {tepTotalsByArticle.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => {
+                    const next = tepFilterArticle === t.key ? 'all' : t.key;
+                    setTepFilterArticle(next);
+                    if (next !== 'all') {
+                      setTepArticle(next);
+                      setTepInit(String(findSuggestedInitial('tep', next, tepCouleur, tepTaille)));
+                    }
+                  }}
+                  className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                    tepFilterArticle === t.key
+                      ? 'border-brand bg-brand text-white'
+                      : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+                  }`}
+                >
+                  {t.short} ({t.count})
+                </button>
+              ))}
+            </div>
+            {hasTepFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTepFilterArticle('all');
+                  setTepFilterCouleur('all');
+                  setTepFilterTaille('all');
+                  setTepHideZero(false);
+                  setSearchTep('');
+                }}
+                className="text-xs font-semibold text-brand hover:underline"
+              >
+                Réinitialiser
+              </button>
+            )}
+          </div>
+
           {/* Totaux par article TEP (cliquables pour filtrer) */}
           <div className="grid gap-2.5 sm:grid-cols-3">
             {tepTotalsByArticle.map((t) => {
