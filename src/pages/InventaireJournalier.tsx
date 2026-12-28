@@ -18,8 +18,8 @@ import { ArticleSpecsBadges } from '../components/ArticleSpecsBadges';
 import { useToast } from '../components/Toast';
 
 const TEP_ARTICLES = [
-  { key: 'Polo manches longues', short: 'PL', label: 'Polo manches longues', icon: '👕' },
-  { key: 'Polo manches courtes', short: 'PM', label: 'Polo manches courtes', icon: '👔' },
+  { key: 'Polo manches longues', short: 'PML', label: 'Polo manches longues', icon: '👕' },
+  { key: 'Polo manches courtes', short: 'PMC', label: 'Polo manches courtes', icon: '👔' },
   { key: 'T-shirt', short: 'T-shirt', label: 'T-shirt', icon: '👕' },
 ] as const;
 
@@ -656,8 +656,11 @@ export default function InventaireJournalier() {
             {tepTotalsByArticle.map((t) => (
               <Card key={t.key} className="flex flex-col gap-1.5 border-l-4 border-brand p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-serif text-sm font-bold text-ink">
-                    {t.icon} {t.label}
+                  <span className="flex items-center gap-1.5 font-serif text-sm font-bold text-ink">
+                    <span className="rounded bg-brand/10 px-1.5 py-0.5 font-sans text-[10px] font-extrabold text-brand">
+                      {t.short}
+                    </span>
+                    <span>{t.label}</span>
                   </span>
                   <span className="rounded-full bg-ink px-2.5 py-0.5 text-xs font-extrabold text-white">
                     {t.final} pcs
@@ -966,7 +969,7 @@ export default function InventaireJournalier() {
             {editingRow.section === 'tep' && (
               <div>
                 <label className="mb-1.5 block text-xs font-bold text-gray-700">
-                  Type d&apos;article TEP (PL / PM / T-shirt)
+                  Type d&apos;article TEP (PML / PMC / T-shirt)
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {TEP_ARTICLES.map((t) => {
