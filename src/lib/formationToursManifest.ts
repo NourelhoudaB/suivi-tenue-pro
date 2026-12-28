@@ -248,11 +248,43 @@ export const FORMATION_REAL_TOURS: Partial<Record<AppRole, FormationTourSlide[]>
   "magasin": [
     {
       "image": "/formation-tours/magasin/step-1.jpg",
+      "route": "/",
+      "titleFr": "1. Accueil Magasin (Tissu & Matières Premières)",
+      "titleTn": "1. الصفحة الرئيسية للمغازة (قماش ومواد أولية)",
+      "captionFr": "Depuis l’accueil, accédez en un clic aux Sorties & Retours tissu, à l’Inventaire journalier Matières Premières, aux Achats et aux Alertes.",
+      "captionTn": "من الصفحة الرئيسية تدخل بنقرة لخروج ورجوع القماش، الجرد اليومي للمواد الأولية، طلبات الشراء والتنبيهات."
+    },
+    {
+      "image": "/formation-tours/magasin/step-2.jpg",
       "route": "/besoin",
-      "titleFr": "1. Sorties & Retours Tissu",
-      "titleTn": "1. خروج ورجوع القماش",
-      "captionFr": "Préparez les sorties tissu demandées par le Traceur et enregistrez chaque retour de rouleau.",
-      "captionTn": "حضّر القماش المطلوب وسجّل كل رجوع رولو."
+      "titleFr": "2. Sorties & Retours Tissu",
+      "titleTn": "2. خروج ورجوع القماش",
+      "captionFr": "Préparez les sorties tissu demandées par le Traceur vers le Matelassage et enregistrez chaque retour de rouleau.",
+      "captionTn": "حضّر القماش المطلوب من الـ Traceur للـ Matelassage وسجّل كل رجوع رولو."
+    },
+    {
+      "image": "/formation-tours/magasin/step-3.jpg",
+      "route": "/inventaire-magasin",
+      "titleFr": "3. Inventaire journalier Matières Premières (Tissu, Mercerie, Emballage)",
+      "titleTn": "3. الجرد اليومي للمواد الأولية (قماش، Mercerie وتغليف)",
+      "captionFr": "Filtrez le référentiel par catégorie (Tissu, Mercerie, Emballage), recherchez par référence ou ajoutez une nouvelle matière.",
+      "captionTn": "فلتر بالقماش، الـ Mercerie ولا التغليف، ابحث بالريفيرونس ولا زيد مادة أولية جديدة."
+    },
+    {
+      "image": "/formation-tours/magasin/step-4.jpg",
+      "route": "/inventaire-magasin",
+      "titleFr": "4. Saisie journalière & calcul automatique du Stock final",
+      "titleTn": "4. التسجيل اليومي وحساب الستوك النهائي أوتوماتيكيا",
+      "captionFr": "Cliquez « Saisir », renseignez Stock initial, + Entrées et - Sorties : le Stock final est calculé et historisé automatiquement (export CSV disponible).",
+      "captionTn": "انزل « Saisir »، دخّل الستوك الأولي، الدخول والخروج: الستوك النهائي يتحسب ويتحفظ في التاريخ أوتوماتيكيا (مع Export CSV)."
+    },
+    {
+      "image": "/formation-tours/magasin/step-5.jpg",
+      "route": "/demandes-achat",
+      "titleFr": "5. Demandes d’achat (Réapprovisionnement MP)",
+      "titleTn": "5. طلبات الشراء (تزويد المواد الأولية)",
+      "captionFr": "Dès qu’un tissu, fil, bouton ou emballage approche du seuil bas, créez une demande d’achat directe vers la Finance.",
+      "captionTn": "أول ما ينقص قماش، خيط، قفلة ولا تغليف، ابعث طلب شراء مباشر للـ Finance."
     }
   ],
   "chef_chaine_1": [

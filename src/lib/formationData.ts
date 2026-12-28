@@ -1158,20 +1158,25 @@ const ALL_GUIDES_LIST: RoleFormationGuide[] = [
   makeAtelierRoleGuide({
     role: 'magasin',
     categorie: 'Coupe & Préparation',
-    mainPath: '/besoin',
-    titrePosteFr: 'Magasin Tissu',
-    titrePosteTn: 'مغازة القماش',
-    amont: bi('Besoins calculés par Traceur / Ordo', 'احتياجات القماش من الـ Traceur والأوردو'),
-    aval: bi('Matelassage (sorties tissu) + Retours tissu', 'الـ Matelassage (خروج ورجوع القماش)'),
-    regleOr: bi('Enregistrer les métrages exacts sortis et retournés pour chaque commande/ordre.', 'سجّل الميتراج الصحيح اللي خرج واللي رجع لكل طلبية.'),
+    mainPath: '/inventaire-magasin',
+    titrePosteFr: 'Magasin (Tissu & Matières Premières)',
+    titrePosteTn: 'المغازة (قماش ومواد أولية)',
+    amont: bi('Besoins calculés par Traceur / Ordo + Réceptions fournisseurs', 'احتياجات القماش من الـ Traceur والأوردو + استلام المزوّدين'),
+    aval: bi('Matelassage (sorties tissu) + Inventaire journalier MP + Finance (achats)', 'الـ Matelassage (خروج القماش) + الجرد اليومي للمواد الأولية + طلبات الشراء'),
+    regleOr: bi('Enregistrer les métrages exacts sortis/retournés et tenir à jour l’inventaire journalier des matières premières (Tissu, Mercerie, Emballage).', 'سجّل الميتراج الصحيح اللي خرج واللي رجع وحدّث الجرد اليومي للمواد الأولية (قماش، Mercerie وتغليف) كل نهار.'),
     actionsJour: [
-      { fr: 'Préparer les sorties tissu selon les besoins du jour et enregistrer les retours.', tn: 'تحضير خروج القماش حسب احتياجات اليوم وتسجيل الرجوع.' },
+      { fr: 'Préparer les sorties tissu demandées par le Traceur et enregistrer les retours de rouleaux.', tn: 'تحضير خروج القماش حسب طلب الـ Traceur وتسجيل رجوع الرولوات.' },
+      { fr: 'Saisir l’inventaire journalier Matières Premières (Initial, + Entrées, - Sorties) dans /inventaire-magasin.', tn: 'تسجيل الجرد اليومي للمواد الأولية (الأولي، الدخول والخروج) في /inventaire-magasin.' },
+      { fr: 'Créer une demande d’achat dès qu’une matière première atteint un stock bas.', tn: 'إرسال طلب شراء أول ما تنقص مادة أولية في الستوك.' },
     ],
     boutons: [
       { bouton: 'Sortie / Retour tissu', quand: bi('À chaque remise au matelassage ou retour de rouleau.', 'عند كل تسليم للماتلا ولا رجوع رولو.'), effet: bi('Met à jour la consommation réelle de matière.', 'يحدّث الاستهلاك الحقيقي للقماش.') },
+      { bouton: 'Saisir / Corriger (Inventaire MP)', quand: bi('Chaque jour pour les matières ayant eu un mouvement.', 'كل نهار للمواد اللي صار فيها دخول ولا خروج.'), effet: bi('Calcule le stock final, met à jour le stock actuel et trace l’historique.', 'يحسب الستوك النهائي، يحدّث الستوك الحالي ويحفظ التاريخ.') },
+      { bouton: '+ Nouvelle matière', quand: bi('Lorsqu’un nouveau tissu, accessoire mercerie ou emballage arrive au magasin.', 'وقت يدخل قماش جديد ولا mercerie ولا تغليف جديد للمغازة.'), effet: bi('Ajoute la référence au référentiel officiel.', 'يزيد المادة الجديدة في القائمة الرسمية.') },
     ],
     erreurs: [
       { erreur: bi('Oublier d’enregistrer le retour de tissu restant.', 'نسيان تسجيل القماش اللي رجع.'), reflexe: bi('Saisir le retour le jour même pour garder un stock juste.', 'سجّل الرجوع في نفس النهار.') },
+      { erreur: bi('Corriger un inventaire sans motif clair.', 'تعديل الجرد من غير سبب واضح.'), reflexe: bi('Toujours préciser le motif exact de la correction dans le journal.', 'ديما اكتب السبب الصحيح للتعديل باش يبقى التاريخ واضح.') },
     ],
   }),
   makeAtelierRoleGuide({
