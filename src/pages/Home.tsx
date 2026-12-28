@@ -502,6 +502,7 @@ export default function Home() {
                 <RowLink to="/etape/broderie" icon={<IconLayers />} title="Poste Machine Broderie" sub="Démarrer / Terminer & durée automatique" />
                 <RowLink to="/etape/semi_fini" icon={<IconStock />} title="Stock Semi-fini & Sorties chaîne" sub="État actuel coupé / prêt à couture et sorties" />
                 <RowLink to="/inventaire-journalier" icon={<IconStock />} title="Inventaire journalier & TEP (lecture)" sub="Consulter l'inventaire du jour, catalogue Tenue Pro et TEP" />
+                <RowLink to="/inventaire-magasin" icon={<IconStock />} title="Inventaire Magasin (Matières Premières)" sub="Référentiel tissus, mercerie & emballage · saisie journalière" />
                 <RowLink to="/reservations" icon={<IconStock />} title="Réservation produit existant" sub="Produits finis réservés depuis le stock" />
                 <RowLink to="/referentiel-articles" icon={<IconLayers />} title="Référentiel Articles & Arbitrage" sub="Arbitrer les lignes incertaines avec photo et gérer les articles officiels" />
                 <RowLink to="/clients" icon={<IconUsers />} title="Clients & Téléphones" sub="Téléphone principal, secours, hors service, inversion & historique" />
@@ -561,6 +562,7 @@ export default function Home() {
           </Link>
 
           <Section title="Gestion Magasin">
+            <RowLink to="/inventaire-magasin" icon={<IconStock />} title="Inventaire journalier — Matières Premières" sub="Saisir entrées, sorties et stock final (Tissus, Mercerie, Emballage)" />
             <RowLink to="/alertes" icon={<IconBell />} title="Alertes & Messagerie interne" sub="Demandes tissu du Traceur et messages avec l'équipe" badge={unreadNotifs} />
           </Section>
         </>
@@ -699,6 +701,7 @@ export default function Home() {
             <IconChevron width={22} height={22} />
           </Link>
           <RowLink to="/demandes-achat" icon={<IconCalc />} title="Demandes d'achat" sub="Consulter toutes les demandes d'achat par service" />
+          <RowLink to="/inventaire-magasin" icon={<IconStock />} title="Inventaire Magasin (Matières Premières)" sub="Consulter les stocks et mouvements quotidiens matières premières" />
           <RowLink to="/alertes" icon={<IconBell />} title="Alertes" sub="Notifications demandes d'achat et finance" badge={unreadNotifs} />
         </>
       )}

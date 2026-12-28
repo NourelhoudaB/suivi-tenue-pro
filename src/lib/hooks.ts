@@ -44,6 +44,8 @@ const MAP: Record<string, string[]> = {
   chaine_receptions: ['chaine_receptions'],
   rd_express_pauses: ['rd_express_pauses', 'commandes', 'ordo_visibilite_kpis', 'dashboard'],
   commandes_devis: ['commandes_devis', 'dashboard'],
+  referentiel_matieres_premieres: ['referentiel_matieres_premieres'],
+  inventaire_magasin_mp: ['inventaire_magasin_mp', 'inventaire_magasin_mp_historique', 'referentiel_matieres_premieres'],
   profiles: ['profiles'],
 };
 
